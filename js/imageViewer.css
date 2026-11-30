@@ -1391,6 +1391,8 @@ textarea.param-input {
 }
 .cb-val:focus { outline: none; border-color: #f60; background: #111; }
 .cb-sel {
+    /* the panel's `button, select` rule gives every select a 32 px min-height and 8 px padding */
+    min-height: 0; border-radius: 0; text-align: left;
     padding: 0 14px 0 2px; line-height: 15px; overflow: hidden; text-overflow: ellipsis;
     /* Safari draws a native select taller than the 19 px row: draw it ourselves (Sebastian 2026-11-30). */
     -webkit-appearance: none; appearance: none;

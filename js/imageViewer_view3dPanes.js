@@ -33,6 +33,7 @@
 // onto the pane, or its "New camera…").
 // Clean-room: written from how the layouts behave, no code from any program.
 
+import { gateShown } from "./imageViewer_cameraLens.js";
 import { cameraResolution, currentValue, defaultViewCamera, lookRotation,
          DEFAULT_VIEW_CAMERAS, EXTRA_FLAT_VIEWS } from "./imageViewer_scene3d.js";
 
@@ -623,7 +624,8 @@ export const View3DPanesMixin = {
             const [rw, rh] = cameraResolution(entry.item);
             const text = `${entry.item.name}  ${rw} × ${rh}`;
             const sig = `${g.x - box.x}|${g.y - box.y}|${g.w}|${g.h}|${text}`;
-            el.gate.style.display = "";
+            // Framing Mask "off": no gate in this pane either (Sebastian 2026-11-30).
+            el.gate.style.display = gateShown(entry.item) ? "" : "none";
             if (el.gate._sig === sig) continue;
             el.gate._sig = sig;
             const px = (v) => `${Math.round(v)}px`;

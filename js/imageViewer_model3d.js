@@ -18,7 +18,7 @@ import { api } from "../../scripts/api.js";
 import { pref, PREF } from "./imageViewer_settings.js";
 import { app } from "../../scripts/app.js";
 import { evaluateIn, cameraResolution, offsetOf, planeSettings, locatorSize } from "./imageViewer_scene3d.js";
-import { clipOf, shiftOf, shiftTerms } from "./imageViewer_cameraLens.js";
+import { clipOf, gateShown, shiftOf, shiftTerms } from "./imageViewer_cameraLens.js";
 // The clip sequencer registers itself with the scene model on import (evaluateIn plays its clips).
 import "./imageViewer_clipSeqData.js";
 // Animation layers register their blend with the scene model on import.
@@ -2302,13 +2302,10 @@ export class Model3DView {
         this._syncReference(entry, g);
         const [rw, rh] = cameraResolution(entry.item);
         const px = (v) => `${Math.round(v)}px`;
-        ui.gate.style.display = "block";
+        // A camera whose Framing Mask is "off" (or a default view camera, whose mask is off unless set)
+        // shows no gate at all - no dimmed surround, no frame, no name (Sebastian 2026-11-30).
+        ui.gate.style.display = gateShown(entry.item) ? "block" : "none";
         const [top, bottom, left, right] = ui.shades;
-        // The dimmed surround is the gate mask: a camera whose Framing Mask is "off" (or a default view
-        // camera, whose mask is off unless set) shows the frame only (Sebastian 2026-11-30).
-        const fm = entry.item.frameMask;
-        const shade = fm && !fm.inherit ? fm.on !== false : !entry.item.view;
-        for (const n of ui.shades) n.style.display = shade ? "" : "none";
         Object.assign(top.style, { left: "0", top: "0", width: "100%", height: px(g.y) });
         Object.assign(bottom.style, { left: "0", top: px(g.y + g.h), width: "100%", height: px(g.vh - g.y - g.h) });
         Object.assign(left.style, { left: "0", top: px(g.y), width: px(g.x), height: px(g.h) });
