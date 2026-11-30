@@ -1510,7 +1510,7 @@ export function createCompEditor(host, opts = {}) {
     const tipped = (elm, text) => { const t = svgEl(doc, "title", {}); t.textContent = text; elm.append(t); return elm; };
     const ROUND = { translate: 1e5, center: 1e5, rotate: 100, scale: 1000, skew: 1000, topleft: 10, bottomright: 10, focal_point: 10, focus: 1e5 };
     const rounded = (p, v) => { const k = ROUND[p] || 1000, r = (x) => Math.round(x * k) / k; return Array.isArray(v) ? v.map(r) : r(v); };
-    /** The Transform's jack: move (the middle), the centre (Ctrl), the ring and its squares (scale), the bars (turn, skew). */
+    /** The Transform's jack: move (the middle), the pivot (Alt on any part, Ctrl on the middle), the ring and its squares (scale), the bars (turn, skew). */
     function drawJack(n) {
         const z = st.zoom.s || 1;
         const F = fmt(), mid = C.transformMid(inFmt(n), F);   // fractions of the comp, on the Transform's canvas
@@ -1520,10 +1520,25 @@ export function createCompEditor(host, opts = {}) {
             elm.dataset.jack = name;
             tipped(elm, tip);
             elm.addEventListener("pointerdown", (e) => {
-                const which = name === "move" && (e.ctrlKey || e.metaKey) ? "centre" : name;
-                const v0 = J.transformValues((p) => C.paramAt(node(n.id), p, st.frame), F, mid);
+                // Alt on any part (or Ctrl on the middle) moves the pivot alone.
+                const which = e.altKey || (name === "move" && (e.ctrlKey || e.metaKey)) ? "centre" : name;
+                const n0 = node(n.id);
+                const v0 = J.transformValues((p) => C.paramAt(n0, p, st.frame), F, mid);
+                // A still pivot under an animated translate (a tracker's match-move): every translate key is put
+                // where the picture stays at ITS frame, not just this one. A keyed pivot keys this frame only.
+                const tKeys = which === "centre" && Mo.isAnimated(n0, "translate") && !Mo.isAnimated(n0, "center") && !(n0.expr && n0.expr.translate)
+                    ? n0.tracks.translate.map((k) => ({ ...k, v: k.v.slice() })) : null;
                 dragPatch(e, n.id, (xy0, xy, ev) => {
                     const d = J.jackDrag(which, v0, xy0, xy, z, { shift: ev.shiftKey });
+                    if (tKeys && d.center) {
+                        const q = [d.center[0] - v0.c[0], d.center[1] - v0.c[1]], nn = node(n.id);
+                        nn.tracks.translate = tKeys.map((k) => {
+                            const at = (p, def) => C.paramAt(nn, p, k.f) ?? def;
+                            const t = J.pivotTranslate([k.v[0] * F.width, k.v[1] * F.height], q, +at("rotate", 0) || 0, at("scale", [1, 1]), at("skew", [0, 0]));
+                            return { ...k, v: rounded("translate", J.toStored(t, F)) };
+                        });
+                        delete d.translate;
+                    }
                     if (d.translate) d.translate = J.toStored(d.translate, F);   // the jack works in pixels
                     if (d.center) d.center = J.toStored(d.center, F);
                     return d;
@@ -1534,7 +1549,7 @@ export function createCompEditor(host, opts = {}) {
         };
         const pts = (a) => a.map((p) => p.join(",")).join(" ");
         // The inside of the ring moves it too (as the middle does); drawn first so the rest lies over it.
-        part(svgEl(doc, "polygon", { class: "cp-jfill", points: pts(g.ring) }), "move", "Drag: move · Shift: along one axis · Ctrl: move the centre only");
+        part(svgEl(doc, "polygon", { class: "cp-jfill", points: pts(g.ring) }), "move", "Drag: move · Shift: along one axis · Alt (or Ctrl): move the pivot only");
         part(svgEl(doc, "polygon", { class: "cp-jring", points: pts(g.ring) }), "ring", "Drag the ring: scale evenly");
         layer.append(svgEl(doc, "line", { class: "cp-jaxis", x1: g.O[0], y1: g.O[1], x2: g.rot[0], y2: g.rot[1] }));
         layer.append(svgEl(doc, "line", { class: "cp-jaxis", x1: g.O[0], y1: g.O[1], x2: g.skew[0], y2: g.skew[1] }));
@@ -1545,7 +1560,7 @@ export function createCompEditor(host, opts = {}) {
             part(svgEl(doc, "rect", { class: "cp-jsq", x: q[0] - h, y: q[1] - h, width: 2 * h, height: 2 * h }), k, tip);
         }
         const c = 9 / z;
-        part(svgEl(doc, "circle", { class: "cp-jctr", cx: g.O[0], cy: g.O[1], r: c }), "move", "Drag: move · Shift: along one axis · Ctrl: move the centre only");
+        part(svgEl(doc, "circle", { class: "cp-jctr", cx: g.O[0], cy: g.O[1], r: c }), "move", "Drag: move · Shift: along one axis · Alt (or Ctrl): move the pivot only");
         layer.append(svgEl(doc, "line", { class: "cp-hline", x1: g.O[0] - c * 1.6, y1: g.O[1], x2: g.O[0] + c * 1.6, y2: g.O[1] }));
         layer.append(svgEl(doc, "line", { class: "cp-hline", x1: g.O[0], y1: g.O[1] - c * 1.6, x2: g.O[0], y2: g.O[1] + c * 1.6 }));
     }
@@ -2722,6 +2737,7 @@ export function createCompEditor(host, opts = {}) {
                     mutate(() => writeAll(n, p, d, (old) => { const nv = (old || base).slice(); nv[a] = v; return nv; }), { structure: false });
                 }, { onLive: (v) => liveWrite(n, p, d, (old) => { const nv = (old || base).slice(); nv[a] = v; return nv; }) }), { title: n.type === "transform" ? (a ? "y (share of the comp's height, down)" : "x (share of the comp's width)") : a ? "y (pixels, down)" : "x (pixels)", fk: `${n.id}:${p}:${a}` });
                 if (axisMixed(a)) { i.value = ""; i.placeholder = "—"; i.classList.add("cp-mixed"); }
+                else if (!cur && mid && base) i.placeholder = String(Math.round(base[a] * 1e4) / 1e4);   // where an empty pivot / centre lies
                 row.append(i);
             }
         } else if (d.kind === "vec3") {

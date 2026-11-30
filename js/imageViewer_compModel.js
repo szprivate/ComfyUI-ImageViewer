@@ -99,7 +99,7 @@ export const NODE_TYPES = {
         rotate: { kind: "num", def: 0, key: true, step: 0.5 },
         scale: { kind: "vec2", def: [1, 1], key: true, step: 0.01 },
         skew: { kind: "vec2", def: [0, 0], key: true, step: 0.01, help: "Shear: x moves with y, then y with x" },
-        center: { kind: "vec2", def: null, key: true, step: 0.01, help: "The pivot, as a fraction of the comp (empty: the middle of the picture that comes in)" },
+        center: { kind: "vec2", def: null, key: true, step: 0.01, label: "pivot", help: "The pivot that rotate, scale and skew turn about, as a fraction of the comp (empty: the middle of the picture that comes in). Alt+drag the jack to move it without moving the picture" },
     } },
     grade: { label: "Grade", cat: "Color", inputs: ["src"], params: {
         blackpoint: { kind: "num", def: 0, key: true, step: 0.01 },
