@@ -21,7 +21,7 @@
 //   own uv), the projection drawn into it with the raster renderer's arithmetic, and that texture is its map.
 // The tracer's own limits stay: splats, point clouds and ambient lights are not traced.
 import { loadPathTracer, ptMissing } from "./imageViewer_view3dPathTrace.js";
-import { downsample } from "./imageViewer_comp3dEngine.js";
+import { downsample } from "./imageViewer_comp3dPixels.js";
 
 export const TRACE_KEEP = 16;
 const BAKE_SIDE = 1024;
