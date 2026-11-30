@@ -1172,16 +1172,47 @@ def fit_matrix(sw, sh, w, h, fit, k=1.0):
     return _mul(_t(w / 2, h / 2), _mul(_s(kx, ky), _t(-sw / 2, -sh / 2)))
 
 
-def transform_matrix(node, frame, fmt, scale=1.0):
-    # translate and center are fractions of the picture that comes in (#291); scale is the proxy scale.
+def transform_canvas(inp, fmt):
+    """Where a Transform lays its picture (the page's ``transformCanvas``): a picture smaller than the comp is laid
+    into the comp's size (bottom left on bottom left), so moving it does not cut it at its own edges; a bigger one
+    keeps its size. (width, height, dy), dy = how far down the canvas the picture's top lies."""
+    w, h = max(inp["width"], fmt["width"]), max(inp["height"], fmt["height"])
+    return w, h, h - inp["height"]
+
+
+def transform_mid(inp, fmt):
+    """A Transform's centre when it has none: the middle of the picture that comes in, as fractions of the comp,
+    on its canvas (the page's ``transformMid``)."""
+    _w, _h, dy = transform_canvas(inp, fmt)
+    return [inp["width"] / 2 / fmt["width"], (dy + inp["height"] / 2) / fmt["height"]]
+
+
+def _round(v):
+    return int(math.floor(v + 0.5))
+
+
+def transform_matrix(node, frame, fmt, scale=1.0, inp=None):
+    # translate and center are fractions of the COMP (fmt), the centre on the Transform's canvas; the matrix goes
+    # from the pixels of the picture that comes in (inp) to the canvas's; scale is the proxy scale.
+    inp = inp or fmt
+    _cw, ch, _dy = transform_canvas(inp, fmt)
     t = param_at(node, "translate", frame) or [0, 0]
     r = param_at(node, "rotate", frame) or 0
     sc = param_at(node, "scale", frame) or [1, 1]
     k = param_at(node, "skew", frame) or [0, 0]
-    c = param_at(node, "center", frame) or [0.5, 0.5]
+    c = param_at(node, "center", frame) or transform_mid(inp, fmt)
     cx, cy = c[0] * fmt["width"] * scale, c[1] * fmt["height"] * scale
     tx, ty = t[0] * fmt["width"] * scale, t[1] * fmt["height"] * scale
-    return _mul(_t(tx + cx, ty + cy), _mul(_r(r), _mul(_s(sc[0], sc[1]), _mul(_k(k[0], k[1]), _t(-cx, -cy)))))
+    dy = _round(ch * scale) - _round(inp["height"] * scale)
+    return _mul(_t(tx + cx, ty + cy), _mul(_r(r), _mul(_s(sc[0], sc[1]), _mul(_k(k[0], k[1]), _mul(_t(-cx, -cy), _t(0, dy))))))
+
+
+def transform_layout(comp, n, frame, scale=1.0):
+    """A Transform's matrix and its canvas size at ``scale`` (the page's ``transformLayout``): (m, w, h)."""
+    F = {"width": comp["format"]["width"], "height": comp["format"]["height"]}
+    I = format_at(comp, (n.get("inputs") or [None])[0])
+    cw, ch, _dy = transform_canvas(I, F)
+    return transform_matrix(n, frame, F, scale, I), max(1, _round(cw * scale)), max(1, _round(ch * scale))
 
 
 def link_matrix(comp, s, f):
@@ -1192,8 +1223,9 @@ def link_matrix(comp, s, f):
     n = node_by_id(comp, s["link"])
     if not n or n.get("disable") or n.get("type") != "transform":
         return None
-    F = format_at(comp, (n.get("inputs") or [None])[0])
-    return _mul(transform_matrix(n, f, F, 1), _inv(transform_matrix(n, s["f"], F, 1)))
+    F = {"width": comp["format"]["width"], "height": comp["format"]["height"]}
+    I = format_at(comp, (n.get("inputs") or [None])[0])
+    return _mul(transform_matrix(n, f, F, 1, I), _inv(transform_matrix(n, s["f"], F, 1, I)))
 
 
 def reformat_size(node, frame, in_fmt):
@@ -1310,6 +1342,10 @@ def format_at(comp, nid, depth=0):
         z = own_size(n)
         if z:
             return {"width": z[0], "height": z[1]}
+    if not n.get("disable") and n["type"] == "transform":
+        # A Transform lays a smaller picture into the comp's size, so moving it does not cut it (transform_canvas).
+        w, h, _dy = transform_canvas(up(), F)
+        return {"width": w, "height": h}
     if n.get("disable") or n["type"] != "reformat":
         if n["type"] == "read":
             z = read_size(n)
@@ -3270,8 +3306,8 @@ def render_node(comp, nid, frame, source=None, scale=1.0, memo=None, ocio=None, 
             Mi = conform(run(ins[2], f, d1), Bi.shape[1], Bi.shape[0]) if ins[2] else None
             return merge_images(Bi, Ai, Mi, n.get("operation") or "over", param_at(n, "mix", f))
         if t == "transform":
-            m = transform_matrix(n, f, in_fmt(n), scale)
-            return spatial(ins[0], f, d1, lambda p: resample(p, m, p.shape[1], p.shape[0]))
+            m, tw, th = transform_layout(comp, n, f, scale)
+            return spatial(ins[0], f, d1, lambda p: resample(p, m, tw, th))
         if t in ("lumakeyer", "chromakeyer", "erode", "laplacian", "channelmath"):
             p = P(n, f, NODE_TYPES[t]["params"])
             src = run(ins[0], f, d1)

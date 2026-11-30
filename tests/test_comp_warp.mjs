@@ -113,3 +113,45 @@ test("an STMap's picture is its map's size", () => {
     const s = C.addNode(comp, C.makeNode(comp, "stmap", { inputs: [r.id, f.id] }));
     assert.deepEqual(C.formatAt(comp, s.id), { width: 12, height: 8 });
 });
+
+test("a match-move baked from a tracker moves a picture of its own size as far as the plate moved, and does not cut it", () => {
+    // Sebastian 2026-11-30: the exported Transform hardly moved a smaller element (its numbers, fractions of the comp,
+    // were scaled by the element's own size); before that, the element was cut where it left its own size.
+    const comp = C.newComp({ width: 64, height: 48, frames: 6 });
+    const plate = C.addNode(comp, C.makeNode(comp, "read", { file: "plate" }));
+    const pts = { points: [{ id: "a", keys: [[0, 10, 10, 1], [5, 40, -2, 1]] }, { id: "b", keys: [[0, 20, 12, 1], [5, 50, 0, 1]] }] };
+    const tr = C.addNode(comp, C.makeNode(comp, "tracker", { inputs: [plate.id], points: pts, motion: "translate", transform: "match-move" }));
+    const b = C.bakeTrack(comp, tr.id, "match-move");
+    const el = C.addNode(comp, C.makeNode(comp, "read", { file: "element", size: [8, 8] }));
+    const solid = (w, h, c) => ({ w, h, data: new Float32Array(w * h * 4).map((_, i) => c[i % 4]) });
+    const ctx = () => ({ source: (n) => (n.id === el.id ? solid(8, 8, [1, 0, 0, 1]) : solid(64, 48, [0, 0, 0, 1])) });   // a new one each render: it keeps a memo
+    b.inputs[0] = el.id;
+    const bg = C.addNode(comp, C.makeNode(comp, "constant", { color: [0, 0, 0, 1] }));
+    const m = C.addNode(comp, C.makeNode(comp, "merge", { inputs: [bg.id, b.id] }));
+    assert.deepEqual(C.formatAt(comp, b.id), { width: 64, height: 48 }, "the Transform lays the small picture into the comp's size");
+    const red = (img) => {
+        let n = 0, sx = 0, sy = 0;
+        for (let y = 0; y < img.h; y++) for (let x = 0; x < img.w; x++) {
+            const r = img.data[(y * img.w + x) * 4];
+            n += r; sx += r * (x + 0.5); sy += r * (y + 0.5);
+        }
+        return { area: n, at: [sx / n, sy / n] };
+    };
+    const f0 = red(C.renderNode(comp, m.id, 0, ctx()));
+    near(f0.area, 64, 1e-3); near(f0.at[0], 4, 1e-3); near(f0.at[1], 44, 1e-3);   // laid bottom left
+    for (const f of [2, 5]) {
+        const k = f / 5, d = [30 * k, -12 * k];   // how far the plate's points went by frame f
+        const got = red(C.renderNode(comp, m.id, f, ctx()));
+        near(got.area, 64, 1e-3, `whole at frame ${f}`);
+        near(got.at[0], 4 + d[0], 1e-3, `x at frame ${f}`); near(got.at[1], 44 + d[1], 1e-3, `y at frame ${f}`);
+    }
+    // Turned: the plate's points turn about the element's middle, so the element turns in place - its centre is
+    // the plate's point on the comp, where the small picture lies too.
+    const turn = { points: [{ id: "a", keys: [[0, 2, 42, 1], [5, 6, 42, 1]] }, { id: "b", keys: [[0, 6, 46, 1], [5, 2, 46, 1]] }] };
+    const tr2 = C.addNode(comp, C.makeNode(comp, "tracker", { inputs: [plate.id], points: turn, motion: "rotate", transform: "match-move" }));
+    const b2 = C.bakeTrack(comp, tr2.id, "match-move");
+    b2.inputs[0] = el.id;
+    m.inputs[1] = b2.id;
+    const turned = red(C.renderNode(comp, m.id, 5, ctx()));
+    near(turned.area, 64, 0.05, "whole when turned"); near(turned.at[0], 4, 0.02, "turned in place x"); near(turned.at[1], 44, 0.02, "turned in place y");
+});

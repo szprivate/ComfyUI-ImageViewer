@@ -479,12 +479,18 @@ test("a smaller picture is laid at the bottom left of the one it meets: merge, t
     comp.nodes[3].inputs = ["Small", "B", null];
     assert.deepEqual(C.formatAt(comp, "Output1"), { width: 10, height: 4 });
     assert.deepEqual([C.renderNode(comp, "Output1", 0, {}).w, C.renderNode(comp, "Output1", 0, {}).h], [10, 4]);
-    // A Transform keeps the size that comes in and turns about its middle.
+    // A Transform lays the smaller picture into the comp's size (so a move does not cut it) and turns it about its
+    // own middle there.
     comp.nodes.push({ id: "T", type: "transform", inputs: ["Small"], rotate: 180 });
     comp.output = "T";
+    assert.deepEqual(C.formatAt(comp, "T"), { width: 40, height: 20 });
     const t = C.renderNode(comp, "T", 0, {});
-    assert.deepEqual([t.w, t.h], [10, 4]);
-    assert.ok(t.data.every((v, i) => Math.abs(v - [1, 0, 0, 1][i % 4]) < 1e-6));
+    assert.deepEqual([t.w, t.h], [40, 20]);
+    for (let y = 0; y < 20; y++) for (let x = 0; x < 40; x++) {
+        const inside = x < 10 && y >= 16;
+        const want = inside ? [1, 0, 0, 1] : [0, 0, 0, 0];
+        assert.ok(px(t, x, y).every((v, i) => Math.abs(v - want[i]) < 1e-6), `${x},${y}`);
+    }
 });
 
 test("no node parameter takes a name the node itself uses", () => {

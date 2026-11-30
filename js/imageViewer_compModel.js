@@ -95,11 +95,11 @@ export const NODE_TYPES = {
         mix: { kind: "num", def: 1, min: 0, max: 1, step: 0.01, key: true },
     } },
     transform: { label: "Transform", cat: "Transform", inputs: ["src"], params: {
-        translate: { kind: "vec2", def: [0, 0], key: true, step: 0.01, help: "The shift, as a fraction of the picture that comes in (0.1 = a tenth of its width / height) - it keeps its place when the resolution changes" },
+        translate: { kind: "vec2", def: [0, 0], key: true, step: 0.01, help: "The shift, as a fraction of the comp (0.1 = a tenth of its width / height): a picture of any size moves as far as the plate it lies over" },
         rotate: { kind: "num", def: 0, key: true, step: 0.5 },
         scale: { kind: "vec2", def: [1, 1], key: true, step: 0.01 },
         skew: { kind: "vec2", def: [0, 0], key: true, step: 0.01, help: "Shear: x moves with y, then y with x" },
-        center: { kind: "vec2", def: null, key: true, step: 0.01, help: "The pivot, as a fraction of the picture (empty: its middle)" },
+        center: { kind: "vec2", def: null, key: true, step: 0.01, help: "The pivot, as a fraction of the comp (empty: the middle of the picture that comes in)" },
     } },
     grade: { label: "Grade", cat: "Color", inputs: ["src"], params: {
         blackpoint: { kind: "num", def: 0, key: true, step: 0.01 },
@@ -1751,6 +1751,8 @@ export function formatAt(comp, id, depth = 0) {
     if (n.type === "read") { const z = readSize(n); return z ? { width: z[0], height: z[1] } : F; }
     // A Constant or LensFlare with a Resolution of its own renders into that size (#291).
     if (!n.disable && (n.type === "constant" || n.type === "lensflare")) { const z = ownSize(n); if (z) return { width: z[0], height: z[1] }; }
+    // A Transform lays a smaller picture into the comp's size, so moving it does not cut it (transformCanvas).
+    if (!n.disable && n.type === "transform") { const cv = transformCanvas(up(), F); return { width: cv.width, height: cv.height }; }
     if (n.disable || n.type !== "reformat") return n.type === "constant" || PLAIN_SIZE.has(n.type) ? F : up();
     const [w, h] = reformatSize(n, 0, up());
     return { width: w, height: h };
@@ -1782,18 +1784,42 @@ const conformExtras = (ex, w0, h0, w, h) => {
     return out;
 };
 
-/** A Transform node's matrix at `frame`. `translate` and `center` are fractions of the picture
- *  that comes in (``format``, in pixels of the comp), so a transform keeps its composition when the
- *  resolution changes (#291); ``scale`` is the render/proxy scale. */
-export function transformMatrix(node, frame, format, scale = 1) {
+/** Where a Transform lays its picture (#291 and after): a picture smaller than the comp is laid into the comp's
+ *  size (bottom left on bottom left, as a Merge lays it), so moving it does not cut it at its own edges; a bigger
+ *  one keeps its size. ``input`` the size that comes in, ``format`` the comp's. {width, height, dy}: dy is how far
+ *  down the canvas the picture's top lies (comp pixels). */
+export function transformCanvas(input, format) {
+    const width = Math.max(input.width, format.width), height = Math.max(input.height, format.height);
+    return { width, height, dy: height - input.height };
+}
+/** A Transform's centre when it has none: the middle of the picture that comes in, as fractions of the comp,
+ *  measured on its canvas (see transformCanvas). */
+export function transformMid(input, format) {
+    const cv = transformCanvas(input, format);
+    return [input.width / 2 / format.width, (cv.dy + input.height / 2) / format.height];
+}
+/** A Transform node's matrix at `frame`, from the pixels of the picture that comes in (``input``) to those of its
+ *  canvas (transformCanvas), ``scale`` the render / proxy scale. ``translate`` and ``center`` are fractions of the
+ *  COMP (``format``) and the centre lies on the canvas: a picture of its own size moves as far as the plate it is
+ *  put over, so a tracker's match-move (which writes them in the plate's pixels over the comp's) moves it as the
+ *  plate moves. */
+export function transformMatrix(node, frame, format, scale = 1, input = format) {
+    const cv = transformCanvas(input, format);
     const t = paramAt(node, "translate", frame) || [0, 0];
     const r = paramAt(node, "rotate", frame) || 0;
     const sc = paramAt(node, "scale", frame) || [1, 1];
     const k = paramAt(node, "skew", frame) || [0, 0];
-    const c = paramAt(node, "center", frame) || [0.5, 0.5];
+    const c = paramAt(node, "center", frame) || transformMid(input, format);
     const cx = c[0] * format.width * scale, cy = c[1] * format.height * scale;
     const tx = t[0] * format.width * scale, ty = t[1] * format.height * scale;
-    return mat.mul(mat.t(tx + cx, ty + cy), mat.mul(mat.r(r), mat.mul(mat.s(sc[0], sc[1]), mat.mul(mat.k(k[0], k[1]), mat.t(-cx, -cy)))));
+    const dy = Math.round(cv.height * scale) - Math.round(input.height * scale);
+    return mat.mul(mat.t(tx + cx, ty + cy), mat.mul(mat.r(r), mat.mul(mat.s(sc[0], sc[1]), mat.mul(mat.k(k[0], k[1]), mat.mul(mat.t(-cx, -cy), mat.t(0, dy))))));
+}
+/** A Transform node's matrix and its canvas size at ``scale``: {m, w, h}. */
+export function transformLayout(comp, n, frame, scale = 1) {
+    const F = { width: comp.format.width, height: comp.format.height }, I = formatAt(comp, n.inputs[0]);
+    const cv = transformCanvas(I, F);
+    return { m: transformMatrix(n, frame, F, scale, I), w: Math.max(1, Math.round(cv.width * scale)), h: Math.max(1, Math.round(cv.height * scale)) };
 }
 
 /** A Paint stroke's link at frame f: the matrix (full-size pixels) its points move by - the linked node's matrix at
@@ -1802,8 +1828,8 @@ export function linkMatrix(comp, s, f) {
     if (!s || !s.link) return null;
     const n = nodeById(comp, s.link);
     if (!n || n.disable || n.type !== "transform") return null;
-    const F = formatAt(comp, n.inputs[0]);
-    return mat.mul(transformMatrix(n, f, F, 1), mat.inv(transformMatrix(n, s.f, F, 1)));
+    const F = { width: comp.format.width, height: comp.format.height }, I = formatAt(comp, n.inputs[0]);
+    return mat.mul(transformMatrix(n, f, F, 1, I), mat.inv(transformMatrix(n, s.f, F, 1, I)));
 }
 
 export function gradeImage(img, p) {
@@ -2384,7 +2410,7 @@ export function renderNode(comp, id, frame, ctx) {
             const M = n.inputs[2] ? conform(run(n.inputs[2], f, d1), B.w, B.h) : null;
             return mergeImages(B, A, M, n.operation || "over", paramAt(n, "mix", f));
         }
-        case "transform": { const m = transformMatrix(n, f, inFmt(n), scale); return spatial(n.inputs[0], f, d1, (p) => resample(p, m, p.w, p.h)); }
+        case "transform": { const L = transformLayout(comp, n, f, scale); return spatial(n.inputs[0], f, d1, (p) => resample(p, L.m, L.w, L.h)); }
         case "grade": {
             const p = {};
             for (const k of Object.keys(NODE_TYPES.grade.params)) p[k] = paramAt(n, k, f);
@@ -2754,6 +2780,8 @@ export function bakeTrack(comp, trackerId, how) {
     const F = comp.format;
     const key = (f, v) => ({ f, v, ease: "linear" });
     const r4 = (v) => Math.round(v * 1e4) / 1e4;
+    // translate / center are fractions of the comp: 1e-4 of 1920 px would be a fifth of a pixel of jitter.
+    const r7 = (v) => Math.round(v * 1e7) / 1e7;
     const at = { x: n.x + NODE_W + 30, y: n.y, name: undefined };
     const label = n.name || n.id;
     let node;
@@ -2770,14 +2798,14 @@ export function bakeTrack(comp, trackerId, how) {
         const t = [], r = [], sc = [], c = [];
         for (const f of frames) {
             const mo = trackMotion(n, f);
-            if (how === "match-move") { t.push(key(f, [r4((mo.cQ[0] - mo.cP[0]) / F.width), r4((mo.cQ[1] - mo.cP[1]) / F.height)])); r.push(key(f, r4(mo.angle))); sc.push(key(f, [r4(mo.s), r4(mo.s)])); }
-            else { t.push(key(f, [r4((mo.cP[0] - mo.cQ[0]) / F.width), r4((mo.cP[1] - mo.cQ[1]) / F.height)])); r.push(key(f, r4(-mo.angle))); sc.push(key(f, [r4(1 / mo.s), r4(1 / mo.s)])); c.push(key(f, [r4(mo.cQ[0] / F.width), r4(mo.cQ[1] / F.height)])); }
+            if (how === "match-move") { t.push(key(f, [r7((mo.cQ[0] - mo.cP[0]) / F.width), r7((mo.cQ[1] - mo.cP[1]) / F.height)])); r.push(key(f, r4(mo.angle))); sc.push(key(f, [r4(mo.s), r4(mo.s)])); }
+            else { t.push(key(f, [r7((mo.cP[0] - mo.cQ[0]) / F.width), r7((mo.cP[1] - mo.cQ[1]) / F.height)])); r.push(key(f, r4(-mo.angle))); sc.push(key(f, [r4(1 / mo.s), r4(1 / mo.s)])); c.push(key(f, [r7(mo.cQ[0] / F.width), r7(mo.cQ[1] / F.height)])); }
         }
         const mo0 = trackMotion(n, frames[0]);
         node.tracks = { translate: t };
         if (n.motion === "rotate" || n.motion === "scale") node.tracks.rotate = r;
         if (n.motion === "scale") node.tracks.scale = sc;
-        if (how === "match-move") node.center = [r4(mo0.cP[0] / F.width), r4(mo0.cP[1] / F.height)]; else node.tracks.center = c;
+        if (how === "match-move") node.center = [r7(mo0.cP[0] / F.width), r7(mo0.cP[1] / F.height)]; else node.tracks.center = c;
     }
     if (!node.name) delete node.name;
     addNode(comp, node);

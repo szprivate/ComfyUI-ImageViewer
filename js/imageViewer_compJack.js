@@ -32,14 +32,15 @@ function invert(A) {
     return [A[3] / det, -A[1] / det, -A[2] / det, A[0] / det];
 }
 
-/** A Transform's values at a frame, in comp pixels for the jack: {t, r, s, k, c}. The stored
- *  translate/center are fractions of the picture (#291); the jack works in pixels, so they are
- *  scaled up here and divided back with `toStored` where a drag writes them. */
-export function transformValues(get, fmt) {
-    const t = get("translate") || [0, 0], c = get("center");
+/** A Transform's values at a frame, in comp pixels on its canvas for the jack: {t, r, s, k, c}. The stored
+ *  translate/center are fractions of the comp (``fmt``); the jack works in pixels, so they are scaled up here and
+ *  divided back with `toStored` where a drag writes them. ``mid`` is the centre when there is none (fractions, the
+ *  comp model's transformMid), the comp's middle if not given. */
+export function transformValues(get, fmt, mid = [0.5, 0.5]) {
+    const t = get("translate") || [0, 0], c = get("center") || mid;
     return {
         t: [t[0] * fmt.width, t[1] * fmt.height], r: +get("rotate") || 0, s: (get("scale") || [1, 1]).slice(),
-        k: (get("skew") || [0, 0]).slice(), c: c ? [c[0] * fmt.width, c[1] * fmt.height] : [fmt.width / 2, fmt.height / 2],
+        k: (get("skew") || [0, 0]).slice(), c: [c[0] * fmt.width, c[1] * fmt.height],
     };
 }
 

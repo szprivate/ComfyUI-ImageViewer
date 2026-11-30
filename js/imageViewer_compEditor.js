@@ -997,6 +997,9 @@ export function createCompEditor(host, opts = {}) {
     const viewFmt = () => C.formatAt(st.comp, viewedId());
     /** The size that comes into node n (the pixels its numbers are in); without an input, the comp's. */
     const inFmt = (n) => (n && n.inputs && n.inputs[0] ? C.formatAt(st.comp, fid(n.inputs[0])) : fmt());
+    /** A centre / position left empty, as its numbers stand: a Transform's are fractions of the comp on its canvas
+     *  (C.transformMid), the others pixels of their input. */
+    const midOf = (n) => (n && n.type === "transform" ? C.transformMid(inFmt(n), fmt()) : [inFmt(n).width / 2, inFmt(n).height / 2]);
     /** How far down the picture on screen a picture of size f lies (both laid with their bottom lefts together). */
     const downBy = (f) => viewFmt().height - f.height;
     function scaleNow() {
@@ -1477,7 +1480,8 @@ export function createCompEditor(host, opts = {}) {
     function drawHandles() {
         const n = primary();
         if (!n || n.disable) return;
-        st.hoff = downBy(inFmt(n));
+        // A Transform's handles are on its canvas (a smaller picture laid into the comp's size), the rest on their input.
+        st.hoff = downBy(n.type === "transform" ? C.transformCanvas(inFmt(n), fmt()) : inFmt(n));
         layer = svgEl(doc, "g", { transform: `translate(0 ${st.hoff})` });
         over.append(layer);
         if (n.type === "transform") { drawJack(n); return; }
@@ -1509,17 +1513,17 @@ export function createCompEditor(host, opts = {}) {
     /** The Transform's jack: move (the middle), the centre (Ctrl), the ring and its squares (scale), the bars (turn, skew). */
     function drawJack(n) {
         const z = st.zoom.s || 1;
-        const v = J.transformValues((p) => C.paramAt(n, p, st.frame), inFmt(n));
+        const F = fmt(), mid = C.transformMid(inFmt(n), F);   // fractions of the comp, on the Transform's canvas
+        const v = J.transformValues((p) => C.paramAt(n, p, st.frame), F, mid);
         const g = J.jackGeom(v, z);
         const part = (elm, name, tip) => {
             elm.dataset.jack = name;
             tipped(elm, tip);
             elm.addEventListener("pointerdown", (e) => {
                 const which = name === "move" && (e.ctrlKey || e.metaKey) ? "centre" : name;
-                const v0 = J.transformValues((p) => C.paramAt(node(n.id), p, st.frame), inFmt(n));
+                const v0 = J.transformValues((p) => C.paramAt(node(n.id), p, st.frame), F, mid);
                 dragPatch(e, n.id, (xy0, xy, ev) => {
                     const d = J.jackDrag(which, v0, xy0, xy, z, { shift: ev.shiftKey });
-                    const F = inFmt(n);
                     if (d.translate) d.translate = J.toStored(d.translate, F);   // the jack works in pixels
                     if (d.center) d.center = J.toStored(d.center, F);
                     return d;
@@ -2686,7 +2690,7 @@ export function createCompEditor(host, opts = {}) {
             sw.onclick = () => mutate(() => {
                 for (const t of tg) {
                     if (!!Mo.isAnimated(t, p) !== !!animated) continue;
-                    if (!animated && (t[p] === undefined || t[p] === null)) t[p] = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" || p === "focal_point" ? [inFmt(t).width / 2, inFmt(t).height / 2] : d.def);
+                    if (!animated && (t[p] === undefined || t[p] === null)) t[p] = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" || p === "focal_point" ? midOf(t) : d.def);
                     Mo.toggleAnimated(keyHost(), t, p, st.frame);
                 }
             }, { structure: false });
@@ -2709,14 +2713,14 @@ export function createCompEditor(host, opts = {}) {
         }
         else if (d.kind === "vec2") {
             const mid = p === "center" || p === "position" || p === "focal_point";
-            const base = cur || (mid ? [inFmt(n).width / 2, inFmt(n).height / 2] : [0, 0]);
+            const base = cur || (mid ? midOf(n) : [0, 0]);
             const axisMixed = (a) => tg.some((t) => { const tv = C.paramAt(t, p, st.frame); return (tv ? tv[a] : null) !== (cur ? cur[a] : null); });
             for (let a = 0; a < 2; a++) {
                 const i = withFk(numInput(cur ? cur[a] : null, d.step || 1, (v) => {
                     if (v === null && mid && !animated) { mutate(() => { for (const t of tg) if (!Mo.isAnimated(t, p)) delete t[p]; }, { structure: false }); return; }
                     if (v === null) return;
                     mutate(() => writeAll(n, p, d, (old) => { const nv = (old || base).slice(); nv[a] = v; return nv; }), { structure: false });
-                }, { onLive: (v) => liveWrite(n, p, d, (old) => { const nv = (old || base).slice(); nv[a] = v; return nv; }) }), { title: a ? "y (pixels, down)" : "x (pixels)", fk: `${n.id}:${p}:${a}` });
+                }, { onLive: (v) => liveWrite(n, p, d, (old) => { const nv = (old || base).slice(); nv[a] = v; return nv; }) }), { title: n.type === "transform" ? (a ? "y (share of the comp's height, down)" : "x (share of the comp's width)") : a ? "y (pixels, down)" : "x (pixels)", fk: `${n.id}:${p}:${a}` });
                 if (axisMixed(a)) { i.value = ""; i.placeholder = "—"; i.classList.add("cp-mixed"); }
                 row.append(i);
             }
@@ -2887,7 +2891,7 @@ export function createCompEditor(host, opts = {}) {
                     list[i] = text || null;
                     if (list.some(Boolean)) e2[p] = list; else delete e2[p];
                     // A vector worked out needs a value of its own to start from (a centre left to its default has none).
-                    if (list.some(Boolean) && (t[p] === undefined || t[p] === null) && !Mo.isAnimated(t, p)) t[p] = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" ? [inFmt(t).width / 2, inFmt(t).height / 2] : d.def);
+                    if (list.some(Boolean) && (t[p] === undefined || t[p] === null) && !Mo.isAnimated(t, p)) t[p] = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" ? midOf(t) : d.def);
                 }
                 if (Object.keys(e2).length) t.expr = e2; else delete t.expr;
             }
@@ -2947,7 +2951,7 @@ export function createCompEditor(host, opts = {}) {
             else mutate(() => {
                 for (const t of targetsOf(n)) {
                     t.expr = Object.assign({}, t.expr || {}, { [p]: letters.map((_, j) => E.linkExpr(m.id, parSel.value, pick === null ? null : pick === "same" ? j : pick, S, O)) });
-                    if ((t[p] === undefined || t[p] === null) && !Mo.isAnimated(t, p)) t[p] = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" ? [inFmt(t).width / 2, inFmt(t).height / 2] : d.def);
+                    if ((t[p] === undefined || t[p] === null) && !Mo.isAnimated(t, p)) t[p] = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" ? midOf(t) : d.def);
                 }
             }, { structure: false });
         });
