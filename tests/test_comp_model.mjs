@@ -585,6 +585,25 @@ test("the Transform jack: move, the centre alone, scale, turn and skew as its ha
     for (let i = 0; i < 4; i++) assert.ok(Math.abs(m[i] - A[i]) < 1e-12);
 });
 
+test("moving a Transform's pivot keeps an animated picture where it was on every key's frame", async () => {
+    const J = await import("../js/imageViewer_compJack.js");
+    const map = (q, x) => { const A = J.linearPart(q.r, q.s, q.k), d = [x[0] - q.c[0], x[1] - q.c[1]];
+        return [A[0] * d[0] + A[2] * d[1] + q.c[0] + q.t[0], A[1] * d[0] + A[3] * d[1] + q.c[1] + q.t[1]]; };
+    const c = [100, 50], qv = [-30, 12];   // the pivot moves by qv; rotate and scale differ per key (a match-move)
+    for (const key of [{ t: [0, 0], r: 0, s: [1, 1], k: [0, 0] }, { t: [12, -4], r: 25, s: [1.2, 1.2], k: [0, 0] }, { t: [40, 9], r: -60, s: [0.7, 0.9], k: [0.1, 0] }]) {
+        const before = { ...key, c }, after = { ...key, c: [c[0] + qv[0], c[1] + qv[1]], t: J.pivotTranslate(key.t, qv, key.r, key.s, key.k) };
+        for (const x of [[0, 0], [300, 20], [80, 140]]) {
+            const a = map(before, x), b = map(after, x);
+            assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9);
+        }
+    }
+    // The same answer as dragging the centre on that frame.
+    const v = { t: [12, -4], r: 25, s: [1.2, 1.2], k: [0, 0], c };
+    const d = J.jackDrag("centre", v, [0, 0], [7, 3], 1), q = [d.center[0] - c[0], d.center[1] - c[1]];
+    const t2 = J.pivotTranslate(v.t, q, v.r, v.s, v.k);
+    assert.ok(Math.hypot(t2[0] - d.translate[0], t2[1] - d.translate[1]) < 1e-9);
+});
+
 test("the Crop box: an edge, a corner and the inside", async () => {
     const J = await import("../js/imageViewer_compJack.js");
     assert.deepEqual(J.cropDrag("l", [10, 10], [50, 40], [5, 3]), { topleft: [15, 10], bottomright: [50, 40] });

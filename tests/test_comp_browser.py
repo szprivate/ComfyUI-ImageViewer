@@ -1798,6 +1798,52 @@ class CompBrowserTests(unittest.TestCase):
             pg.screenshot(path=os.path.join(SHOTS, "comp-lens-lines.png"))
         self.assertEqual(self.errors, [])
 
+    def test_alt_drag_on_the_jack_moves_the_transforms_pivot_and_the_picture_stays(self):
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        # A square smaller than the comp, turned and scaled, its translate keyed with a different turn on each key
+        # (as a tracker's match-move writes it); the pivot is left empty (the middle of the square).
+        pg.evaluate(f"""() => {{ const e = {ED}; e.select(['Constant1']); e.addNode('reformat', {{ width: 640, height: 640, resize: 'fill' }});
+            e.addNode('transform', {{ scale: [1.3, 1.3], tracks: {{ translate: [{{ f: 0, v: [0.05, 0.02] }}, {{ f: 10, v: [0.2, -0.1] }}],
+                rotate: [{{ f: 0, v: 20 }}, {{ f: 10, v: -45 }}] }} }}); }}""")
+        pg.wait_for_function(f"() => {ED}.lastRender().width > {ED}.lastRender().height", timeout=5000)
+        mats = f"""async () => {{ const C = await import('/extensions/viewer/imageViewer_compModel.js'); const c = {ED}.comp();
+            const n = c.nodes.find((x) => x.type === 'transform'); return [0, 5, 10].map((f) => C.transformLayout(c, n, f, 1).m.map((v) => Math.round(v * 1000) / 1000)); }}"""
+        before = pg.evaluate(mats)
+        frame = pg.evaluate(f"() => {ED}.state.frame")
+        # The Parameters panel calls it "pivot" and shows where an empty one lies.
+        P = "__panel.compPropsPanel"
+        labels = pg.evaluate(f"() => Array.from({P}.querySelectorAll('.mg-prop label')).map((l) => l.textContent)")
+        self.assertIn("pivot", labels)
+        ph = pg.evaluate(f"() => {{ const l = Array.from({P}.querySelectorAll('.mg-prop label')).find((x) => x.textContent === 'pivot'); return Array.from(l.parentElement.querySelectorAll('input')).map((i) => i.placeholder); }}")
+        self.assertAlmostEqual(float(ph[0]), 320 / 1920, delta=1e-3)
+        # Alt+drag on the ring (any part of the jack): the pivot moves, nothing else does on screen.
+        mid = lambda sel: (lambda b: (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2))(pg.locator(sel).bounding_box())
+        jx, jy = mid(".cp-over .cp-jctr")
+        ex, ey = mid(".cp-over .cp-jsq[data-jack=e]")
+        pg.keyboard.down("Alt"); pg.mouse.move(ex, ey); pg.mouse.down(); pg.mouse.move(ex + 60, ey + 25, steps=5); pg.mouse.up(); pg.keyboard.up("Alt")
+        n = pg.evaluate(f"() => {ED}.comp().nodes.find((x) => x.type === 'transform')")
+        self.assertIsNotNone(n.get("center"), "the pivot is set")
+        self.assertEqual(n.get("scale"), [1.3, 1.3], "the drag on the square did not scale")
+        self.assertEqual([k["f"] for k in n["tracks"]["translate"]], [0, 10], "the translate keys stay keys")
+        after = pg.evaluate(mats)
+        for f, (a, b) in enumerate(zip(before, after)):
+            if f == 1:
+                continue   # between keys translate and rotate are interpolated apart: only the key frames are exact
+            for x, y in zip(a, b):
+                self.assertAlmostEqual(x, y, delta=0.6, msg=(f, a, b))
+        # The jack (the pivot) moved as far as the pointer did.
+        nx, ny = mid(".cp-over .cp-jctr")
+        self.assertAlmostEqual(nx, jx + 60, delta=3); self.assertAlmostEqual(ny, jy + 25, delta=3)
+        pg.evaluate(f"() => {ED}.undo()")
+        self.assertIsNone(pg.evaluate(f"() => {ED}.comp().nodes.find((x) => x.type === 'transform').center ?? null"), "one undo step")
+        self.assertEqual(frame, pg.evaluate(f"() => {ED}.state.frame"))
+        if SHOTS:
+            pg.wait_for_timeout(300)
+            pg.screenshot(path=os.path.join(SHOTS, "comp-transform-pivot.png"))
+        self.assertEqual(self.errors, [])
+
     def test_a_reformat_makes_the_picture_its_new_size_and_the_jack_after_it_sits_in_its_middle(self):
         pg = self.page()
         self.new_comp(pg)

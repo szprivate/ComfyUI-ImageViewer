@@ -3,8 +3,8 @@
 // "the in-viewer overlays ... need to work the same way as they do in Nuke" - written from how those handles
 // behave, no code of anybody's):
 //   * Transform: a jack at the centre plus the translate. Drag the middle (or anywhere inside the ring) to
-//     move, Shift keeps to the axis it starts along, Ctrl drags the centre alone (the picture stays where it
-//     is); the ring scales evenly, its four squares scale one axis; the bar to the right turns it; the bar at
+//     move, Shift keeps to the axis it starts along, Alt (or Ctrl) on any part drags the pivot alone (the
+//     picture stays where it is); the ring scales evenly, its four squares scale one axis; the bar to the right turns it; the bar at
 //     the top skews it.
 //   * Crop: a box; its edges and corners move those sides, inside it moves the box.
 // Pure geometry, in comp pixels (y down), so node can test it. `z` is the picture's zoom (screen px per comp
@@ -113,6 +113,14 @@ export function jackDrag(part, v, p0, p, z, mods = {}) {
         return { skew: [v.k[0] - along / (g.R0 * SKEW_OUT), v.k[1]] };
     }
     return {};
+}
+
+/** The pivot moved by ``q`` (jack pixels, before the transform: jackDrag's centre - the old one): where a
+ *  translate ``t`` goes so the picture stays where it was at a frame whose rotate / scale / skew are r, s, k -
+ *  t + L q - q. Used for every key of an animated translate (a tracker's match-move), each with its own frame's L. */
+export function pivotTranslate(t, q, r, s, k) {
+    const Lq = apply(linearPart(r, s, k), q);
+    return [t[0] + Lq[0] - q[0], t[1] + Lq[1] - q[1]];
 }
 
 /** A Crop's box dragged: part = inside | l | r | t | b | tl | tr | bl | br; tl, br at the press; d the move. */
