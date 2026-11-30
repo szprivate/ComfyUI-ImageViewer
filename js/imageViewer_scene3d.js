@@ -528,14 +528,22 @@ export const DEFAULT_VIEW_CAMERAS = [
     { view: "persp", name: "Perspective", from: [1, 0.55, 1] },
     // The flat views, as the panes have always laid them out (dir: where the
     // view stands, up: which way is up in it). Orthographic scene cameras like
-    // any other (Sebastian 2026-11-22).
+    // any other (Sebastian 2026-11-22). A new scene gets these four (Sebastian
+    // 2026-11-25: "perspective, top, front, right").
     { view: "top", name: "Top", from: [0, 1, 0], up: [0, 0, -1] },
-    { view: "bottom", name: "Bottom", from: [0, -1, 0], up: [0, 0, 1] },
     { view: "front", name: "Front", from: [0, 0, 1], up: [0, 1, 0] },
-    { view: "back", name: "Back", from: [0, 0, -1], up: [0, 1, 0] },
     { view: "right", name: "Right", from: [1, 0, 0], up: [0, 1, 0] },
+];
+
+// The three flat views no scene is seeded with any more. A pane can still be
+// turned to them (the axes gizmo does it) and an older scene may hold their
+// default cameras, which stay recognised; panes use these as the layout.
+export const EXTRA_FLAT_VIEWS = [
+    { view: "bottom", name: "Bottom", from: [0, -1, 0], up: [0, 0, 1] },
+    { view: "back", name: "Back", from: [0, 0, -1], up: [0, 1, 0] },
     { view: "left", name: "Left", from: [-1, 0, 0], up: [0, 1, 0] },
 ];
+const ALL_VIEW_SPECS = [...DEFAULT_VIEW_CAMERAS, ...EXTRA_FLAT_VIEWS];
 
 /** The item that is the default camera of view `view`, or null. */
 export function defaultViewCamera(scene, view) {
@@ -584,7 +592,7 @@ export function makeDefaultViewCamera(spec) {
 
 /** Whether `item` still stands exactly where its default view camera was seeded. */
 export function untouchedDefaultViewCamera(item) {
-    const spec = DEFAULT_VIEW_CAMERAS.find((s) => s.view === (item && item.view));
+    const spec = ALL_VIEW_SPECS.find((s) => s.view === (item && item.view));
     if (!spec) return false;
     const seeded = makeDefaultViewCamera(spec);
     const close = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
@@ -1467,7 +1475,7 @@ export function parseScene(raw) {
             }
             // Which view this is the default camera of; where two claim one,
             // the first in the list keeps the flag and the other is a camera.
-            if (DEFAULT_VIEW_CAMERAS.some((s) => s.view === raw.view)
+            if (ALL_VIEW_SPECS.some((s) => s.view === raw.view)
                 && !items.some((it) => it.view === raw.view)) item.view = raw.view;
             // The picture this camera's view has to match (a world's reference).
             const ref = referenceSettings(raw);

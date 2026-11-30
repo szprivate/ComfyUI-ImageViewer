@@ -1593,6 +1593,7 @@ export const PrevizMixin = {
         if (!scene) return;
         this.previzSnapshot("new scene");
         scene.items = [];
+        S.seedDefaultCameras(scene);        // a new scene keeps its view cameras
         scene.activeCamera = null;
         delete scene.displayLayers;
         delete scene.selectionSets;

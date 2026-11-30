@@ -150,7 +150,7 @@ class MultiViewTests(unittest.TestCase):
         # views keep cameras of their own and their old names.
         self.assertEqual(st["labels"], ["Persp 2 ▾", "Perspective ▾", "Persp 3 ▾", "Persp 4 ▾"])
         # The default cameras are hidden: furniture, not content.
-        self.assertEqual(st["hidden"], [True] * 7)
+        self.assertEqual(st["hidden"], [True] * 4)
         self.assertEqual(moved["active"], "persp2")
         self.assertTrue(moved["rotate"])
         # Navigating pane 0 moved its own viewer camera, kept in the viewer's
@@ -190,7 +190,7 @@ class MultiViewTests(unittest.TestCase):
         self.assertTrue(st["id"])
         self.assertEqual(st["active"], st["id"])
         defaults = [[n, True, False] for n in
-                    ("Perspective", "Top", "Bottom", "Front", "Back", "Right", "Left")]
+                    ("Perspective", "Top", "Front", "Right")]
         self.assertEqual(st["cams"], defaults + [["Camera", False, True]])
         self.assertEqual(labels[1], "Camera ▾")
         self.assertEqual(self.errors, [])
