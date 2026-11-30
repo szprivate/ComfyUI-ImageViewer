@@ -14,6 +14,7 @@ import { viewerActionKeyLabel } from "./imageViewer_keymap.js";
 import { DISPLAY_KINDS } from "./imageViewer_view3dTools.js";
 import { MATERIAL_MODES } from "./imageViewer_model3d.js";
 import { PANE_VIEWS, PANE_LAYOUTS } from "./imageViewer_view3dPanes.js";
+import { SHADING_CMDS } from "./imageViewer_shadingModes.js";
 
 // The panels of the 3D space, as the bar's 3D group lists them.
 // The third field is the keymap action that shows / hides it (bindable in Settings -> Keybinding).
@@ -245,9 +246,9 @@ export const PrevizMenuBarMixin = {
             { label: "Frame all", run: () => view.resetView() },
             "-",
             { label: "Shading", sub: MATERIAL_MODES.map(([v, l]) => ({
-                label: tick(view.materialMode === v, l), cmd: `View3D${v[0].toUpperCase()}${v.slice(1)}`, run: () => view.setMaterialMode(v) })) },
-            { label: tick(!!(view.ptRasterWhileMoving && view.ptRasterWhileMoving()), "Path traced: raster while moving"),
-              title: "With Path traced shading: draw the view raster while an object moves or the shot plays, and trace again once it is still",
+                label: tick(view.materialMode === v, l), cmd: SHADING_CMDS[v], run: () => view.setMaterialMode(v) })) },
+            { label: tick(!!(view.ptRasterWhileMoving && view.ptRasterWhileMoving()), "Pathtracer: raster while moving"),
+              title: "With the Pathtracer: draw the view raster while an object moves or the shot plays, and trace again once it is still",
               disabled: !view.ptRasterWhileMoving, run: () => view.ptSetRasterWhileMoving(!view.ptRasterWhileMoving()) },
             { label: tick(view.showGrid, "Grid"), cmd: "View3DGrid", run: () => view.setGrid(!view.showGrid) },
             { label: "Grid options…", title: "Size, spacing and major lines of the grid",

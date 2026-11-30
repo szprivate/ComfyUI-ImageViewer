@@ -9,6 +9,7 @@
 // next version - and in the History, without a loader node on the graph and
 // without touching the shot's own render settings.
 import * as S from "./imageViewer_scene3d.js";
+import { RENDER_SHADING, cleanShading } from "./imageViewer_shadingModes.js";
 import { drawHud, hudFields } from "./imageViewer_playblastHud.js";
 import { notice } from "./imageViewer_exportUI.js";
 
@@ -30,7 +31,7 @@ export const PrevizPlayblastMixin = {
             camera: kept.camera !== undefined ? kept.camera : this._renderCameraId(st, scene),
             scale: kept.scale || 50,
             format: kept.format || "mp4",
-            shading: kept.shading || "original",
+            shading: cleanShading(kept.shading),
             hud: kept.hud !== false,
             note: kept.note || "",
             start: range.start, end: range.end,
@@ -121,7 +122,7 @@ export const PrevizPlayblastMixin = {
         rangeWrap.append(start, el("span", "rd-sub", "to"), end);
         const scale = select(SCALES.map((v) => [v, `${v}%`]), st.scale);
         const format = select(FORMATS, st.format);
-        const shading = select([["original", "Original"], ["clay", "Clay"], ["normal", "Normals"], ["wireframe", "Wireframe"]], st.shading);
+        const shading = select(RENDER_SHADING, cleanShading(st.shading));
         const hudWrap = el("label", "rd-check");
         const hud = el("input");
         hud.type = "checkbox"; hud.checked = st.hud;
