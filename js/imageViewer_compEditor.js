@@ -546,7 +546,7 @@ export function createCompEditor(host, opts = {}) {
     const world = el(doc, "div", "cp-world");
     const wires = svgEl(doc, "svg", { class: "cp-wires" });
     world.append(wires);
-    graph.append(world, el(doc, "div", "cp-hint", "Tab or right-click: add a node · 1 or 👁: show it in the picture · D: disable · Del: delete · F: frame all · Ctrl+G: group · B: backdrop"));
+    graph.append(world, el(doc, "div", "cp-hint", "Tab or right-click: add a node · drag: pan · Shift+drag: select · 1 or 👁: show it in the picture · D: disable · Del: delete · F: frame all · Ctrl+G: group · B: backdrop"));
     // In and out of a panel are buttons at its top left (Add here): the list Tab opens.
     const gbar = el(doc, "div", "cp-gbar");
     const addBtn = el(doc, "button", "mg-btn cp-add");
@@ -1975,7 +1975,9 @@ export function createCompEditor(host, opts = {}) {
         }
         const box = target.closest ? target.closest(".cp-node") : null;
         if (box) return dragNodes(e, box.dataset.id);
-        return marquee(e);
+        // Empty graph (Sebastian 2026-11-30, every Node Graph panel alike): a drag pans, Shift + drag draws a box.
+        if (e.shiftKey) return marquee(e);
+        return panGraph(e, { click: true });
     });
     graph.addEventListener("dblclick", (e) => {
         if (!e.target.closest) return;
@@ -1989,11 +1991,20 @@ export function createCompEditor(host, opts = {}) {
         if (n && n.type === "group") { openGroup(n.id); return; }
         select([box.dataset.id]); if (o.showProps) o.showProps();
     });
-    function panGraph(e) {
+    /** ``click``: a press on empty graph let go without a move empties the selection. */
+    function panGraph(e, { click = false } = {}) {
         e.preventDefault(); graph.setPointerCapture(e.pointerId);
         const sx = e.clientX, sy = e.clientY, ox = st.graph.x, oy = st.graph.y;
-        graph.onpointermove = (ev) => { st.graph.x = ox + ev.clientX - sx; st.graph.y = oy + ev.clientY - sy; placeWorld(); };
-        graph.onpointerup = () => { graph.onpointermove = null; graph.onpointerup = null; };
+        let moved = false;
+        graph.onpointermove = (ev) => {
+            if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) <= 3) return;
+            moved = true;
+            st.graph.x = ox + ev.clientX - sx; st.graph.y = oy + ev.clientY - sy; placeWorld();
+        };
+        graph.onpointerup = () => {
+            graph.onpointermove = null; graph.onpointerup = null;
+            if (click && !moved) select([]);
+        };
     }
     function dragNodes(e, id, { dup = false } = {}) {
         e.preventDefault(); graph.setPointerCapture(e.pointerId);
@@ -2188,32 +2199,35 @@ export function createCompEditor(host, opts = {}) {
             else renderGraph();
         };
     }
-    function marquee(e) {
-        e.preventDefault(); graph.setPointerCapture(e.pointerId);
-        const r = graph.getBoundingClientRect();
-        const box = el(doc, "div", "cp-marquee");
+    /** Shift + drag on empty graph: a box; what it touches is selected (Ctrl / Cmd as well: added to the selection).
+     *  ``host`` / ``gx``: another view's element and its graph coordinates (imageViewer_compGraphView.js). */
+    function marquee(e, host = graph, gx = gxy) {
+        e.preventDefault(); e.stopPropagation(); host.setPointerCapture(e.pointerId);
+        const r = host.getBoundingClientRect();
+        const box = el(host.ownerDocument || doc, "div", "cp-marquee");
         const sx = e.clientX - r.left, sy = e.clientY - r.top;
+        const [wx, wy] = gx(e);
         let moved = false;
-        graph.onpointermove = (ev) => {
+        host.onpointermove = (ev) => {
             const x = ev.clientX - r.left, y = ev.clientY - r.top;
             if (!moved && Math.hypot(x - sx, y - sy) < 4) return;
-            if (!moved) { graph.append(box); moved = true; }
+            if (!moved) { host.append(box); moved = true; }
             Object.assign(box.style, { left: Math.min(x, sx) + "px", top: Math.min(y, sy) + "px", width: Math.abs(x - sx) + "px", height: Math.abs(y - sy) + "px" });
         };
-        graph.onpointerup = (ev) => {
-            graph.onpointermove = null; graph.onpointerup = null;
-            if (!moved) { select([]); return; }
+        host.onpointerup = (ev) => {
+            host.onpointermove = null; host.onpointerup = null;
+            const add = ev.ctrlKey || ev.metaKey;
+            if (!moved) { if (!add) select([]); return; }
             box.remove();
-            const toW = (px, py) => [(px - st.graph.x) / st.graph.s, (py - st.graph.y) / st.graph.s];
-            const [ax, ay] = toW(Math.min(sx, ev.clientX - r.left), Math.min(sy, ev.clientY - r.top));
-            const [bx, by] = toW(Math.max(sx, ev.clientX - r.left), Math.max(sy, ev.clientY - r.top));
+            const [ex, ey] = gx(ev);
+            const ax = Math.min(wx, ex), ay = Math.min(wy, ey), bx = Math.max(wx, ex), by = Math.max(wy, ey);
             // A node touched by the box is in; a backdrop or a note only when the box holds all of it.
             const ids = gc().nodes.filter((n) => {
                 const [w, h] = C.nodeSize(n);
                 return G.GRAPH_ONLY.has(n.type) ? n.x >= ax && n.y >= ay && n.x + w <= bx && n.y + h <= by
                     : n.x + w > ax && n.x < bx && n.y + h > ay && n.y < by;
             }).map((n) => n.id);
-            select(ids, { add: ev.shiftKey });
+            select(ids, { add });
         };
     }
 
@@ -4507,6 +4521,7 @@ export function createCompEditor(host, opts = {}) {
             held: () => st.held,
             layoutDrag(e, hostEl, gx) { if (st.sel.filter((id) => node(id)).length >= 2) { layoutDrag(e, hostEl, gx); return true; } return false; },
             cutDrag(e, hostEl, gx, wiresEl) { cutDrag(e, hostEl, gx, wiresEl); return true; },
+            marquee(e, hostEl, gx) { marquee(e, hostEl, gx); return true; },
             remove() { removeSel(); },
             disable() { toggleDisable(); },
         },

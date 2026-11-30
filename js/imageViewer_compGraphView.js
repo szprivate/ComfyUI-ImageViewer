@@ -52,7 +52,7 @@ export function createCompGraphView(host, editor, saved) {
     const wires = svgEl(doc, "svg", { class: "cp-wires" });
     world.append(wires);
     const crumbs = el(doc, "div", "cp-crumbs");
-    const hint = el(doc, "div", "cp-hint", "Tab or right-click: add a node · drag: pan · wheel: zoom · drag a node: move it · double-click: show it in the picture (a group: go inside) · F: frame all");
+    const hint = el(doc, "div", "cp-hint", "Tab or right-click: add a node · drag: pan · Shift+drag: select · wheel: zoom · drag a node: move it · double-click: show it in the picture (a group: go inside) · F: frame all");
     graph.append(world, hint);
     // The bar the first graph has: Add, grid, snap, align — the editor's own menus, opened here.
     const gbar = el(doc, "div", "cp-gbar");
@@ -303,7 +303,8 @@ export function createCompGraphView(host, editor, saved) {
             e.stopPropagation();
             return;
         }
-        // Blank: pan.
+        // Blank: Shift + drag draws a box (the first graph's), a plain drag pans - in every Node Graph panel alike.
+        if (e.shiftKey) { editor.graphMenus.marquee(e, graph, gxy); return; }
         const ox = gv.x, oy = gv.y;
         try { graph.setPointerCapture(e.pointerId); } catch (_) { /* synthetic event */ }
         const move = (ev) => {
