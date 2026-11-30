@@ -95,7 +95,7 @@ test("a stroke's dabs are spaced by its size, and a linked stroke moves with its
     assert.equal(d.length, 21);
     assert.deepEqual(d[1], [5, 0]);
     const comp = C.newComp({ width: 200, height: 100 });
-    const t = C.makeNode(comp, "transform", { inputs: ["Constant1"], tracks: { translate: [{ f: 0, v: [0, 0] }, { f: 10, v: [20, 10] }] } });
+    const t = C.makeNode(comp, "transform", { inputs: ["Constant1"], tracks: { translate: [{ f: 0, v: [0, 0] }, { f: 10, v: [0.1, 0.1] }] } });   // fractions of the comp: 20 x 10 px
     C.addNode(comp, t);
     const m = C.linkMatrix(comp, { link: t.id, f: 0 }, 5);
     assert.deepEqual(m.map((v) => Math.round(v * 1000) / 1000), [1, 0, 0, 1, 10, 5]);

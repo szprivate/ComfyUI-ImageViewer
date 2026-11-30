@@ -268,7 +268,7 @@ export function createCompGpu(doc = document) {
                 const reach = sig > 0 ? C.boxesForGauss(sig).reduce((t, s) => t + ((s - 1) >> 1), 0) + 1 : 0;
                 up(0, C.O.boxGrow(now, reach, w, h));
             } else if (n.type === "transform" || n.type === "reformat") {
-                const m = n.type === "transform" ? C.transformMatrix(n, frame, C.formatAt(comp, n.inputs[0]), scale) : C.reformatLayout(n, frame, C.formatAt(comp, n.inputs[0]), scale).m;
+                const m = n.type === "transform" ? C.transformLayout(comp, n, frame, scale).m : C.reformatLayout(n, frame, C.formatAt(comp, n.inputs[0]), scale).m;
                 const iv = C.mat.inv(m);
                 let lx = Infinity, ly = Infinity, hx = -Infinity, hy = -Infinity;
                 for (const [x, y] of [[now[0], now[1]], [now[2], now[1]], [now[0], now[3]], [now[2], now[3]]]) {
@@ -319,8 +319,8 @@ export function createCompGpu(doc = document) {
             case "transform": case "reformat": {
                 const s = ev(n.inputs[0]), F = C.formatAt(comp, n.inputs[0]);
                 let m, ow = s.w, oh = s.h;
-                if (n.type === "transform") m = C.transformMatrix(n, frame, F, scale);
-                else { const L = C.reformatLayout(n, frame, F, scale); m = L.m; ow = L.w; oh = L.h; }
+                const L = n.type === "transform" ? C.transformLayout(comp, n, frame, scale) : C.reformatLayout(n, frame, F, scale);
+                m = L.m; ow = L.w; oh = L.h;
                 const iv = C.mat.inv(m);
                 return pass("resample", ow, oh, A, (u) => { u.tex("A", s); u.i2("aS", s.w, s.h); u.fv("iv", Float32Array.from(iv)); });
             }

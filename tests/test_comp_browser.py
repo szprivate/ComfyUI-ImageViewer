@@ -587,6 +587,9 @@ class CompBrowserTests(unittest.TestCase):
             const cases = [
                 mk([...R, N('G', 'grade', ['R1', null], { gain: 1.7, gamma: 0.8, saturation: 1.3, lift: 0.05 }), N('O', 'output', ['G'])], 'O'),
                 mk([...R, N('T', 'transform', ['R2'], { translate: [7.5, -3.25], rotate: 17, scale: [1.2, 0.85] }), N('M', 'merge', ['R1', 'T', null]), N('O', 'output', ['M'])], 'O'),
+                // a picture smaller than the comp moved past its own edges: laid into the comp's size, not cut
+                mk([...R, N('F', 'reformat', ['R2'], { width: 30, height: 20, resize: 'distort' }), N('T', 'transform', ['F'], { translate: [0.55, -0.4], rotate: 25 }),
+                    N('M', 'merge', ['R1', 'T', null]), N('O', 'output', ['M'])], 'O'),
                 mk([...R, N('B', 'blur', ['R2', null], { size: 9 }), N('M', 'merge', ['R1', 'B', 'R1'], { operation: 'screen', mix: 0.7 }), N('O', 'output', ['M'])], 'O'),
                 mk([...R, N('C', 'crop', ['R1'], { topleft: [10, 8], bottomright: [70, 50], softness: 3 }), N('F', 'reformat', ['C'], { width: 60, height: 40, resize: 'fill' }),
                     N('M', 'merge', ['R2', 'F', null], { operation: 'difference' }), N('O', 'output', ['M'])], 'O'),
@@ -1654,7 +1657,7 @@ class CompBrowserTests(unittest.TestCase):
         cx, cy = mid(".cp-over .cp-jctr")
         pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx + 30, cy + 10, steps=4); pg.mouse.up()
         t, r, sc, c = tr()
-        self.assertAlmostEqual(t[0], 30 / k, delta=1); self.assertAlmostEqual(t[1], 10 / k, delta=1)
+        self.assertAlmostEqual(t[0] * 1920, 30 / k, delta=1); self.assertAlmostEqual(t[1] * 1080, 10 / k, delta=1)   # fractions of the comp
         bx, by = mid(".cp-over .cp-jbar.rot")
         cx, cy = mid(".cp-over .cp-jctr")
         pg.mouse.move(bx, by); pg.mouse.down(); pg.mouse.move(cx, cy + (bx - cx), steps=6); pg.mouse.up()
@@ -1807,13 +1810,14 @@ class CompBrowserTests(unittest.TestCase):
         self.assertIn("640×640", info)
         box = pg.evaluate(f"() => {{ const b = {ED}.canvas.getBoundingClientRect(); return [b.width, b.height]; }}")
         self.assertAlmostEqual(box[0], box[1], delta=1.5)
-        # A Transform after it: its jack in the middle of the square picture (its own pixels), turning about it.
+        # A Transform after it lays the square into the comp's size (bottom left on bottom left, so a move does not
+        # cut it); its jack sits in the middle of the square, turning about it.
         pg.evaluate(f"() => {ED}.addNode('transform')")
-        pg.wait_for_timeout(300)
+        pg.wait_for_function(f"() => {ED}.lastRender().width > {ED}.lastRender().height", timeout=5000)
         jc = pg.locator(".cp-over .cp-jctr").bounding_box()
         cb = pg.evaluate(f"() => {{ const b = {ED}.canvas.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }}")
-        self.assertAlmostEqual(jc["x"] + jc["width"] / 2, cb[0] + cb[2] / 2, delta=2)
-        self.assertAlmostEqual(jc["y"] + jc["height"] / 2, cb[1] + cb[3] / 2, delta=2)
+        self.assertAlmostEqual(jc["x"] + jc["width"] / 2, cb[0] + cb[2] * 320 / 1920, delta=2)
+        self.assertAlmostEqual(jc["y"] + jc["height"] / 2, cb[1] + cb[3] * (1080 - 320) / 1080, delta=2)
         if SHOTS:
             pg.wait_for_timeout(300)
             pg.screenshot(path=os.path.join(SHOTS, "comp-reformat-own-size.png"))

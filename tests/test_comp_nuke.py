@@ -108,7 +108,9 @@ class NukeScript(unittest.TestCase):
         t = [k for cls, k, _ in blocks(text) if cls == "Transform"][0]
         self.assertEqual(t["center"], "{20 15}")           # the middle of the 40 x 30 picture, not of the comp
         k = [k for cls, k, _ in blocks(text) if cls == "Crop"][0]
-        self.assertEqual(k["box"], "{5 0 40 25}")
+        # The Transform lays the 40 x 30 picture into the comp's 100 x 50 (so a move does not cut it); the Crop's
+        # default corner is that canvas's.
+        self.assertEqual(k["box"], "{5 0 100 45}")
 
     def test_keys_are_written_as_a_curve_with_a_key_on_every_frame(self):
         c = comp([{"id": "C", "type": "constant", "inputs": []},

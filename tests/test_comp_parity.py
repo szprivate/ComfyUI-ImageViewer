@@ -225,6 +225,11 @@ def warp_cases(sources):
     plane = {"keys": [[0, 2, 15, 26, 16, 25, 2, 3, 1], [6, 3, 14, 24, 16, 26, 1, 4, 3]]}
     for how in ("stabilise", "match-move"):
         c.append(({"comp": comp([read(1), N("planartracker", 1, ["Read1"], plane=plane, transform=how), out("planartracker1")]), "frame": 2}, sources))
+    # A picture smaller than the comp, moved by a Transform past its own edges: laid into the comp's size, moved in
+    # fractions of the comp, turned about its own middle (and about a centre given on the canvas), not cut.
+    for kw, sc in (({"translate": [0.5, -0.3], "rotate": 20}, 1), ({"translate": [0.6, -0.2], "scale": [1.5, 1.5], "center": [0.2, 0.7]}, 0.5)):
+        c.append(({"comp": comp([read(1), read(2), N("reformat", 1, ["Read2"], width=11, height=7, resize="distort"),
+                                 N("transform", 1, ["reformat1"], **kw), merge(1, "Read1", "transform1"), out("Merge1")]), "scale": sc}, sources))
     return c
 
 
