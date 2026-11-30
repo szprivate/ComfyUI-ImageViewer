@@ -1390,7 +1390,13 @@ textarea.param-input {
     padding: 0 4px; font: inherit; font-size: 11px; text-align: left;
 }
 .cb-val:focus { outline: none; border-color: #f60; background: #111; }
-.cb-sel { padding: 0 2px; }
+.cb-sel {
+    padding: 0 14px 0 2px; line-height: 15px; overflow: hidden; text-overflow: ellipsis;
+    /* Safari draws a native select taller than the 19 px row: draw it ourselves (Sebastian 2026-11-30). */
+    -webkit-appearance: none; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23aaa'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 4px center;
+}
 /* An image plane's Path: the path, then the picker, in the value column. */
 .cb-path-box { display: flex; min-width: 0; }
 .cb-path-box .cb-path { flex: 1; }
