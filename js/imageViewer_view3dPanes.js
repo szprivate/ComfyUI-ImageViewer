@@ -145,6 +145,13 @@ export function cleanPaneState(s, modes = null) {
     if (Array.isArray(s.views) && s.views.length === 4 && s.views.every((v) => kinds.includes(v))
         && new Set(s.views).size === 4) out.views = s.views.slice();
     if (!out.views.includes("persp")) out.views[0] = "persp";
+    // The menu offers one perspective view; an extra one (Persp 2..4) stays only where it looks through a camera
+    // (Sebastian 2026-11-30: two panes both on a perspective view, the second a leftover).
+    for (let i = 0; i < out.views.length; i++) {
+        if (!EXTRA_PERSP.includes(out.views[i]) || out.through[out.views[i]]) continue;
+        const free = ["top", "front", "right", "left", "back", "bottom"].find((k) => !out.views.includes(k));
+        if (free) out.views[i] = free;
+    }
     if (Number.isInteger(s.focus) && s.focus >= 0 && s.focus < 4) out.focus = s.focus;
     // The split layout the one / many toggle goes back to (the last one used).
     if (s.lastSplit !== "single" && SLOTS[s.lastSplit]) out.lastSplit = s.lastSplit;
