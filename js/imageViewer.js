@@ -117,6 +117,7 @@ import { ExportViewMixin } from "./imageViewer_exportView.js";
 import { FullscreenMixin } from "./imageViewer_fullscreen.js";
 import { ViewerAudioMixin } from "./imageViewer_viewerAudio.js";
 import { FrameMasksMixin } from "./imageViewer_frameMasks.js";
+import { SelectMenuMixin } from "./imageViewer_selectMenu.js";
 import { SendFromNodeMixin, registerSendToViewerMenu, sendSelectionToViewer } from "./imageViewer_sendFromNode.js";
 import {
     registerSendNode, registerToolNode, senderTabInfo, isViewerSourceNode, IMAGE_VIEWER_SCENE_NODE,
@@ -631,6 +632,8 @@ class ViewerPanel extends HTMLElement {
         // What the pointer is over, for keys that mean one thing over a panel and
         // another over the picture (F in the 3D space: imageViewer_previzHotkeys.js).
         this.container.addEventListener('pointermove', (e) => { this._hoverTarget = e.composedPath()[0]; }, true);
+        // Dropdowns as the viewer's own lists, so they open in the viewer's window (imageViewer_selectMenu.js).
+        this._selMenuInstall();
         // Capture phase: ComfyUI's global keybinding handler also sits on window,
         // in the bubble phase and registered earlier, so this is the only place a
         // hotkey the viewer claims can be stopped before ComfyUI acts on it too.
@@ -1753,6 +1756,7 @@ Object.assign(
     FullscreenMixin,
     ViewerAudioMixin,
     FrameMasksMixin,
+    SelectMenuMixin,
     PrevizWorldMixin,
     PrevizTerrainMixin,
     PrevizTerrainErodeMixin,
@@ -1815,6 +1819,28 @@ function _applyViewerOnlyMode(panel) {
 // 
 // ComfyUI extension registration
 // 
+/**
+ * The extension's hooks run by hand, for a viewer registered after ComfyUI's start (imageViewer_boot.js):
+ * the node types already registered get beforeRegisterNodeDef, then setup, then every node in the graph
+ * loadedGraphNode. Nodes already on the canvas keep what they were made with.
+ */
+async function _lateStart(ext) {
+    try {
+        const types = (window.LiteGraph && window.LiteGraph.registered_node_types) || {};
+        for (const nodeType of Object.values(types)) {
+            const data = nodeType && nodeType.nodeData;
+            if (!data) continue;
+            try { await ext.beforeRegisterNodeDef(nodeType, data, app); } catch (e) { console.warn("imageViewer: late node type", data.name, e); }
+        }
+        await ext.setup();
+        for (const node of (app.graph && (app.graph._nodes || app.graph.nodes)) || []) {
+            try { ext.loadedGraphNode(node); } catch (_) { /* a node without widgets */ }
+        }
+    } catch (e) {
+        console.error("imageViewer: starting the viewer late failed", e);
+    }
+}
+
 /** "Render on farm…" (the canvas menu, the command): the viewer up, its Farm tab, the render dialog. */
 function _renderOnFarm() {
     _setViewerPanelToggle(true, { syncDisplay: true });
@@ -1822,7 +1848,7 @@ function _renderOnFarm() {
 }
 
 try {
-app.registerExtension({
+const IMAGE_VIEWER_EXTENSION = {
     name: "ComfyUI.ImageViewer",
     // Settings → ComfyUI Image Viewer: the defaults, and the folders the viewer may open.
     settings: viewerSettings(() => globalViewerPanel),
@@ -2096,7 +2122,12 @@ app.registerExtension({
             showPanel: () => _setViewerPanelToggle(true, { syncDisplay: true }),
         });
     },
-});
+};
+app.registerExtension(IMAGE_VIEWER_EXTENSION);
+// Read by imageViewer_boot.js: the viewer is up. Loaded again by it (Safari kept a failed script of the first
+// load as failed), ComfyUI has already set its extensions up: do what it would have done for this one.
+window.__imageViewerRegistered = true;
+if (window.__imageViewerLate) window.__imageViewerLateStart = _lateStart(IMAGE_VIEWER_EXTENSION);
 } catch (e) {
     console.warn("ComfyUI Image Viewer standalone mode: extension registration skipped", e);
 }

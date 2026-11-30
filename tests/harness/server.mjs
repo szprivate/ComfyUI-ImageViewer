@@ -78,9 +78,15 @@ function handle(req, res) {
     }
     return;
   }
+  // HARNESS_FAIL_ONCE=<name>: the first request of the viewer's js/<name> fails (a load that fails in Safari,
+  // tests/test_boot_again_browser.py).
+  const FAIL = process.env.HARNESS_FAIL_ONCE;
+  if (FAIL && p === `/extensions/viewer/${FAIL}` && !handle.failed) { handle.failed = true; res.writeHead(500); res.end("fail"); return; }
   let file = p.startsWith("/scenes/") ? path.join(VIEWER, "..", "agentY-core", "agenty_core", "motion_graphics", "examples", p.slice(8))
            : p.startsWith("/extensions/viewer/") ? path.join(VIEWER, "js", p.slice("/extensions/viewer/".length))
            // three.js as the server hands it out (viewer_api's /imageviewer/lib/three/<name>), for the 3D space.
+           // The viewer's js again under a fresh address (viewer_api's /imageviewer/js-<n>/<name>, imageViewer_boot.js).
+           : /^\/imageviewer\/js-[A-Za-z0-9]+\//.test(p) ? path.join(VIEWER, "js", path.basename(p))
            : p.startsWith("/imageviewer/lib/three/") ? path.join(VIEWER, "vendor", "three", path.basename(p))
            : path.join(HERE, p);
   fs.readFile(file, (err, buf) => {

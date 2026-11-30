@@ -1136,6 +1136,12 @@ textarea.param-input {
 .previz-menu-item:hover { background: #333; color: #fff; }
 .previz-menu-item:disabled, .previz-menu-item.off { opacity: 0.4; cursor: default; }
 .previz-menu-item:disabled:hover, .previz-menu-item.off:hover { background: none; color: inherit; }
+/* A dropdown's list, drawn by the viewer in its own window (imageViewer_selectMenu.js). */
+.iv-select-menu { z-index: 400; min-width: 80px; }
+.iv-select-menu .previz-menu-item { white-space: nowrap; padding: 3px 8px 3px 20px; position: relative; }
+.iv-select-menu .previz-menu-item.hi:not(.off) { background: #333; color: #fff; }
+.iv-select-menu .previz-menu-item.cur { color: #fff; }
+.iv-select-menu .previz-menu-item.cur::before { content: "\2713"; position: absolute; left: 6px; color: #ff6600; }
 /* A row's key, at its right (data-key, from the keymap - _previzOpenMenu). */
 .previz-menu-item[data-key] { display: flex; align-items: baseline; white-space: nowrap; }
 .previz-menu-item[data-key]::after {
