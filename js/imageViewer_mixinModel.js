@@ -60,6 +60,9 @@ export const ModelMixin = {
                 onTransform: (id, transform, live, props) =>
                     this.previzApplyTransform(id, transform, props || null, { live }),
                 onTransformEnd: () => { this.previzEndDrag(); this.previzChanged(); },
+                // Alt+drag on the gizmo duplicates (imageViewer_view3dAltDup.js): the tops to leave a ghost of, then the copies.
+                onAltDupStart: () => (this.previzAltDupStart() ? this._previzAltDup.tops : null),
+                onAltDupEnd: () => { if (this.previzAltDupEnd().length) this.previzChanged({ reload: true }); },
                 // A camera's look-at target dragged in the canvas (imageViewer_cameraAim3d.js).
                 onAimTarget: (id, target, live) => this.previzSetAimTarget(id, target, { live }),
                 onCameraMoved: (id, transform, live) =>

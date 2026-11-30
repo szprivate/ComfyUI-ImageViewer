@@ -49,6 +49,7 @@ import { View3DMeasureMixin } from "./imageViewer_view3dMeasure.js";
 import { View3DPickPointMixin } from "./imageViewer_view3dPickPoint.js";
 import { View3DMeshEditMixin } from "./imageViewer_view3dMeshEdit.js";
 import { View3DMeshToolsMixin } from "./imageViewer_view3dMeshTools.js";
+import { View3DAltDupMixin } from "./imageViewer_view3dAltDup.js";
 // A selection box stands this share of the object's size outside it (imageViewer_model3d.js _refreshAlsoBoxes).
 const BOX_PAD = 0.03;
 
@@ -641,6 +642,8 @@ export class Model3DView {
             e.preventDefault();
             return;
         }
+        // Alt on a gizmo handle: the drag moves a copy (imageViewer_view3dAltDup.js); elsewhere Alt+left tumbles.
+        if (this._altDupDown(e)) return;
         if (e.altKey && e.button === 0) { if (!this._paneOrthoActive()) this._tumbleStart(e); }
         else if (this.scene3d && this._mqDown(e) && this.gizmoMode === "select") {
             // The Select tool has no gizmo to hand the press to.
@@ -762,6 +765,8 @@ export class Model3DView {
 
     _onPointerUp(e) {
         this._tumbleEnd(e);
+        // An Alt press on a handle that never became a drag.
+        if (!this._altDupOn) this._altDupArmed = false;
         const d = this._downAt;
         this._downAt = null;
         // A right click that did not drag (a drag pans): the context menu for what is under it.
@@ -2718,6 +2723,8 @@ export class Model3DView {
                 ? { root: entry.root.position.clone(), at: evaluateIn(this.scene3d, entry.item, this.sceneFrame) }
                 : null;
             this._snapDragStart(e.value);
+            // Alt+drag duplicates: told before the drag moves anything, and the copies made as it ends.
+            this._altDupDragging(e.value);
             // A mesh's components being moved: the edit mode takes the drag.
             if (this._meGizmoDragging(e.value)) return;
             if (!e.value && this.hooks.onTransformEnd) this.hooks.onTransformEnd(this.selected);
@@ -3280,6 +3287,7 @@ Object.assign(Model3DView.prototype, WorldMatchMixin);
 Object.assign(Model3DView.prototype, Rig3DMixin);
 Object.assign(Model3DView.prototype, Rig3DExtrasMixin);
 Object.assign(Model3DView.prototype, View3DToolsMixin);
+Object.assign(Model3DView.prototype, View3DAltDupMixin);
 Object.assign(Model3DView.prototype, View3DPanesMixin);
 Object.assign(Model3DView.prototype, View3DGridMixin);
 Object.assign(Model3DView.prototype, View3DUsdMixin);
