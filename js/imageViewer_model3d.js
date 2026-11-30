@@ -2304,6 +2304,11 @@ export class Model3DView {
         const px = (v) => `${Math.round(v)}px`;
         ui.gate.style.display = "block";
         const [top, bottom, left, right] = ui.shades;
+        // The dimmed surround is the gate mask: a camera whose Framing Mask is "off" (or a default view
+        // camera, whose mask is off unless set) shows the frame only (Sebastian 2026-11-30).
+        const fm = entry.item.frameMask;
+        const shade = fm && !fm.inherit ? fm.on !== false : !entry.item.view;
+        for (const n of ui.shades) n.style.display = shade ? "" : "none";
         Object.assign(top.style, { left: "0", top: "0", width: "100%", height: px(g.y) });
         Object.assign(bottom.style, { left: "0", top: px(g.y + g.h), width: "100%", height: px(g.vh - g.y - g.h) });
         Object.assign(left.style, { left: "0", top: px(g.y), width: px(g.x), height: px(g.h) });

@@ -359,6 +359,33 @@ class FrameMaskBrowserTests(unittest.TestCase):
         self.shot(pg, "6-camera-lens.png")
         self.assertEqual(self.errors, [])
 
+    def test_a_camera_with_its_framing_mask_off_has_no_dimmed_gate_surround(self):
+        """Sebastian 2026-11-30: the main Perspective camera's gate mask (the dimmed surround) stayed though
+        Framing Mask said off; a scene made with seven default cameras is brought to the four."""
+        pg = self.page()
+        pg.evaluate("""async () => { const P = window.__panel;
+            await P.spaceOpen('3d'); await P.previzAddPrimitive('box');
+            P._modelView().setPaneLayout('single'); }""")
+        pg.wait_for_timeout(300)
+        q = """() => { const v = window.__panel._modelView();
+            return { gate: v.ui.gate.style.display, shades: v.ui.shades.map((n) => n.style.display) }; }"""
+        pg.evaluate("() => { const P = window.__panel; P.previzAddCamera(); P.previzLookThroughSelected(); }")
+        pg.wait_for_timeout(250)
+        self.assertEqual(pg.evaluate(q)["shades"], [""] * 4)
+        pg.select_option("[data-ch='frameMask'] select", "off")
+        pg.wait_for_timeout(250)
+        st = pg.evaluate(q)
+        self.assertEqual(st["gate"], "block")
+        self.assertEqual(st["shades"], ["none"] * 4)
+        pg.select_option("[data-ch='frameMask'] select", "1.85")
+        pg.wait_for_timeout(250)
+        self.assertEqual(pg.evaluate(q)["shades"], [""] * 4)
+        # An old scene with seven default cameras shows four.
+        n = pg.evaluate("""async () => { const P = window.__panel, S = await import('/extensions/viewer/imageViewer_scene3d.js');
+            const items = [...S.DEFAULT_VIEW_CAMERAS, ...S.EXTRA_FLAT_VIEWS].map((s) => S.makeDefaultViewCamera(s));
+            const sc = S.parseScene({ items }); return sc.items.filter((i) => i.view).length; }""")
+        self.assertEqual(n, 4)
+
     def test_the_channel_box_sections_fold_and_are_named_by_what_the_item_is(self):
         """Sebastian 2026-11-20: Transform and the object's properties as sections that fold, named better than
         "shape" ("Camera Properties")."""
