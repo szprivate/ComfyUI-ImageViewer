@@ -48,8 +48,12 @@ test("any pane can be a perspective view: four of them, each its own", async () 
     assert.deepEqual(persp, ["persp", "persp2", "persp3", "persp4"]);
     assert.equal(isPerspKind("top"), false);
     // A quad of four perspective views is a state that is kept.
-    const s = cleanPaneState({ layout: "quad", views: ["persp2", "persp", "persp3", "persp4"] });
+    const s = cleanPaneState({ layout: "quad", views: ["persp2", "persp", "persp3", "persp4"],
+        through: { persp2: "a", persp3: "b", persp4: "c" } });
     assert.deepEqual(s.views, ["persp2", "persp", "persp3", "persp4"]);
+    // A leftover extra perspective view that looks through no camera goes back to a flat one.
+    assert.deepEqual(cleanPaneState({ layout: "2h", views: ["persp", "persp2", "front", "right"] }).views,
+        ["persp", "top", "front", "right"]);
     // A camera dropped on a flat pane makes it a perspective view that is not on screen yet.
     assert.equal(perspForDrop(["top", "persp", "front", "persp2"], 0, ["top", "persp", "front", "persp2"]), "persp3");
     assert.equal(perspForDrop(["top", "persp2", "front", "right"], 1, ["top", "persp2"]), "persp2");
