@@ -1617,7 +1617,15 @@ export function createStackPanelInstance(v, host, st, saved, id) {
             v._r3PickMenu(rs, now || add);
         };
         scroll.append(add);
+        // A layer that cannot be drawn says so in its place; the rest of the panel (Add workflow, Run stack)
+        // is drawn whatever happens to one layer (Sebastian 2026-11-30: both buttons were missing in Safari).
         stack.forEach((layer, i) => {
+            try { buildLayer(layer, i); } catch (e) {
+                console.error("[ImageViewer] AI Render Stack: layer", i + 1, e);
+                scroll.append(el(d, "div", "r3-error", `Layer ${i + 1} could not be drawn: ${(e && e.message) || e}`));
+            }
+        });
+        function buildLayer(layer, i) {
             const open = !!st.open[i];
             const row = el(d, "div", "r3-stack-row" + (open ? " open" : "") + (i === (rst.sel || 0) ? " sel" : ""));
             row.dataset.i = String(i);
@@ -1772,7 +1780,7 @@ export function createStackPanelInstance(v, host, st, saved, id) {
                 body.append(r);
             }
             scroll.append(body);
-        });
+        }
         if (rst.askDl) {
             const a = el(d, "div", "r3-ask", rst.askDl.text);
             const row = el(d, "div", "r3-row");

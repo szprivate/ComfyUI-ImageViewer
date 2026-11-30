@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#222;height:100%}</style></head>
+<body><script type="module">
+// The viewer's boot check (js/imageViewer_boot.js): ComfyUI imports every script of the pack at once; when
+// imageViewer.js does not come up (HARNESS_FAIL_ONCE makes one of its scripts fail once), the boot extension's
+// setup loads it again from /imageviewer/js-<n>/. tests/test_boot_again_browser.py reads window.__boot.
+import { app } from "/scripts/app.js";
+window.__exts = [];
+const reg = app.registerExtension.bind(app);
+app.registerExtension = (e) => { window.__exts.push(e.name); reg(e); if (e.name === "ComfyUI.ImageViewer.Boot") window.__bootExt = e; };
+window.__fetchApi = async () => ({ ok: false, status: 404, json: async () => ({}), text: async () => "" });
+const files = ["imageViewer_boot.js", "imageViewer.js"];
+const failed = [];
+await Promise.all(files.map((f) => import("/extensions/viewer/" + f).catch((e) => failed.push([f, String(e)]))));
+const firstUp = !!window.__imageViewerRegistered;
+await window.__bootExt.setup();
+window.__boot = { failed, firstUp, up: !!window.__imageViewerRegistered, late: !!window.__imageViewerLate, exts: window.__exts,
+  panel: !!document.querySelector("comfyui-image-viewer-panel") };
+</script></body></html>

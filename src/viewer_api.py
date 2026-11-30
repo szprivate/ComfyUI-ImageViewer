@@ -83,6 +83,14 @@ _AUDIO_EXTS = (getattr(media_resolve, "AUDIO_EXTS", None) if media_resolve is no
 # doesn't import them at startup; served by /imageviewer/lib/three/<name> instead.
 _THREE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor", "three")
 
+# The viewer's own scripts again, under a fresh address each time (/imageviewer/js-<n>/<name>): a page whose
+# first load of them failed in Safari loads them from there (js/imageViewer_boot.js). Safari keeps a module
+# that failed to load as failed until the page is reloaded; a new address is a new module to it. Two folders
+# deep, as ComfyUI's /extensions/<pack>/, so the scripts' "../../scripts/app.js" still finds ComfyUI's.
+_JS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "js")
+_JS_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+             ".html": "text/html; charset=utf-8", ".json": "application/json"}
+
 # Stands in for a model's history tile until the browser has rendered one.
 # A film with no poster and no decoder: a tile that says "film" instead of a broken image.
 _VIDEO_PLACEHOLDER_SVG = (
@@ -3115,6 +3123,21 @@ try:
                 "Cache-Control": "max-age=86400",
             })
 
+        async def _imageviewer_js_again(request):
+            """One of the viewer's own files from js/ (see _JS_DIR); nothing else is served here."""
+            name = request.match_info.get("name", "")
+            ext = os.path.splitext(name)[1].lower()
+            try:
+                allowed = set(os.listdir(_JS_DIR))
+            except OSError:
+                allowed = set()
+            if name not in allowed or ext not in _JS_TYPES:
+                return web.Response(status=404, text="not found")
+            return web.FileResponse(os.path.join(_JS_DIR, name), headers={
+                "Content-Type": _JS_TYPES[ext],
+                "Cache-Control": "no-store",
+            })
+
         async def _imageviewer_model_thumb(request):
             """Keep the browser's rendering of a model as its history tile."""
             if model_writer is None:
@@ -3591,6 +3614,7 @@ try:
         # origin can't get past the browser without a CORS preflight.
         _safe_add("GET", "/imageviewer/lib/three/{name}", _imageviewer_three)
         _safe_add("GET", "/api/imageviewer/lib/three/{name}", _imageviewer_three)
+        _add("GET", "/imageviewer/{gen:js-[A-Za-z0-9]+}/{name}", _imageviewer_js_again)
         _safe_add("POST", "/imageviewer/model_thumb", _imageviewer_model_thumb)
         _safe_add("POST", "/imageviewer/thumb_recreate", _imageviewer_thumb_recreate)
         _safe_add("POST", "/api/imageviewer/thumb_recreate", _imageviewer_thumb_recreate)

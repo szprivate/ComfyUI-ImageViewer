@@ -469,6 +469,8 @@ export const UIMixin = {
             this.popoutWindow.onbeforeunload = () => this.restoreDock();
             this.popoutWindow.addEventListener('keydown', (e) => this.handleKeyDown(e), true);
             this.popoutWindow.addEventListener('keyup', (e) => this.handleKeyUp(e));
+            // Dropdowns there open as the viewer's own lists, in this window (imageViewer_selectMenu.js).
+            if (this._selMenuInstallDoc) this._selMenuInstallDoc(this.popoutWindow.document);
             this.bindClearButton();
             // The viewport now belongs to the popout's document, so whatever
             // watches it for size changes has to be rebuilt there — otherwise
