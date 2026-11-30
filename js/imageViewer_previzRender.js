@@ -14,6 +14,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
+import { RENDER_SHADING, cleanShading } from "./imageViewer_shadingModes.js";
 import { canvasContext, exportTarget, notice } from "./imageViewer_exportUI.js";
 
 // What a container holds is one rule for the whole viewer (export_rules.py): MOV
@@ -184,7 +185,7 @@ export const PrevizRenderMixin = {
         const fps = number(st.fps || scene.fps || 24, 1, 240, 0.01);
 
         // Look
-        const shading = select([["original", "Original"], ["clay", "Clay"], ["normal", "Normals"], ["wireframe", "Wireframe"]], st.shading);
+        const shading = select(RENDER_SHADING, cleanShading(st.shading));
         const background = select([["viewer", "Viewer colour"], ["color", "Colour"], ["transparent", "Transparent"]], st.background);
         const color = el("input", "rd-color");
         color.type = "color"; color.value = st.color;
@@ -193,7 +194,7 @@ export const PrevizRenderMixin = {
         const aa = select([[1, "Off"], [2, "2× supersampling"], [4, "4× supersampling"]], st.aa);
         // The second renderer: the scene's own materials and lights, path traced
         // in this browser (imageViewer_view3dPathTrace.js).
-        const renderer = select([["raster", "Raster (as the viewport draws it)"], ["pathtraced", "Path traced"]], st.renderer);
+        const renderer = select([["raster", "Raster (as the viewport draws it)"], ["pathtraced", "Pathtracer"]], st.renderer);
         const samples = number(st.samples, 1, 16384);
         const bounces = number(st.bounces, 1, 32);
         const ptWrap = el("span", "rd-inline");

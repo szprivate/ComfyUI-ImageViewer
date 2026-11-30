@@ -196,7 +196,7 @@ class PathTraceTests(unittest.TestCase):
         self.assertFalse(default)
         self.assertEqual(moving["builds"], 0)
         self.assertEqual(moving["badge"], "Path traced · raster while moving")
-        self.assertEqual(menu, ["✓ Path traced: raster while moving"])
+        self.assertEqual(menu, ["✓ Pathtracer: raster while moving"])
         self.assertEqual(kept, "1")
         self.assertEqual(self.errors, [])
 
@@ -280,7 +280,7 @@ class PathTraceTests(unittest.TestCase):
             rows = f"""() => {{ const b = {box}; const vis = (n) => n && n.closest('.rd-row') ? n.closest('.rd-row').style.display !== 'none' : null;
                 const nums = [...b.querySelectorAll('input[type=number]')];
                 const samples = nums.find((n) => n.max === '16384');
-                const shading = [...b.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'wireframe'));
+                const shading = [...b.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'clay_wire'));
                 return {{ samples: vis(samples), shading: vis(shading), summary: b.querySelector('.rd-summary').textContent }}; }}"""
             raster = pg.evaluate(rows)
             pg.evaluate(f"() => {{ const s = {sel}; s.value = 'pathtraced'; s.dispatchEvent(new Event('change')); }}")

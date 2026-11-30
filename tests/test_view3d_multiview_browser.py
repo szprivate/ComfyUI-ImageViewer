@@ -285,10 +285,11 @@ class MultiViewTests(unittest.TestCase):
             pg.wait_for_timeout(200)
             # The active pane takes the toolbar's shading; another pane is set from its menu.
             pg.evaluate(f"""() => {{ const v = {V}; v._paneActivate(1); v.setMaterialMode('clay');
-                v.setPaneShading(0, 'wireframe'); v.setPaneShading(2, 'normal'); }}""")
+                v.setPaneShading(0, 'original_wire'); v.setPaneShading(2, 'clay_wire'); }}""")
             looks = pg.evaluate(f"""() => {{ const v = {V}; const box = [...v._originals.keys()][0]; const seen = [];
                 const r = v.renderer, render = r.render.bind(r);
-                r.render = (sc, cam) => {{ seen.push(box.material === v._originals.get(box) ? 'original'
+                r.render = (sc, cam) => {{ if (v._wireBusy) return render(sc, cam);     // a '+ Wireframe' pane's edges
+                    seen.push(box.material === v._originals.get(box) ? 'original'
                     : Object.entries(v.materials).find(([, m]) => m === box.material)[0]); return render(sc, cam); }};
                 v._tick(); r.render = render;
                 return {{ seen, after: box.material === v.materials.clay, shading: v._paneState().shading,
@@ -303,14 +304,15 @@ class MultiViewTests(unittest.TestCase):
             kept = pg.evaluate("() => JSON.parse(localStorage.getItem('imageviewer.viewer.view3dPanes')).shading")
         finally:
             pg.close()
-        self.assertEqual(looks["seen"], ["wireframe", "clay", "normal", "original"])
+        # The material under each pane's look: Standard + Wireframe is the scene's own, Clay + Wireframe clay.
+        self.assertEqual(looks["seen"], ["original", "clay", "clay", "original"])
         self.assertTrue(looks["after"])
-        self.assertEqual(looks["shading"], ["wireframe", "clay", "normal", "original"])
+        self.assertEqual(looks["shading"], ["original_wire", "clay", "clay_wire", "original"])
         self.assertEqual(looks["sel"], "clay")
-        self.assertEqual(looks["tags"], ["Wireframe", "Clay", "Normal", "Original"])
-        self.assertEqual(sel0, "wireframe")
+        self.assertEqual(looks["tags"], ["Standard + Wireframe", "Clay", "Clay + Wireframe", "Standard"])
+        self.assertEqual(sel0, "original_wire")
         self.assertEqual(traced, [3, True])
-        self.assertEqual(kept, ["wireframe", "clay", "normal", "original"])
+        self.assertEqual(kept, ["original_wire", "clay", "clay_wire", "original"])
         self.assertEqual(self.errors, [])
 
     def test_a_locator_is_created_picked_parented_keyed_and_saved(self):

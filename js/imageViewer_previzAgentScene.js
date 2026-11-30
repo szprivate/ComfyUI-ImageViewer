@@ -21,6 +21,7 @@ import { bakedCopy } from "./imageViewer_constraints.js";
 import * as CL from "./imageViewer_cameraLens.js";
 import { FRAME_MASKS, parseRatio } from "./imageViewer_frameMasks.js";
 import { canvasContext } from "./imageViewer_exportUI.js";
+import { cleanShading } from "./imageViewer_shadingModes.js";
 
 /** Every action this mixin answers (none needs a character). */
 export const SCENE_AGENT_ACTIONS = new Set([
@@ -603,7 +604,9 @@ export const PrevizAgentSceneMixin = {
         if (cam !== null) st.camera = cam;
         if (a.name) st.name = String(a.name);
         if (Number(a.width) > 0 && Number(a.height) > 0) { st.width = Math.round(a.width); st.height = Math.round(a.height); st.useCameraRes = false; }
-        for (const k of ["format", "shading", "background", "color", "quality", "codec"]) if (a[k]) st[k] = a[k];
+        for (const k of ["format", "background", "color", "quality", "codec"]) if (a[k]) st[k] = a[k];
+        // standard | standard_wire | clay | clay_wire (older names read as the nearest; imageViewer_shadingModes.js).
+        if (a.shading) st.shading = cleanShading(a.shading, "original");
         for (const k of ["scale", "aa", "fps"]) if (Number(a[k]) > 0) st[k] = Number(a[k]);
         // The second renderer (imageViewer_view3dPathTrace.js): "raster" or "pathtraced".
         if (a.renderer === "raster" || a.renderer === "pathtraced") st.renderer = a.renderer;
@@ -618,7 +621,8 @@ export const PrevizAgentSceneMixin = {
         const opts = { start, end };
         const cam = this._asaCameraId(scene, a.camera);
         if (cam !== null) opts.camera = cam;
-        for (const k of ["format", "shading", "note"]) if (a[k]) opts[k] = a[k];
+        for (const k of ["format", "note"]) if (a[k]) opts[k] = a[k];
+        if (a.shading) opts.shading = cleanShading(a.shading, "original");
         if (Number(a.scale) > 0) opts.scale = Number(a.scale);
         if (a.hud !== undefined) opts.hud = !!a.hud;
         return this._asaRenderResult(await this.previzPlayblast(opts));

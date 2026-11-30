@@ -82,6 +82,7 @@ import { readUsdFields } from "./imageViewer_usdData.js";
 import { readCameraMask, readLensFields } from "./imageViewer_cameraLens.js";
 import { cleanMesh, meshFromPrimitive } from "./imageViewer_meshData.js";
 import { cleanSubdiv, cleanUv } from "./imageViewer_meshModel.js";
+import { cleanShading, RENDER_SHADING } from "./imageViewer_shadingModes.js";
 
 export const SCENE_VERSION = 1;
 export const DEFAULT_RESOLUTION = [1920, 1080];
@@ -140,7 +141,8 @@ export function renderSettings(scene) {
         quality: pick(raw.quality, ["high", "medium", "low"], d.quality),
         // What a MOV is written with (the viewer-wide rule: ProRes unless H.264 is picked).
         codec: pick(raw.codec, ["prores", "h264"], "prores"),
-        shading: pick(raw.shading, ["original", "clay", "normal", "wireframe"], d.shading),
+        // Normals / Wireframe from before the five modes read as Standard / Standard + Wireframe.
+        shading: pick(cleanShading(raw.shading, d.shading), RENDER_SHADING.map(([v]) => v), d.shading),
         background: pick(raw.background, ["viewer", "color", "transparent"], d.background),
         color: typeof raw.color === "string" && /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : d.color,
         aa: pick(Number(raw.aa), [1, 2, 4], d.aa),

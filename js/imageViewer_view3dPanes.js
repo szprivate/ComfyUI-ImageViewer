@@ -33,6 +33,7 @@
 // onto the pane, or its "New camera…").
 // Clean-room: written from how the layouts behave, no code from any program.
 
+import { cleanShading } from "./imageViewer_shadingModes.js";
 import { gateShown } from "./imageViewer_cameraLens.js";
 import { cameraResolution, currentValue, defaultViewCamera, lookRotation,
          DEFAULT_VIEW_CAMERAS, EXTRA_FLAT_VIEWS } from "./imageViewer_scene3d.js";
@@ -123,7 +124,11 @@ export function cleanPaneState(s, modes = null) {
                   shading: [null, null, null, null], through: {}, cams: {} };
     if (!s || typeof s !== "object") return out;
     if (Array.isArray(s.shading) && s.shading.length === 4) {
-        out.shading = s.shading.map((m) => (typeof m === "string" && (!modes || modes.includes(m)) ? m : null));
+        // A pane kept in Normals or Wireframe reads as the nearest of the five (imageViewer_shadingModes.js).
+        out.shading = s.shading.map((m) => {
+            const v = cleanShading(m, null);
+            return v && (!modes || modes.includes(v)) ? v : null;
+        });
     }
     if (s.through && typeof s.through === "object") {
         for (const k of EXTRA_PERSP) {

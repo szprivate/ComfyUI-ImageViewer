@@ -20,6 +20,8 @@ import { app } from "../../scripts/app.js";
 import { evaluateIn, cameraResolution, offsetOf, planeSettings, locatorSize } from "./imageViewer_scene3d.js";
 import { clipOf, gateShown, shiftOf, shiftTerms } from "./imageViewer_cameraLens.js";
 import { clayMatcapPixels } from "./imageViewer_clayMatcap.js";
+import { SHADING_MODES, cleanShading, baseLook } from "./imageViewer_shadingModes.js";
+import { View3DWireMixin } from "./imageViewer_view3dWire.js";
 // The clip sequencer registers itself with the scene model on import (evaluateIn plays its clips).
 import "./imageViewer_clipSeqData.js";
 // Animation layers register their blend with the scene model on import.
@@ -158,11 +160,8 @@ const RES_PREFIX = "imageviewer-res/";
 const LOCATOR_COLOR = 0x6fd0ff;
 const LOCATOR_SELECTED = 0xffffff;
 
-export const MATERIAL_MODES = [
-    ["original", "Original"], ["clay", "Clay"], ["normal", "Normal"], ["wireframe", "Wireframe"],
-    // The scene's own materials, traced (imageViewer_view3dPathTrace.js).
-    ["pathtraced", "Path traced"],
-];
+// Standard, Standard + Wireframe, Clay, Clay + Wireframe, Pathtracer (imageViewer_shadingModes.js).
+export const MATERIAL_MODES = SHADING_MODES;
 
 function setting(id, fallback) {
     try {
@@ -187,8 +186,8 @@ export class Model3DView {
         this.libs = null;
         this.stats = null;
         // Settings → ComfyUI Image Viewer; the grid can follow ComfyUI's own 3D setting.
-        this.materialMode = MATERIAL_MODES.some(([v]) => v === pref(PREF.material3d))
-            ? pref(PREF.material3d) : "original";
+        // A setting kept from before the five modes reads as the nearest one (Normal -> Standard ...).
+        this.materialMode = cleanShading(pref(PREF.material3d));
         const grid = pref(PREF.grid3d);
         this.showGrid = grid === "on" ? true : grid === "off" ? false
             : !!setting("Comfy.Load3D.ShowGrid", true);
@@ -449,13 +448,15 @@ export class Model3DView {
         this.camera.position.set(10, 10, 10);
         this.camera.lookAt(0, 0, 0);
         this.scene = scene;
+        // "+ Wireframe" shading draws the edges after the scene (imageViewer_view3dWire.js).
+        this._wireInstall();
 
         this.materials = {
             // Shaded from the camera, not by the scene's lights (imageViewer_clayMatcap.js):
             // an interior with lights of its own came out one flat grey.
             clay: this._clayMaterial(THREE),
+            // Not a shading mode any more: the Render panel's normals pass asks for it.
             normal: new THREE.MeshNormalMaterial({ side: THREE.DoubleSide }),
-            wireframe: new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true }),
             // What STL and face-less PLY geometry is drawn with; neither format
             // carries a material of its own.
             plain: new THREE.MeshStandardMaterial({ color: 0x808080, metalness: 0.1, roughness: 0.8, side: THREE.DoubleSide }),
@@ -1356,7 +1357,8 @@ export class Model3DView {
     }
 
     setMaterialMode(mode) {
-        this.materialMode = MATERIAL_MODES.some(([v]) => v === mode) ? mode : "original";
+        // One of the five; an old name reads as the nearest, and a render may ask for "normal".
+        this.materialMode = cleanShading(mode, "original", { render: !!this._rendering });
         for (const [mesh, original] of this._originals) this._lookOn(mesh, original);
         this._lookApplied = this.materialMode;
         // In a split layout this is the active pane's shading (imageViewer_view3dPanes.js).
@@ -1383,7 +1385,7 @@ export class Model3DView {
         if (mesh.name === "imageplane" || mesh.name === "splatbounds") return;
         // A templated item keeps its wire, whatever the look of the rest.
         if (this._templated && this._templated.has(mesh)) return;
-        const look = this.materials && this.materials[mode];
+        const look = this.materials && this.materials[baseLook(mode)];
         mesh.material = look || original;      // original, path traced, or no look made yet
     }
 
@@ -2507,8 +2509,8 @@ export class Model3DView {
         for (const [mesh] of now) {
             if (want.has(mesh)) continue;
             const original = this._originals.get(mesh);
-            if (original) mesh.material = this.materialMode === "original" ? original : this.materials[this.materialMode];
             now.delete(mesh);
+            if (original) this._lookOn(mesh, original);
             changed = true;
         }
         const mats = this._templateMats || (this._templateMats = new Map());
@@ -2982,7 +2984,8 @@ export class Model3DView {
      * Set the view up for a render.
      *   camera     scene camera id, "" for the free view, undefined for the
      *              camera being looked through (the viewport's own)
-     *   shading    "original" | "clay" | "normal" | "wireframe"
+     *   shading    "original" | "original_wire" | "clay" | "clay_wire" (imageViewer_shadingModes.js),
+     *              or "normal" (the Render panel's normals pass); older names read as the nearest
      *   background "viewer" | "color" | "transparent", with `color` for "color"
      *   grid       keep the grid in the picture
      *   helpers    keep camera frustums, group axes and the like
@@ -3016,7 +3019,10 @@ export class Model3DView {
         r.clear = this.renderer.getClearColor(new THREE.Color());
         r.clearAlpha = this.renderer.getClearAlpha();
         r.material = this.materialMode;
-        if (opts.shading && opts.shading !== this.materialMode) this.setMaterialMode(opts.shading);
+        if (opts.shading) {
+            const look = cleanShading(opts.shading, this.materialMode, { render: true });
+            if (look !== this.materialMode) this.setMaterialMode(look);
+        }
         if (opts.background === "transparent") this.renderer.setClearColor(r.clear, 0);
         else if (opts.background === "color" && opts.color) this.renderer.setClearColor(new THREE.Color(opts.color), 1);
         this._renderHideOverlays();
@@ -3288,3 +3294,4 @@ Object.assign(Model3DView.prototype, View3DMeasureMixin);
 Object.assign(Model3DView.prototype, View3DPickPointMixin);
 Object.assign(Model3DView.prototype, View3DMeshEditMixin);
 Object.assign(Model3DView.prototype, View3DMeshToolsMixin);
+Object.assign(Model3DView.prototype, View3DWireMixin);
