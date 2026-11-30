@@ -1135,7 +1135,7 @@ class CompBrowserTests(unittest.TestCase):
         bx = boxes()
         x0, y0 = min(b[0] for b in bx) - 12, min(b[1] for b in bx) - 12
         x1, y1 = max(b[2] for b in bx) + 12, max(b[3] for b in bx) + 12
-        pg.mouse.move(x0, y0); pg.mouse.down(); pg.mouse.move(x1, y1, steps=6); pg.mouse.up()
+        pg.keyboard.down("Shift"); pg.mouse.move(x0, y0); pg.mouse.down(); pg.mouse.move(x1, y1, steps=6); pg.mouse.up(); pg.keyboard.up("Shift")
         self.assertEqual(len(pg.evaluate(f"() => {self.ED}.selection()")), 2)
         press_align()
         self.assertEqual(len(pg.evaluate(f"() => {self.ED}.selection()")), 2, "the box's let-go ran again")
@@ -1178,6 +1178,52 @@ class CompBrowserTests(unittest.TestCase):
         pg.mouse.move(wire[0] - 40, wire[1] - 4); pg.mouse.down(); pg.mouse.move(wire[0] + 40, wire[1] + 4, steps=8); pg.mouse.up()
         pg.keyboard.up("y")
         self.assertIsNone(pg.evaluate(f"() => {ED}.node('{ids['blur']}').inputs[0]"))
+        pg.evaluate("() => __panel.dockCloseInstance('compGraph@2')")
+        self.assertEqual(self.errors, [])
+
+    def test_a_drag_on_empty_graph_pans_and_shift_drag_selects_in_every_node_graph_panel(self):
+        # Sebastian 2026-11-30: the first graph drew a box on a plain drag, a further one panned. Now all of them:
+        # a drag pans, Shift + drag draws the box, a click on nothing empties the selection.
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        pg.evaluate("() => __panel.setPanelDocked('compGraph', true)")
+        ids = self._chain_comp(pg)
+        pg.evaluate("() => __panel.dockPanelUnder('compGraph', 'compGraph')"); pg.wait_for_timeout(400)
+        for root in ("__panel.compGraphPanel", "__panel._dockPanelEl('compGraph@2')"):
+            g = pg.evaluate_handle(f"() => {root}.querySelector('.cp-graph')")
+            world = lambda: g.evaluate("(g) => g.querySelector('.cp-world').style.transform")
+            def empty_spot():
+                # A point of the graph with no node, port, wire or button under it.
+                return g.evaluate("""(g) => { const r = g.getBoundingClientRect();
+                    for (let y = r.top + 40; y < r.bottom - 10; y += 12) for (let x = r.left + 10; x < r.right - 10; x += 12) {
+                        const t = g.ownerDocument.elementFromPoint(x, y) || null;
+                        const hit = g.getRootNode().elementFromPoint ? g.getRootNode().elementFromPoint(x, y) : t;
+                        if (hit && (hit === g || hit.classList.contains('cp-world') || hit.tagName === 'svg')) return [x, y];
+                    } return null; }""")
+            pt = empty_spot()
+            self.assertIsNotNone(pt, root)
+            nodes = g.evaluate("(g) => [...g.querySelectorAll('.cp-node')].map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
+            pg.evaluate(f"() => {ED}.select(['{ids['read']}'])")
+            before = world()
+            pg.mouse.move(*pt); pg.mouse.down(); pg.mouse.move(pt[0] + 60, pt[1] + 30, steps=6); pg.mouse.up()
+            self.assertNotEqual(world(), before, f"{root}: a plain drag pans")
+            self.assertEqual(pg.evaluate(f"() => {ED}.selection()"), [ids["read"]], f"{root}: a pan keeps the selection")
+            self.assertEqual(g.evaluate("(g) => g.querySelectorAll('.cp-marquee').length"), 0)
+            # Shift + drag round every node: all of them selected, nothing panned.
+            nodes = g.evaluate("(g) => [...g.querySelectorAll('.cp-node')].map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
+            gr = g.evaluate("(g) => { const r = g.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }")
+            x0, y0 = max(gr[0] + 2, min(n[0] for n in nodes) - 10), max(gr[1] + 30, min(n[1] for n in nodes) - 10)
+            x1, y1 = min(gr[2] - 2, max(n[2] for n in nodes) + 10), min(gr[3] - 2, max(n[3] for n in nodes) + 10)
+            inside = [n for n in nodes if n[0] < x1 and n[2] > x0 and n[1] < y1 and n[3] > y0]
+            before = world()
+            pg.keyboard.down("Shift"); pg.mouse.move(x0, y0); pg.mouse.down(); pg.mouse.move(x1, y1, steps=6); pg.mouse.up(); pg.keyboard.up("Shift")
+            self.assertEqual(world(), before, f"{root}: Shift + drag does not pan")
+            self.assertGreaterEqual(len(pg.evaluate(f"() => {ED}.selection()")), max(2, len(inside)), root)
+            # A click on nothing empties the selection.
+            pt = empty_spot()
+            pg.mouse.click(*pt)
+            self.assertEqual(pg.evaluate(f"() => {ED}.selection()"), [], root)
         pg.evaluate("() => __panel.dockCloseInstance('compGraph@2')")
         self.assertEqual(self.errors, [])
 

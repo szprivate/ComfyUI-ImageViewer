@@ -21,6 +21,8 @@ The graph flows from top to bottom: inputs on the top edge of a node, the output
 |---|---|
 | Add a node | <kbd>Tab</kbd>, **Add** or right-click, then type to search |
 | Connect / disconnect | Drag from an output to an input / drag an input away |
+| Pan the graph | Drag on empty graph (the middle button or <kbd>Alt</kbd>+drag work too), in every Node Graph panel |
+| Select with a box | <kbd>Shift</kbd>+drag on empty graph; hold <kbd>Ctrl</kbd> as well to add to the selection. A click on empty graph clears the selection |
 | Insert into a connection | Drop a free node onto the wire |
 | Cut connections | Hold <kbd>Y</kbd> and drag across wires |
 | Arrange in a row or column | Hold <kbd>A</kbd> and drag (in every Node Graph panel) |
