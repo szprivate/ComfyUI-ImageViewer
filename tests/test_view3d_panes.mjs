@@ -60,13 +60,13 @@ test("any pane can be a perspective view: four of them, each its own", async () 
 });
 
 test("each pane keeps its own shading, camera and look-through", () => {
-    const modes = ["original", "original_wire", "clay", "clay_wire", "pathtraced"];
+    const modes = ["original", "original_wire", "clay", "clay_wire", "wireframe", "pathtraced"];
     const s = cleanPaneState({
-        layout: "quad", shading: ["clay", "pathtraced", "bogus", "wireframe"],
+        layout: "quad", shading: ["clay", "pathtraced", "bogus", "normal"],
         through: { persp2: "c1", persp9: "c2", persp3: 5 },
         cams: { persp2: { position: [1, 2, 3], target: [0, 0, 0], fov: 50 }, persp3: { position: [1, 2] } },
     }, modes);
-    assert.deepEqual(s.shading, ["clay", "pathtraced", null, "original_wire"]);   // an old Wireframe pane
+    assert.deepEqual(s.shading, ["clay", "pathtraced", null, "original"]);   // an old Normals pane
     assert.deepEqual(s.through, { persp2: "c1" });
     assert.deepEqual(s.cams, { persp2: { position: [1, 2, 3], target: [0, 0, 0], fov: 50 } });
     assert.deepEqual(cleanPaneState(null).shading, [null, null, null, null]);

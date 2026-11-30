@@ -457,6 +457,7 @@ export class Model3DView {
             clay: this._clayMaterial(THREE),
             // Not a shading mode any more: the Render panel's normals pass asks for it.
             normal: new THREE.MeshNormalMaterial({ side: THREE.DoubleSide }),
+            wireframe: new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true }),
             // What STL and face-less PLY geometry is drawn with; neither format
             // carries a material of its own.
             plain: new THREE.MeshStandardMaterial({ color: 0x808080, metalness: 0.1, roughness: 0.8, side: THREE.DoubleSide }),
@@ -2984,7 +2985,7 @@ export class Model3DView {
      * Set the view up for a render.
      *   camera     scene camera id, "" for the free view, undefined for the
      *              camera being looked through (the viewport's own)
-     *   shading    "original" | "original_wire" | "clay" | "clay_wire" (imageViewer_shadingModes.js),
+     *   shading    "original" | "original_wire" | "clay" | "clay_wire" | "wireframe" (imageViewer_shadingModes.js),
      *              or "normal" (the Render panel's normals pass); older names read as the nearest
      *   background "viewer" | "color" | "transparent", with `color` for "color"
      *   grid       keep the grid in the picture

@@ -1,15 +1,15 @@
 // The 3D space's shading modes. Pure: no DOM, no three.js (tests/test_shading_modes.mjs).
 //
-// Five, as Sebastian listed them (2026-11-30): Standard (the scene's own
+// As Sebastian listed them (2026-11-30): Standard (the scene's own
 // materials), Standard + Wireframe, Clay (imageViewer_clayMatcap.js), Clay +
-// Wireframe and Pathtracer (imageViewer_view3dPathTrace.js). A "+ Wireframe"
+// Wireframe, plain Wireframe (asked back the same day) and Pathtracer
+// (imageViewer_view3dPathTrace.js). A "+ Wireframe"
 // mode draws the base look, then the meshes' edges over it
 // (imageViewer_view3dWire.js).
 //
 // The values stay what they were where a mode stayed ("original", "clay",
-// "pathtraced"), so settings, panes and scenes saved before still read. The
-// two looks that went - Normals and Wireframe on its own - are read as the
-// nearest mode left (`cleanShading`). "normal" is still a look a render can
+// "wireframe", "pathtraced"), so settings, panes and scenes saved before still
+// read. The look that went - Normals - is read as Standard (`cleanShading`). "normal" is still a look a render can
 // ask for (the Render panel's normals pass), never one of the menu's.
 
 export const SHADING_MODES = [
@@ -17,6 +17,7 @@ export const SHADING_MODES = [
     ["original_wire", "Standard + Wireframe"],
     ["clay", "Clay"],
     ["clay_wire", "Clay + Wireframe"],
+    ["wireframe", "Wireframe"],
     ["pathtraced", "Pathtracer"],
 ];
 
@@ -26,8 +27,7 @@ const VALUES = SHADING_MODES.map(([v]) => v);
 export const OLD_SHADING = {
     normal: "original",
     normals: "original",
-    wireframe: "original_wire",
-    wire: "original_wire",
+    wire: "wireframe",
     standard: "original",
     standard_wire: "original_wire",
     path_traced: "pathtraced",
@@ -80,8 +80,9 @@ export const RENDER_SHADING = SHADING_MODES.filter(([v]) => v !== "pathtraced");
 /** The keymap action of each mode (the menus show its key). */
 export const SHADING_CMDS = {
     original: "View3DOriginal",
-    original_wire: "View3DWireframe",
+    original_wire: "View3DStandardWire",
     clay: "View3DClay",
     clay_wire: "View3DClayWire",
+    wireframe: "View3DWireframe",
     pathtraced: "View3DPathtraced",
 };

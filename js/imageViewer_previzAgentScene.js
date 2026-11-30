@@ -605,7 +605,7 @@ export const PrevizAgentSceneMixin = {
         if (a.name) st.name = String(a.name);
         if (Number(a.width) > 0 && Number(a.height) > 0) { st.width = Math.round(a.width); st.height = Math.round(a.height); st.useCameraRes = false; }
         for (const k of ["format", "background", "color", "quality", "codec"]) if (a[k]) st[k] = a[k];
-        // standard | standard_wire | clay | clay_wire (older names read as the nearest; imageViewer_shadingModes.js).
+        // original | original_wire | clay | clay_wire | wireframe (older names read as the nearest; imageViewer_shadingModes.js).
         if (a.shading) st.shading = cleanShading(a.shading, "original");
         for (const k of ["scale", "aa", "fps"]) if (Number(a[k]) > 0) st[k] = Number(a[k]);
         // The second renderer (imageViewer_view3dPathTrace.js): "raster" or "pathtraced".

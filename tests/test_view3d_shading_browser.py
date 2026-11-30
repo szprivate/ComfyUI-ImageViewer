@@ -1,9 +1,9 @@
 """The 3D space's five shading modes, in a real browser with real three.js.
 
 Sebastian 2026-11-30: the shading list is Standard, Standard + Wireframe, Clay, Clay + Wireframe,
-Pathtracer. The toolbar and the View menu offer exactly those; a "+ Wireframe" mode draws the meshes'
+Pathtracer, and plain Wireframe (asked back the same day). The toolbar and the View menu offer exactly those; a "+ Wireframe" mode draws the meshes'
 edges over the look (measured in a render's pixels, and in a split layout only in the pane that has
-it); panes kept in the older Normals / Wireframe come back as Standard / Standard + Wireframe.
+it); panes kept in the older Normals come back as Standard.
 
 Needs Playwright with an installed browser and node; skipped without them.
 Run: python -m unittest tests.test_view3d_shading_browser
@@ -111,7 +111,7 @@ class ShadingTests(unittest.TestCase):
         pg.wait_for_timeout(200)
         return pg
 
-    def test_the_menu_is_the_five_modes(self):
+    def test_the_menu_is_the_six_modes(self):
         pg = self._page()
         try:
             opts = pg.evaluate(f"() => [...{V}.ui.modeSel.options].map((o) => [o.value, o.textContent])")
@@ -123,7 +123,7 @@ class ShadingTests(unittest.TestCase):
             pg.wait_for_timeout(100)
             sub = pg.evaluate("""() => [...window.__panel.container.querySelectorAll('.previz-submenu .previz-menu-item')]
                 .map((r) => r.textContent.replace(/^✓ /, ''))""")
-            # A key bound to the old Wireframe action is Standard + Wireframe now.
+            # The Wireframe action is plain wireframe again; the cycle goes on from it to Standard.
             pg.evaluate("""async () => { const { VIEWER_ACTIONS } = await import('/extensions/viewer/imageViewer_keymap.js');
                 VIEWER_ACTIONS.find((a) => a.key === 'View3DWireframe').run(window.__panel); }""")
             after_key = pg.evaluate(f"() => {V}.materialMode")
@@ -132,11 +132,11 @@ class ShadingTests(unittest.TestCase):
         finally:
             pg.close()
         self.assertEqual(opts, [["original", "Standard"], ["original_wire", "Standard + Wireframe"], ["clay", "Clay"],
-                                ["clay_wire", "Clay + Wireframe"], ["pathtraced", "Pathtracer"]])
+                                ["clay_wire", "Clay + Wireframe"], ["wireframe", "Wireframe"], ["pathtraced", "Pathtracer"]])
         # The View menu's submenus are all made with it; Shading's is the first.
-        self.assertEqual(sub[:5], ["Standard", "Standard + Wireframe", "Clay", "Clay + Wireframe", "Pathtracer"])
-        self.assertEqual(after_key, "original_wire")
-        self.assertEqual(after_cycle, "clay")
+        self.assertEqual(sub[:6], ["Standard", "Standard + Wireframe", "Clay", "Clay + Wireframe", "Wireframe", "Pathtracer"])
+        self.assertEqual(after_key, "wireframe")
+        self.assertEqual(after_cycle, "original")
         self.assertEqual(self.errors, [])
 
     def test_wireframe_modes_draw_the_edges_over_the_look(self):
@@ -177,10 +177,10 @@ class ShadingTests(unittest.TestCase):
         self.assertTrue(all(m < (1 << 30) for m in res["layers"]))
         self.assertEqual(self.errors, [])
 
-    def test_panes_kept_in_normals_or_wireframe_come_back_as_the_nearest_mode(self):
+    def test_panes_kept_in_normals_come_back_as_standard(self):
         setup = """async () => {
           localStorage.setItem('imageviewer.viewer.view3dPanes', JSON.stringify({ layout: 'quad', focus: 1,
-            views: ['top', 'persp', 'front', 'right'], shading: ['wireframe', 'normal', 'clay', 'pathtraced'] }));
+            views: ['top', 'persp', 'front', 'right'], shading: ['wireframe', 'normal', 'clay_wire', 'pathtraced'] }));
           const P = window.__panel;
           const { app } = await import('/scripts/app.js');
           app.graph.nodes = app.graph.nodes || []; app.graph.links = app.graph.links || {};
@@ -194,7 +194,7 @@ class ShadingTests(unittest.TestCase):
             res = pg.evaluate(f"() => {{ const v = {V}; return {{ shading: v._paneState().shading, mode: v.materialMode, sel: v.ui.modeSel.value }}; }}")
         finally:
             pg.close()
-        self.assertEqual(res["shading"], ["original_wire", "original", "clay", "pathtraced"])
+        self.assertEqual(res["shading"], ["wireframe", "original", "clay_wire", "pathtraced"])
         self.assertEqual(res["mode"], "original")
         self.assertEqual(res["sel"], "original")
         self.assertEqual(self.errors, [])

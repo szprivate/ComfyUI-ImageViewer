@@ -488,7 +488,7 @@ export const PrevizMixin = {
         const view = this._model3d;
         if (!view) return;
         // The raster modes; the tracer is picked on purpose, never cycled into.
-        const modes = ["original", "original_wire", "clay", "clay_wire"];
+        const modes = ["original", "original_wire", "clay", "clay_wire", "wireframe"];
         view.setMaterialMode(modes[(modes.indexOf(view.materialMode) + 1) % modes.length]);
     },
 

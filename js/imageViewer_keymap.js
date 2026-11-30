@@ -296,16 +296,17 @@ const ACTION_DEFS = [
     { key: "ExportView",      label: "Export Frame or Clip…", run: (p) => p.exportViewDialog() },
 
     // How the canvas looks, and what is open beside it.
-    // The five shading modes (imageViewer_shadingModes.js). View3DWireframe keeps its
-    // id, so a key bound to it still works: it is Standard + Wireframe now.
+    // The shading modes (imageViewer_shadingModes.js).
     { key: "View3DOriginal",  label: "3D View: Standard",
       enabled: _previz, run: (p) => p.previzSetMaterialMode("original") },
-    { key: "View3DWireframe", label: "3D View: Standard + Wireframe",
+    { key: "View3DStandardWire", label: "3D View: Standard + Wireframe",
       enabled: _previz, run: (p) => p.previzSetMaterialMode("original_wire") },
     { key: "View3DClay",      label: "3D View: Clay",
       enabled: _previz, run: (p) => p.previzSetMaterialMode("clay") },
     { key: "View3DClayWire",  label: "3D View: Clay + Wireframe",
       enabled: _previz, run: (p) => p.previzSetMaterialMode("clay_wire") },
+    { key: "View3DWireframe", label: "3D View: Wireframe",
+      enabled: _previz, run: (p) => p.previzSetMaterialMode("wireframe") },
     { key: "View3DPathtraced", label: "3D View: Pathtracer",
       enabled: _previz, run: (p) => p.previzSetMaterialMode("pathtraced") },
     { key: "View3DCycleLook", label: "3D View: Cycle Shading",
