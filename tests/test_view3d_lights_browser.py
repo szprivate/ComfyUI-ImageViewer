@@ -43,7 +43,7 @@ SETUP = """async () => {
 MEAN = """async () => {
   const v = window.__panel._modelView();
   v.camera.position.set(4, 3, 4); v.camera.lookAt(0, 0.5, 0); v.controls.target.set(0, 0.5, 0); v.controls.update();
-  v.beginRender({ camera: '', background: 'color', color: '#000000', shading: 'clay' });
+  v.beginRender({ camera: '', background: 'color', color: '#000000', shading: 'original' });
   const url = v.renderFrame(null, 160, 90);
   v.endRender();
   const img = new Image(); img.src = url; await img.decode();
@@ -234,6 +234,46 @@ class LightTests(unittest.TestCase):
         self.assertEqual(saved, "on")
         self.assertEqual(parsed, ["off", True])
         self.assertGreater(area["mean"], dark["mean"] + 3)
+        self.assertEqual(self.errors, [])
+
+    def test_clay_is_shaded_from_the_camera_whatever_the_lights(self):
+        # Sebastian 2026-11-30: Clay on an interior with its own lights was one flat grey.
+        # Clay now ignores the scene's lights: faces turned different ways differ, the
+        # picture stays grey under a red light, and the default lights change nothing.
+        FACES = """async () => {
+          const v = window.__panel._modelView(); const THREE = v.libs.THREE;
+          v.camera.position.set(4, 3, 4); v.camera.lookAt(0, 0.5, 0); v.controls.target.set(0, 0.5, 0); v.controls.update();
+          v.beginRender({ camera: '', background: 'color', color: '#000000', shading: 'clay' });
+          const url = v.renderFrame(null, 320, 180);
+          v.endRender();
+          const img = new Image(); img.src = url; await img.decode();
+          const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+          const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+          const cam = v.camera.clone(); cam.aspect = 320 / 180; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+          const px = (p) => { const s = new THREE.Vector3(...p).project(cam);
+            const d = g.getImageData(Math.round((s.x + 1) * 160), Math.round((1 - s.y) * 90), 1, 1).data; return [d[0], d[1], d[2]]; };
+          return { top: px([0, 1, 0]), x: px([0.5, 0.5, 0]), z: px([0, 0.5, 0.5]), clay: v.materials.clay.type };
+        }"""
+        pg = self._page()
+        try:
+            P = "window.__panel"
+            lit = pg.evaluate(FACES)
+            pg.evaluate(f"() => {P}.previzSetDefaultLights('off')")
+            pg.evaluate(f"""() => {{ {P}.previzAddLight('point'); const it = {P}.previzScene().items.find((i) => i.kind === 'light');
+                it.position = [2, 3, 2]; it.light.color = '#ff2000'; it.light.intensity = 60; {P}.previzChanged({{ reload: true }}); }}""")
+            self._settle(pg)
+            red = pg.evaluate(FACES)
+        finally:
+            pg.close()
+        self.assertEqual(red["clay"], "MeshMatcapMaterial")
+        greys = [red[k][0] for k in ("top", "x", "z")]
+        for k in ("top", "x", "z"):
+            r, g, b = red[k]
+            self.assertTrue(r == g == b, f"{k} is grey under a red light: {red[k]}")
+            self.assertGreater(r, 40, f"{k} is lit without any light: {red[k]}")
+            self.assertEqual(red[k], lit[k], "the default lights change nothing")
+        self.assertGreater(min(abs(greys[0] - greys[1]), abs(greys[0] - greys[2]), abs(greys[1] - greys[2])), 8,
+                           f"three faces, three greys: {greys}")
         self.assertEqual(self.errors, [])
 
     def test_shadows_and_the_glyph_stays_out_of_renders(self):

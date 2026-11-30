@@ -19,6 +19,7 @@ import { pref, PREF } from "./imageViewer_settings.js";
 import { app } from "../../scripts/app.js";
 import { evaluateIn, cameraResolution, offsetOf, planeSettings, locatorSize } from "./imageViewer_scene3d.js";
 import { clipOf, gateShown, shiftOf, shiftTerms } from "./imageViewer_cameraLens.js";
+import { clayMatcapPixels } from "./imageViewer_clayMatcap.js";
 // The clip sequencer registers itself with the scene model on import (evaluateIn plays its clips).
 import "./imageViewer_clipSeqData.js";
 // Animation layers register their blend with the scene model on import.
@@ -450,7 +451,9 @@ export class Model3DView {
         this.scene = scene;
 
         this.materials = {
-            clay: new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 0, roughness: 0.9, side: THREE.DoubleSide }),
+            // Shaded from the camera, not by the scene's lights (imageViewer_clayMatcap.js):
+            // an interior with lights of its own came out one flat grey.
+            clay: this._clayMaterial(THREE),
             normal: new THREE.MeshNormalMaterial({ side: THREE.DoubleSide }),
             wireframe: new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true }),
             // What STL and face-less PLY geometry is drawn with; neither format
@@ -458,6 +461,16 @@ export class Model3DView {
             plain: new THREE.MeshStandardMaterial({ color: 0x808080, metalness: 0.1, roughness: 0.8, side: THREE.DoubleSide }),
         };
         this.clock = new THREE.Clock();
+    }
+
+    _clayMaterial(THREE) {
+        const size = 128;
+        const tex = new THREE.DataTexture(clayMatcapPixels(size), size, size, THREE.RGBAFormat);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.magFilter = THREE.LinearFilter;
+        tex.minFilter = THREE.LinearFilter;
+        tex.needsUpdate = true;
+        return new THREE.MeshMatcapMaterial({ matcap: tex, side: THREE.DoubleSide });
     }
 
     // The canvas and everything bound to it. Rebuilt after the viewer moves
