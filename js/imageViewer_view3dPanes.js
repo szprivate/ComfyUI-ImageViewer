@@ -34,7 +34,7 @@
 // Clean-room: written from how the layouts behave, no code from any program.
 
 import { cameraResolution, currentValue, defaultViewCamera, lookRotation,
-         DEFAULT_VIEW_CAMERAS } from "./imageViewer_scene3d.js";
+         DEFAULT_VIEW_CAMERAS, EXTRA_FLAT_VIEWS } from "./imageViewer_scene3d.js";
 
 const KEY = "imageviewer.viewer.view3dPanes";
 
@@ -55,7 +55,7 @@ export const PANE_VIEWS = [
 // Where a flat view stands and which way is up in it: the scene's default
 // orthographic cameras carry the same specs (imageViewer_scene3d.js); this is
 // the fallback for a pane whose default camera was deleted.
-const ORTHO = Object.fromEntries(DEFAULT_VIEW_CAMERAS.filter((s) => s.up)
+const ORTHO = Object.fromEntries([...DEFAULT_VIEW_CAMERAS, ...EXTRA_FLAT_VIEWS].filter((s) => s.up)
     .map((s) => [s.view, { dir: s.from, up: s.up }]));
 
 export const PANE_LAYOUTS = [
@@ -1217,7 +1217,9 @@ export const View3DPanesMixin = {
                                             run: () => this.paneLookThrough(slot, it.id) }));
         entries.push({ label: "New camera…", run: () => this._paneNewCamera(slot) });
         entries.push("-");
-        for (const [k, label] of PANE_VIEWS.filter(([k]) => !isPerspKind(k))) {
+        // Top, Front, Right; Left / Back / Bottom only while a pane is on one.
+        for (const [k, label] of PANE_VIEWS.filter(([k]) => !isPerspKind(k)
+            && (!EXTRA_FLAT_VIEWS.some((v) => v.view === k) || k === kind))) {
             entries.push({ label: tick(k === kind, label), run: () => this.setPaneView(slot, k) });
         }
         entries.push("-");

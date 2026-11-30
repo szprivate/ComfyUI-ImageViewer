@@ -173,12 +173,12 @@ class OutlinerTests(unittest.TestCase):
             pg.close()
         names0 = [r["name"] for r in rows0]
         # The scene's hidden default view cameras are the first top-level rows.
-        defaults = ["Perspective", "Top", "Bottom", "Front", "Back", "Right", "Left"]
-        self.assertEqual(names0[:13], defaults + ["Set dressing", "Crate", "Boulder", "Props", "Table", "shotCam"])
+        defaults = ["Perspective", "Top", "Front", "Right"]
+        self.assertEqual(names0[:10], defaults + ["Set dressing", "Crate", "Boulder", "Props", "Table", "shotCam"])
         self.assertEqual([r["depth"] for r in rows0[:5]], [0, 0, 0, 0, 0])
-        self.assertTrue(rows0[7]["open"])
-        self.assertEqual(rows0[8]["kind"], "primitive")
-        self.assertTrue(rows0[8]["selected"])
+        self.assertTrue(rows0[4]["open"])
+        self.assertEqual(rows0[5]["kind"], "primitive")
+        self.assertTrue(rows0[5]["selected"])
         self.assertEqual([r["name"] for r in rows_search], ["Set dressing", "Props", "Table"])
         self.assertEqual([r["context"] for r in rows_search], [True, True, False])
         self.assertEqual(hit, ["Tab"])

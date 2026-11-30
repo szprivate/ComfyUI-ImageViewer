@@ -10,14 +10,15 @@ import { makeScene, parseScene, serializeScene, cameras, defaultViewCamera,
          DEFAULT_VIEW_CAMERAS } from "../js/imageViewer_scene3d.js";
 
 const VIEWS = DEFAULT_VIEW_CAMERAS.map((s) => s.view);
+const EXTRA = ["bottom", "back", "left"];
 const FLATS = DEFAULT_VIEW_CAMERAS.filter((s) => s.up).map((s) => s.view);
 
-test("a new scene starts with the seven default view cameras, hidden", () => {
+test("a new scene starts with the four default view cameras (perspective, top, front, right), hidden", () => {
     const scene = makeScene();
     assert.deepEqual(cameras(scene).map((c) => c.view), VIEWS);
-    assert.equal(scene.items.length, 7);             // nothing else in a new scene
+    assert.equal(scene.items.length, 4);             // nothing else in a new scene
     // Furniture, not content: the Outliner's eye starts off on all of them.
-    assert.deepEqual(cameras(scene).map((c) => c.visible), [false, false, false, false, false, false, false]);
+    assert.deepEqual(cameras(scene).map((c) => c.visible), [false, false, false, false]);
     // The flat ones are orthographic, the perspective one is not.
     for (const view of VIEWS) {
         const cam = defaultViewCamera(scene, view);
@@ -63,7 +64,7 @@ test("every default camera looks at the scene from its own side, upright as its 
 test("an older scene gains the cameras it lacks, a saved one keeps its own", () => {
     const old = parseScene({ items: [{ kind: "model", name: "hero", src: { path: "/x.usd" } }] });
     assert.deepEqual(cameras(old).map((c) => c.view), VIEWS);
-    assert.equal(old.items.length, 8);               // the model stays, ahead of the cameras
+    assert.equal(old.items.length, 5);               // the model stays, ahead of the cameras
     assert.equal(old.items[0].name, "hero");
 
     const kept = parseScene(serializeScene(old));
@@ -91,4 +92,10 @@ test("two cameras claiming a view: the first keeps the flag", () => {
     // The other views are seeded; top is not seeded twice. The camera that lost
     // the flag stays - it is a camera like any other.
     assert.equal(cameras(scene).length, VIEWS.length + 1);
+});
+
+test("an older scene's bottom / back / left default cameras stay recognised, none is added", () => {
+    const old = parseScene({ items: EXTRA.map((v) => ({ kind: "camera", name: v, view: v })) });
+    assert.deepEqual(cameras(old).map((c) => c.view).sort(), [...EXTRA, ...VIEWS].sort());
+    assert.deepEqual(VIEWS, ["persp", "top", "front", "right"]);
 });
