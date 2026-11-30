@@ -1650,6 +1650,13 @@ export function parseScene(raw) {
     if (scene.activeCamera && !itemById(scene, scene.activeCamera)) scene.activeCamera = null;
     // An older scene, or a stage saved before the default view cameras were
     // scene cameras, gets the ones it lacks (they keep their view flags).
+    // The extra flat views (bottom, back, left) were default cameras once; an untouched one nobody uses
+    // is dropped (Sebastian 2026-11-30: a scene made before showed seven cameras).
+    scene.items = (scene.items || []).filter((it) => {
+        if (!it || it.kind !== "camera" || !EXTRA_FLAT_VIEWS.some((v) => v.view === it.view)) return true;
+        if (!untouchedDefaultViewCamera(it) || scene.activeCamera === it.id) return true;
+        return scene.items.some((o) => o !== it && (o.parent === it.id || JSON.stringify(o.constraints || "").includes(it.id)));
+    });
     seedDefaultCameras(scene);
     // Animation layers (imageViewer_animLayers.js blends them).
     const layers = readAnimLayers(data);
