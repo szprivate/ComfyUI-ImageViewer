@@ -359,7 +359,7 @@ class FrameMaskBrowserTests(unittest.TestCase):
         self.shot(pg, "6-camera-lens.png")
         self.assertEqual(self.errors, [])
 
-    def test_a_camera_with_its_framing_mask_off_has_no_dimmed_gate_surround(self):
+    def test_a_camera_with_its_framing_mask_off_shows_no_gate(self):
         """Sebastian 2026-11-30: the main Perspective camera's gate mask (the dimmed surround) stayed though
         Framing Mask said off; a scene made with seven default cameras is brought to the four."""
         pg = self.page()
@@ -374,12 +374,16 @@ class FrameMaskBrowserTests(unittest.TestCase):
         self.assertEqual(pg.evaluate(q)["shades"], [""] * 4)
         pg.select_option("[data-ch='frameMask'] select", "off")
         pg.wait_for_timeout(250)
-        st = pg.evaluate(q)
-        self.assertEqual(st["gate"], "block")
-        self.assertEqual(st["shades"], ["none"] * 4)
+        # Off: no gate at all - no surround, no frame, no name.
+        self.assertEqual(pg.evaluate(q)["gate"], "none")
+        # The select stays inside its 19 px row.
+        h = pg.evaluate("() => window.__panel._cbUI.rows.get('frameMask').input.getBoundingClientRect().height")
+        self.assertLessEqual(h, 19)
         pg.select_option("[data-ch='frameMask'] select", "1.85")
         pg.wait_for_timeout(250)
-        self.assertEqual(pg.evaluate(q)["shades"], [""] * 4)
+        st = pg.evaluate(q)
+        self.assertEqual(st["gate"], "block")
+        self.assertEqual(st["shades"], [""] * 4)
         # An old scene with seven default cameras shows four.
         n = pg.evaluate("""async () => { const P = window.__panel, S = await import('/extensions/viewer/imageViewer_scene3d.js');
             const items = [...S.DEFAULT_VIEW_CAMERAS, ...S.EXTRA_FLAT_VIEWS].map((s) => S.makeDefaultViewCamera(s));

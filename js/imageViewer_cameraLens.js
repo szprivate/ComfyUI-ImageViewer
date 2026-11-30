@@ -155,3 +155,10 @@ export function readCameraMask(raw) {
         label: raw.label !== false,
     };
 }
+
+/** Whether a camera looked through shows its gate: not with its Framing Mask "off", nor a default
+ * view camera whose mask is off unless set (readCameraMask). */
+export function gateShown(item) {
+    const fm = item && item.frameMask;
+    return fm && !fm.inherit ? fm.on !== false : !(item && item.view);
+}
