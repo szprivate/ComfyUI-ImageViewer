@@ -13,6 +13,7 @@ import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import * as S from "./imageViewer_scene3d.js";
 import * as L from "./imageViewer_sceneLayers.js";
+import * as D from "./imageViewer_sceneDuplicate.js";
 import { pruneConstraints } from "./imageViewer_constraintData.js";
 import { AIM_CHANNELS, AIM_PROPS, ROLL_PROP, aimOn } from "./imageViewer_cameraAim.js";
 import { bakedCopy } from "./imageViewer_constraints.js";
@@ -587,23 +588,40 @@ export const PrevizMixin = {
     },
 
     /**
-     * Copy an item, and everything under it if it is a group.
-     * Takes one id, several, or none for whatever is selected.
+     * Copy items (Ctrl+D): each with everything under it, one undo step for
+     * the lot. Takes one id, several, or none for whatever is selected. A rig
+     * control or rig group copies its whole character (imageViewer_sceneDuplicate.js),
+     * and the copies are what is selected afterwards, so a move goes to them.
+     * Answers the copies' top ids.
      */
-    previzDuplicate(id = null) {
+    previzDuplicate(id = null, { snapshot = true, reload = true } = {}) {
         const scene = this.previzScene();
-        if (!scene) return;
+        if (!scene) return [];
         const ids = this._previzIdList(id);
-        if (ids.length > 1) {
-            this.previzSnapshot(`duplicate ${ids.length} items`);
-            // Each in turn, and no snapshot of its own: the one above covers
-            // the lot, so a single undo puts the scene back.
-            for (const one of ids) this._previzDuplicateOne(one, { snapshot: false });
-            this.previzChanged({ reload: true });
-            return;
+        const tops = D.selectionTops(scene, ids);
+        if (!tops.length) return [];
+        if (snapshot) {
+            const one = S.itemById(scene, tops[0]);
+            this.previzSnapshot(tops.length > 1 ? `duplicate ${tops.length} items` : `duplicate ${one.name}`);
         }
-        this._previzDuplicateOne(ids[0] || null, { snapshot: true });
-        this.previzChanged({ reload: true });
+        const primary = D.characterOf(scene, this._previzSelection);
+        const done = D.duplicateBranches(scene, tops);
+        // A folded branch (a rig) is folded in the copy too.
+        const folded = this._previzCollapsed;
+        if (folded) for (const [a, b] of done.map) if (folded.has(a)) folded.add(b);
+        this._previzSelectCopies(done, primary);
+        if (reload) this.previzChanged({ reload: true });
+        return done.tops;
+    },
+
+    /** The copies selected, the primary's copy primary. */
+    _previzSelectCopies(done, primary) {
+        const first = done.map.get(primary) && done.tops.includes(done.map.get(primary))
+            ? done.map.get(primary) : done.tops[done.tops.length - 1];
+        this._previzSelection = first || null;
+        if (!this._previzAlso) this._previzAlso = new Set();
+        this._previzAlso.clear();
+        for (const one of done.tops) if (one !== first) this._previzAlso.add(one);
     },
 
     /** One id, several, or the current selection — as a plain list of ids. */
@@ -613,32 +631,48 @@ export const PrevizMixin = {
         return this.previzSelectedIds();
     },
 
-    _previzDuplicateOne(id, { snapshot = true } = {}) {
+    /**
+     * Alt held as a gizmo drag starts (imageViewer_model3d.js): the drag moves
+     * copies and the originals stay. The view moves what it already has while
+     * the drag runs, so the copies are made when it ends - from where the
+     * originals were taken - and the originals put back where they started.
+     * One undo step with the drag.
+     */
+    previzAltDupStart() {
         const scene = this.previzScene();
-        const item = id ? S.itemById(scene, id) : this.previzSelectedItem();
-        if (!scene || !item) return;
-        if (snapshot) this.previzSnapshot(`duplicate ${item.name}`);
+        if (!scene) return false;
+        const tops = D.selectionTops(scene, this.previzSelectedIds());
+        if (!tops.length) return false;
+        this.previzBeginDrag(tops.length > 1 ? `duplicate ${tops.length} items` : `duplicate ${S.itemById(scene, tops[0]).name}`);
+        // Each top's state as the drag starts; what is under it does not move.
+        this._previzAltDup = { tops, before: new Map(tops.map((id) => [id, JSON.stringify(S.itemById(scene, id))])) };
+        return true;
+    },
 
-        const branch = [item, ...S.descendantsOf(scene, item.id)];
-        const newId = new Map();
-        const copies = branch.map((src) => {
-            const copy = JSON.parse(JSON.stringify(src));
-            // A copy of a referenced item is the shot's own.
-            delete copy.ref;
-            copy.id = S.newId(src.kind === "camera" ? "c" : src.kind === "group" ? "g" : "m");
-            copy.name = S.uniqueName(scene, src.name);
-            newId.set(src.id, copy.id);
-            return copy;
+    /** The Alt drag ended: copies where the originals went, the originals back. Answers the copies' ids. */
+    previzAltDupEnd() {
+        const st = this._previzAltDup;
+        this._previzAltDup = null;
+        const scene = this.previzScene();
+        if (!st || !scene) return [];
+        const moved = st.tops.filter((id) => {
+            const it = S.itemById(scene, id);
+            return it && JSON.stringify(it) !== st.before.get(id);
         });
-        // Inside the copy, parents point at the copies; the top of it keeps the
-        // parent the original had.
-        copies.forEach((copy, i) => {
-            const was = branch[i].parent;
-            copy.parent = (was && newId.has(was)) ? newId.get(was) : (i === 0 ? was || null : null);
-        });
-        scene.items.splice(scene.items.indexOf(item) + branch.length, 0, ...copies);
-        this._previzSelection = copies[0].id;
-        if (this._previzAlso) this._previzAlso.clear();
+        // A press that moved nothing copies nothing.
+        if (!moved.length) return [];
+        const primary = D.characterOf(scene, this._previzSelection);
+        const done = D.duplicateBranches(scene, st.tops);
+        for (const id of st.tops) {
+            const item = S.itemById(scene, id);
+            const was = JSON.parse(st.before.get(id));
+            for (const k of Object.keys(item)) delete item[k];
+            Object.assign(item, was);
+        }
+        const folded = this._previzCollapsed;
+        if (folded) for (const [a, b] of done.map) if (folded.has(a)) folded.add(b);
+        this._previzSelectCopies(done, primary);
+        return done.tops;
     },
 
     /**
@@ -1643,11 +1677,9 @@ export const PrevizMixin = {
         const scene = this.previzScene();
         const ids = this.previzSelectedIds();
         if (!scene || !ids.length) return null;
-        const chosen = new Set(ids);
-        const tops = ids.filter((id) => {
-            const item = S.itemById(scene, id);
-            return item && !(item.parent && chosen.has(item.parent));
-        });
+        // A rig control stands for its character; anything already inside a
+        // selected item comes along with it (imageViewer_sceneDuplicate.js).
+        const tops = D.selectionTops(scene, ids);
         if (!tops.length) return null;
         this.previzSnapshot(tops.length > 1 ? `group ${tops.length} items` : "group");
         const group = S.makeGroupItem(S.uniqueName(scene, "Group"));
