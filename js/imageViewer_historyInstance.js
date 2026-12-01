@@ -13,7 +13,7 @@
 // ranges and the Clear button (historyDisplayIndices, clearHistoryFiltered), so they are one setting, not a
 // per-panel one. The footer controls (Keep / Clear / the tag filter) live on the first panel only; an instance
 // is a strip of its own without them.
-import { HISTORY_KEY, snapshotTab, snapshotGroup, historySections, moveGroupInOrder } from "./imageViewer_historyData.js";
+import { HISTORY_KEY, HISTORY_FILES_TYPE, snapshotTab, snapshotGroup, historySections, moveGroupInOrder } from "./imageViewer_historyData.js";
 
 // Thumbnails asked for at once. A browser keeps six connections to a server, and a tile whose render sits on a
 // network share can take a second or more to come back - six of those and the picture a history switch asks for
@@ -32,6 +32,20 @@ function placeChildren(parent, nodes) {
     const keep = new Set(nodes);
     for (const c of [...parent.children]) if (!keep.has(c)) c.remove();
     nodes.forEach((n, i) => { if (parent.children[i] !== n) parent.insertBefore(n, parent.children[i] || null); });
+}
+
+/** Whether a drag carries file browser rows the History can take (pictures, films, sequences). */
+const dragHasFiles = (ev) => {
+    const types = ev && ev.dataTransfer && ev.dataTransfer.types;
+    return !!types && [...types].includes(HISTORY_FILES_TYPE);
+};
+
+/** The path lists a file browser drag carries, or null. */
+function dragFileSets(ev) {
+    try {
+        const data = JSON.parse(ev.dataTransfer.getData(HISTORY_FILES_TYPE) || "null");
+        return data && Array.isArray(data.sets) && data.sets.length ? data.sets : null;
+    } catch (_) { return null; }
 }
 
 /** An instance's body, as classes only (it must not repeat the markup's ids): a strip, no footer. */
@@ -221,6 +235,34 @@ export function createHistoryInstance(v, host, st, saved) {
         });
     }
 
+    /**
+     * File browser rows dropped anywhere on the panel go into the History (Sebastian 2026-12-01). A group's
+     * heading takes them into its group (groupHeading); everywhere else they come in as they are.
+     */
+    function wireFileDrop() {
+        if (host._ivFileDrop) return;
+        host._ivFileDrop = true;
+        const clear = () => host.classList.remove('files-drop');
+        host.addEventListener('dragover', (ev) => {
+            if (!dragHasFiles(ev)) return;
+            ev.preventDefault();
+            try { ev.dataTransfer.dropEffect = 'copy'; } catch (_) {}
+            host.classList.add('files-drop');
+        });
+        host.addEventListener('dragleave', (ev) => {
+            if (ev.relatedTarget && host.contains(ev.relatedTarget)) return;
+            clear();
+        });
+        host.addEventListener('drop', (ev) => {
+            clear();
+            if (!dragHasFiles(ev)) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            const sets = dragFileSets(ev);
+            if (sets && v.addFilesToHistory) v.addFilesToHistory(sets);
+        });
+    }
+
     // ── Highlights, painted on the tiles already in the strip ────────────────
 
     // Toggling classes rather than re-rendering: a rebuild drops and re-decodes every thumbnail, which is far
@@ -304,14 +346,24 @@ export function createHistoryInstance(v, host, st, saved) {
         h.addEventListener('dragend', () => { v._historyDragGroup = null; groupDropClear(); });
         // A thumbnail dragged in the strip (HistoryMixin keeps what it carries).
         h.addEventListener('dragover', (ev) => {
-            if (!v._historyDragSnaps) return;
+            if (!v._historyDragSnaps && !dragHasFiles(ev)) return;
             ev.preventDefault();
-            try { ev.dataTransfer.dropEffect = 'move'; } catch (_) {}
+            ev.stopPropagation();
+            try { ev.dataTransfer.dropEffect = v._historyDragSnaps ? 'move' : 'copy'; } catch (_) {}
             h.classList.add('drop');
         });
         h.addEventListener('dragleave', () => h.classList.remove('drop'));
         h.addEventListener('drop', (ev) => {
             h.classList.remove('drop');
+            if (!v._historyDragSnaps && dragHasFiles(ev)) {
+                // File browser rows dropped on a heading come into that group.
+                ev.preventDefault();
+                ev.stopPropagation();
+                host.classList.remove('files-drop');
+                const sets = dragFileSets(ev);
+                if (sets && v.addFilesToHistory) v.addFilesToHistory(sets, { group: g });
+                return;
+            }
             const snaps = v._historyDragSnaps;
             if (!snaps) return;
             ev.preventDefault();
@@ -379,6 +431,7 @@ export function createHistoryInstance(v, host, st, saved) {
         }
         const sections = historySections(stack, visible, collapsed, v._historyGroupOrder());
         wireGroupDrag();
+        wireFileDrop();
         const anyGroups = sections.some((sec) => sec.group);
 
         // A tile is made ONCE per snapshot and kept (_historyTiles, by the snapshot itself) for as long as what

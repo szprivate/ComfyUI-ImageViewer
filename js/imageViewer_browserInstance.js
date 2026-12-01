@@ -8,8 +8,11 @@
 // Dragging a row carries the same `application/x-imageviewer-history` payload a history thumbnail does:
 //   • onto the ComfyUI graph → a path-based loader node (see mixinDnD part 2)
 //   • onto the viewport      → the file opens in a new viewer tab
+// and, for pictures, films and sequences, `application/x-imageviewer-files` (historySets): dropped on the
+// History panel they go into the History (on a group's heading, into that group).
 import { api } from "../../scripts/api.js";
 import { pref, prefKinds, setPref, PREF } from "./imageViewer_settings.js";
+import { HISTORY_FILES_TYPE } from "./imageViewer_historyData.js";
 
 // Containers a <video> will actually play. The rest are listed and can be dragged and opened like anything
 // else — only the in-panel preview falls back to a poster frame for them.
@@ -214,6 +217,11 @@ export function createBrowserInstance(v, host, st, saved) {
 
     const entryFiles = (entry) => (!entry ? [] : entry.seq ? entry.seq.files : [entry.file]);
     const entryPath = (entry) => (!entry ? "" : entry.seq ? entry.seq.path : entry.file.path);
+    // What can go into the History: pictures, films and picture sequences, one list of paths per snapshot.
+    const historySets = (entries) => (entries || []).filter(Boolean).map((en) => (en.seq
+        ? en.seq.files.map((f) => f.path)
+        : (en.file && (en.file.kind === "image" || en.file.kind === "video") ? [en.file.path] : null)))
+        .filter((s) => s && s.length);
 
     function filterQuery() {
         const parts = [];
@@ -408,7 +416,7 @@ export function createBrowserInstance(v, host, st, saved) {
             frag.appendChild(row);
         });
 
-        const hint = "Click to preview · double-click to open in the viewer\nDrag onto the graph for a loader node, or onto the viewer to open it\nCtrl+click to add to the selection, Shift+click for a range · right-click to copy the path";
+        const hint = "Click to preview · double-click to open in the viewer\nDrag onto the graph for a loader node, or onto the viewer to open it\nDrag onto the History, or right-click > Add to History, to keep it there\nCtrl+click to add to the selection, Shift+click for a range · right-click to copy the path";
         st._browserEntries.forEach((entry, idx) => {
             const f = entry.file, seq = entry.seq;
             const row = seq ? makeRow({
@@ -431,7 +439,8 @@ export function createBrowserInstance(v, host, st, saved) {
             });
             row.addEventListener("contextmenu", (e) => {
                 const picked = st._browserSel.has(idx) ? [...st._browserSel].sort((a, b) => a - b) : [idx];
-                contextMenu(e, picked.map((i) => entryPath(st._browserEntries[i])));
+                const entries = picked.map((i) => st._browserEntries[i]);
+                contextMenu(e, entries.map(entryPath), historySets(entries));
             });
             row.dataset.idx = String(idx);
             if (st._browserSel.has(idx)) row.classList.add("selected");
@@ -525,7 +534,7 @@ export function createBrowserInstance(v, host, st, saved) {
 
     // ── Right-click ──────────────────────────────────────────────────────────
 
-    function contextMenu(e, paths) {
+    function contextMenu(e, paths, sets) {
         e.preventDefault();
         e.stopPropagation();
         paths = paths.filter(Boolean);
@@ -535,6 +544,18 @@ export function createBrowserInstance(v, host, st, saved) {
         const menu = d.createElement("div");
         menu.id = "thumb-ctx-menu";
         menu.className = "thumb-ctx-menu";
+        if (sets && sets.length && v.addFilesToHistory) {
+            const add = d.createElement("div");
+            add.className = "thumb-ctx-item browser-add-history";
+            add.textContent = sets.length > 1 ? `\u2795 Add ${sets.length} to History` : "\u2795 Add to History";
+            add.title = "Put it into the History without opening it";
+            add.onclick = async (ev) => {
+                ev.stopPropagation();
+                menu.remove();
+                await v.addFilesToHistory(sets);
+            };
+            menu.appendChild(add);
+        }
         const item = d.createElement("div");
         item.className = "thumb-ctx-item";
         item.textContent = paths.length > 1 ? `\ud83d\udccb Copy ${paths.length} paths` : "\ud83d\udccb Copy path";
@@ -776,6 +797,8 @@ export function createBrowserInstance(v, host, st, saved) {
             if (items.length === 0) { e.preventDefault(); return; }
             try {
                 e.dataTransfer.setData("application/x-imageviewer-history", JSON.stringify({ items }));
+                const sets = historySets(picked);
+                if (sets.length) e.dataTransfer.setData(HISTORY_FILES_TYPE, JSON.stringify({ sets }));
                 e.dataTransfer.effectAllowed = "copy";
             } catch (_) {}
         });

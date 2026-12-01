@@ -39,6 +39,10 @@ export function snapshotGroup(snapshot) {
     return String((fr && fr.group) || "").trim();
 }
 
+/** What a file browser row carries beside the History payload when dragged: `{sets: [[path, ...], ...]}`,
+ *  one list of paths per snapshot (a picture sequence is one list). The History panel takes it. */
+export const HISTORY_FILES_TYPE = "application/x-imageviewer-files";
+
 /** Put a snapshot into `group` ("" or null takes it out of every group):
  *  every frame of it, as ImageViewerSend stamps them. */
 export function setSnapshotGroup(snapshot, group) {
