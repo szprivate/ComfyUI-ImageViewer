@@ -703,6 +703,8 @@ export const PrevizMixin = {
             : (gone.size > 1 ? `delete ${first.name} and ${gone.size - 1} inside it`
                              : `delete ${first.name}`);
         this.previzSnapshot(label);
+        // An object taken out of a USD model: the model shows that prim again.
+        if (this._previzUsdShowTaken) this._previzUsdShowTaken(gone);
         scene.items = scene.items.filter((it) => !gone.has(it));
         L.pruneMembers(scene);
         // Constraints on what is left lose the targets that went.

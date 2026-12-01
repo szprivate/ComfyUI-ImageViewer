@@ -165,6 +165,62 @@ class LayoutStageTests(unittest.TestCase):
         finally:
             pg.close()
 
+    def test_a_prim_double_clicked_becomes_an_object_and_goes_back(self):
+        import json
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors, places = [], []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+
+        def tree(route):
+            url = route.request.url
+            if "place=" in url:
+                places.append(url)
+                body = {"ok": True, "place": {"prim": "/Kitchen_set/Props_grp/Spoon_0/Geom/Mesh", "name": "Mesh",
+                                              "type": "Mesh", "position": [1, 2, 3], "rotation": [0, 90, 0],
+                                              "scale": [2, 2, 2]}}
+            else:
+                body = TREE
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+        pg.route("**/imageviewer/usd_tree**", tree)
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            pg.evaluate(OPEN, 1)
+            pg.evaluate("() => window.__panel.previzPanel.querySelector('.previz-prim .previz-twisty').click()")
+            pg.wait_for_function("""() => window.__panel.previzPanel.querySelector(".previz-prim[data-rel='Geom/Mesh']")""",
+                                 timeout=5000)
+            pg.evaluate("""() => window.__panel.previzPanel.querySelector(".previz-prim[data-rel='Geom/Mesh']")
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))""")
+            pg.wait_for_function("() => window.__panel.previzScene().items.some((it) => it.src && it.src.from)",
+                                 timeout=5000)
+            got = pg.evaluate("""() => { const P = window.__panel; const sc = P.previzScene();
+                const it = sc.items.find((x) => x.src && x.src.from); const m = sc.items.find((x) => x.id === 'm0');
+                return { it, sel: P.previzSelectedIds(), overs: (m.usd || {}).overs || {} }; }""")
+            self.assertEqual(len(places), 1, places)
+            self.assertIn("place=Geom%2FMesh", places[0])
+            it = got["it"]
+            self.assertEqual(it["kind"], "model")
+            self.assertEqual(it["parent"], "m0")
+            self.assertEqual(it["src"]["prim"], "/Kitchen_set/Props_grp/Spoon_0/Geom/Mesh")
+            self.assertEqual(it["src"]["path"], "/stages/Kitchen_set.usd")
+            self.assertEqual(it["position"], [1, 2, 3])
+            self.assertEqual(it["scale"], [2, 2, 2])
+            self.assertEqual(got["sel"], [it["id"]])
+            # The model hides it, so it is not drawn twice.
+            self.assertEqual(got["overs"], {"Geom/Mesh": {"visible": False}})
+            pg.wait_for_function("""() => window.__panel.previzPanel.querySelector(".previz-prim.ol-taken[data-rel='Geom/Mesh']")""",
+                                 timeout=5000)
+            # Put back: gone again, the model shows the prim.
+            pg.evaluate(f"() => window.__panel.previzUsdPutBack(['{it['id']}'])")
+            back = pg.evaluate("""() => { const sc = window.__panel.previzScene();
+                return { left: sc.items.filter((x) => x.src && x.src.from).length,
+                         usd: sc.items.find((x) => x.id === 'm0').usd || null }; }""")
+            self.assertEqual(back["left"], 0)
+            self.assertFalse(back["usd"] and back["usd"].get("overs"), back)
+            self.assertEqual(errors, [])
+        finally:
+            pg.close()
+
 
 if __name__ == "__main__":
     unittest.main()

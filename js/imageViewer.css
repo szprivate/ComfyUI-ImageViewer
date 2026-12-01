@@ -1313,6 +1313,8 @@ textarea.param-input {
 .ol-arc.unloaded { color: #888; border-style: dashed; border-color: #666; }
 .ol-row.unloaded > .previz-name { opacity: 0.5; font-style: italic; }
 .previz-prim.ol-error .previz-name { color: #ff8a80; }
+.previz-prim.ol-taken .previz-name { color: #8fd0ff; }
+.previz-prim .ol-taken-mark { opacity: 0.9; }
 .ol-variant { height: 18px; max-width: 96px; margin: 0 3px; font-size: 11px; padding: 0 2px; border-radius: 4px;
               background: rgba(0, 0, 0, 0.25); color: inherit; border: 1px solid rgba(255, 255, 255, 0.16); flex: 0 1 auto; }
 .ol-kind[data-kind="contents"] { color: #9fc3e8; }

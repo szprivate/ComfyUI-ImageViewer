@@ -3525,6 +3525,14 @@ try:
                 return web.json_response({"error": path_access.refusal(path)}, status=403)
             if not os.path.isfile(path):
                 return web.json_response({"error": "no such stage"}, status=404)
+            if request.query.get("place") is not None:
+                # Where one prim stands, for taking it out as an object of its own.
+                try:
+                    place = await _off_loop(usd_scene.prim_place, path, request.query.get("place"),
+                                            request.query.get("prim") or None, _usd_edits(request.query.get("usd")))
+                except Exception as e:
+                    return web.json_response({"error": str(e).strip() or type(e).__name__}, status=400)
+                return web.json_response({"ok": True, "path": path, "place": place})
             try:
                 tree = await _off_loop(usd_scene.prim_tree, path, request.query.get("prim") or None,
                                        _usd_edits(request.query.get("usd")))

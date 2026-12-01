@@ -280,6 +280,35 @@ def prim_tree(path, prim=None, edits=None, limit=4000):
         return {"root": str(base.GetPath()), "prims": rows, "truncated": cut, "variants": root_variants}
 
 
+def prim_place(path, rel, prim=None, edits=None):
+    """Where the prim at `rel` (below `prim`, else the default prim) stands in
+    the space the model's display copy is drawn in (that of `prim`, else the
+    stage's world), for taking it out as an object of its own:
+    {prim: its absolute path, name, type, position, rotation, scale}."""
+    from pxr import Usd, UsdGeom
+    with usd_io.shared_stage(path, prim, edits) as stage:
+        base = stage.GetPrimAtPath(prim) if prim else stage.GetDefaultPrim()
+        if not base or not base.IsValid():
+            base = stage.GetPseudoRoot()
+        rel = str(rel or "").strip("/")
+        if not rel:
+            raise ValueError("no prim named")
+        target = stage.GetPrimAtPath(base.GetPath().AppendPath(rel))
+        if not target or not target.IsValid():
+            raise ValueError(f"{rel} is not in {os.path.basename(path)}")
+        if target.IsInstanceProxy():
+            raise ValueError(f"{target.GetName()} lies inside an instance and cannot be taken out on its own")
+        cache = UsdGeom.XformCache(Usd.TimeCode.EarliestTime())
+        matrix = cache.GetLocalToWorldTransform(target)
+        if prim:
+            matrix = matrix * cache.GetLocalToWorldTransform(base).GetInverse()
+        position, rotation, scale = usd_io._decompose(matrix)
+        return {"prim": str(target.GetPath()), "name": target.GetName(),
+                "type": target.GetTypeName() or "",
+                "position": [float(v) for v in position], "rotation": [float(v) for v in rotation],
+                "scale": [float(v) for v in scale]}
+
+
 def edits_key(edits):
     """A short key for a set of edits (what a display copy is cached under)."""
     if not edits or not (edits.get("overs") or edits.get("variants")):

@@ -156,6 +156,41 @@ class UsdSceneRoutes(unittest.TestCase):
         self.assertEqual(bad, 403)
         self.assertEqual(notusd, 400)
 
+    def test_a_prim_is_placed_for_taking_it_out_as_an_object(self):
+        shelf = os.path.join(self.dirs["output"], "props", "shelf.usda")
+        st = Usd.Stage.CreateNew(shelf)
+        root = UsdGeom.Xform.Define(st, "/Shelf")
+        root.AddTranslateOp().Set((0, 0, 5))
+        st.SetDefaultPrim(root.GetPrim())
+        box = UsdGeom.Xform.Define(st, "/Shelf/Box")
+        box.AddTranslateOp().Set((1, 2, 3))
+        box.AddScaleOp().Set((2, 2, 2))
+        lid = UsdGeom.Cube.Define(st, "/Shelf/Box/Lid")
+        lid.AddTranslateOp().Set((0, 1, 0))
+        st.GetRootLayer().Save()
+
+        async def go(client):
+            out = []
+            for params in ({"path": shelf, "place": "Box"},
+                           {"path": shelf, "place": "Box", "prim": "/Shelf"},
+                           {"path": shelf, "place": "Lid", "prim": "/Shelf/Box"},
+                           {"path": shelf, "place": "Nothing"}):
+                r = await client.get("/api/imageviewer/usd_tree", params=params)
+                out.append((r.status, await r.json()))
+            return out
+        world, under_root, nested, missing = self.run_async(go)
+        self.assertEqual(world[0], 200, world)
+        # Without a prim the display copy is the stage's world.
+        self.assertEqual(world[1]["place"]["prim"], "/Shelf/Box")
+        np.testing.assert_allclose(world[1]["place"]["position"], [1, 2, 8], atol=1e-9)
+        np.testing.assert_allclose(world[1]["place"]["scale"], [2, 2, 2], atol=1e-9)
+        # With one, in that prim's own space.
+        np.testing.assert_allclose(under_root[1]["place"]["position"], [1, 2, 3], atol=1e-9)
+        self.assertEqual(nested[1]["place"]["prim"], "/Shelf/Box/Lid")
+        np.testing.assert_allclose(nested[1]["place"]["position"], [0, 1, 0], atol=1e-9)
+        np.testing.assert_allclose(nested[1]["place"]["scale"], [1, 1, 1], atol=1e-9)
+        self.assertEqual(missing[0], 400)
+
 
 if __name__ == "__main__":
     unittest.main()
