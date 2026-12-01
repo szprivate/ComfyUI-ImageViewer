@@ -2740,6 +2740,11 @@ audio.src-media { width: 90%; }
 .model-mb-right .model-icon-btn svg { width: 14px; height: 14px; }
 .model-stage { position: absolute; top: 30px; left: 0; right: 0; bottom: 0; overflow: hidden; }
 /* Path traced shading: how far the picture has got (imageViewer_view3dPathTrace.js). */
+/* Solo selection (imageViewer_view3dIsolate.js): a click shows everything again. */
+.model-iso-badge { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 6;
+    padding: 2px 10px; border: 1px solid rgba(255, 102, 0, 0.7); border-radius: 4px; cursor: pointer;
+    background: rgba(0, 0, 0, 0.6); color: #ff6600; font: 11px/16px sans-serif; white-space: nowrap; }
+.model-iso-badge:hover { background: rgba(255, 102, 0, 0.2); }
 .model-pt-badge { position: absolute; left: 50px; top: 8px; z-index: 6; pointer-events: none;
     padding: 2px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.55); color: #ddd;
     font: 11px/16px sans-serif; white-space: nowrap; }

@@ -309,6 +309,8 @@ const ACTION_DEFS = [
       enabled: _previz, run: (p) => p.previzSetMaterialMode("wireframe") },
     { key: "View3DPathtraced", label: "3D View: Pathtracer",
       enabled: _previz, run: (p) => p.previzSetMaterialMode("pathtraced") },
+    { key: "View3DIsolate",   label: "3D View: Solo Selection", combo: { key: "1", ctrl: true },
+      enabled: _previz, run: (p) => p.previzIsolateToggle() },
     { key: "View3DCycleLook", label: "3D View: Cycle Shading",
       enabled: _previz, run: (p) => p.previzCycleMaterialMode() },
     { key: "View3DGrid",      label: "3D View: Show / Hide Grid",
