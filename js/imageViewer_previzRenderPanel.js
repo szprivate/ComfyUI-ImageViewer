@@ -272,7 +272,10 @@ function stackSync(k, st) {
     }
     const i = Math.max(0, Math.min(st.sel || 0, k.stack.length));
     if (k.custom) {
-        k.stack[i] = { ...k.stack[i], custom: k.custom, values: k.values || {}, prompt: k.prompt || "", refs: k.refs || [] };
+        // In place: the AI Render Stack panel's rows hold their layer object between redraws (a new object
+        // here left them editing a copy nobody kept - Sebastian 2026-12-01, reference pictures vanished).
+        const mirror = { custom: k.custom, values: k.values || {}, prompt: k.prompt || "", refs: k.refs || [] };
+        if (k.stack[i] && typeof k.stack[i] === "object") Object.assign(k.stack[i], mirror); else k.stack[i] = mirror;
     }
     st.sel = i;
     return k.stack;
@@ -1508,8 +1511,15 @@ function stackMenu(v, rst, k, e, i, anchor) {
     ], e.clientX, e.clientY);
 }
 
-/** One layer's reference-pictures strip (thumbnails, +, drop), editing `layer.refs`. */
-function stackRefsRow(v, rst, k, layer, d, changed) {
+/** One layer's reference-pictures strip (thumbnails, +, drop), editing `layer.refs`. The selected layer is
+ *  mirrored in the panel's `k.refs`, which stackSync copies back over it on every redraw, so the mirror is
+ *  told too - else a picture added here vanished at once (Sebastian 2026-12-01). */
+function stackRefsRow(v, rst, k, layer, d, changedRaw) {
+    const changed = () => {
+        if (!(layer.refs && layer.refs.length)) delete layer.refs;
+        if ((k.stack || [])[rst.sel || 0] === layer) { if (layer.refs) k.refs = layer.refs; else delete k.refs; }
+        changedRaw();
+    };
     const row = el(d, "div", "r3-refs");
     const list = el(d, "div", "r3-refs-list");
     list.style.display = "contents";
