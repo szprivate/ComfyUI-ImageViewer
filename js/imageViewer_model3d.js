@@ -481,11 +481,15 @@ export class Model3DView {
         });
         mat.name = flat ? "clay-flat" : "clay";
         const matcap = this._clayMatcap;
+        // One value for both clay materials: the fill is on only while the default lights
+        // are (`_lightsFrame`), so a scene with lights of its own is lit by them alone.
+        if (!this._clayFill) this._clayFill = { value: CLAY_FILL };
+        const fill = this._clayFill;
         // The camera-relative fill, added as light the surface gives off: what a matcap
         // material looks up, from the same normal the lights shade with.
         mat.onBeforeCompile = (shader) => {
             shader.uniforms.ivClayMatcap = { value: matcap };
-            shader.uniforms.ivClayFill = { value: CLAY_FILL };
+            shader.uniforms.ivClayFill = fill;
             shader.fragmentShader = shader.fragmentShader
                 .replace("void main() {", "uniform sampler2D ivClayMatcap;\nuniform float ivClayFill;\nvoid main() {")
                 .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
