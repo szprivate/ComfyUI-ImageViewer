@@ -165,6 +165,7 @@ export const View3DToolsMixin = {
             if (entry.aimViz) entry.aimViz.traverse((o) => { if (o !== entry.aimViz) sort(o, item); });
         }
         this._jointsSync();
+        if (this._isoApply) this._isoApply();
         if (cam && cam.layers) cam.layers.mask = this._rendering ? 0xffffffff : this._dispMask();
     },
 

@@ -13,6 +13,7 @@
 // Clicks and boxes in the view come through previzSelectMany with Maya's
 // modifiers: plain replaces, Shift toggles, Ctrl takes out, Ctrl+Shift adds.
 import * as S from "./imageViewer_scene3d.js";
+import { notice } from "./imageViewer_exportUI.js";
 import { DISPLAY_KINDS } from "./imageViewer_view3dTools.js";
 
 export const PrevizHotkeysMixin = {
@@ -135,6 +136,20 @@ export const PrevizHotkeysMixin = {
     _previzKRelease() {
         this._previzKHeld = false;
         if (this._model3d && this._model3d.root) this._model3d.root.classList.remove("scrub-ready");
+    },
+
+    /**
+     * Solo selection (Ctrl+1): the view shows only the selected items and what
+     * is under them; again (or with nothing selected while soloed) shows
+     * everything. A way of looking - the scene is not changed.
+     */
+    previzIsolateToggle() {
+        const view = this._model3d;
+        if (!view || !view.setIsolate) return;
+        if (view.isolatedIds()) { view.setIsolate(null); return; }
+        const ids = this.previzSelectedIds ? this.previzSelectedIds() : [];
+        if (!ids.length) { notice("info", "Nothing selected", "Select what to solo first."); return; }
+        view.setIsolate(ids);
     },
 
     previzToggleDisplay(kind, on) {

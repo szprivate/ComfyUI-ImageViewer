@@ -244,6 +244,8 @@ export const PrevizMenuBarMixin = {
         return [
             { label: "Frame selected", cmd: "FitView", run: () => this.previzFKey ? this.previzFKey() : view.resetView() },
             { label: "Frame all", run: () => view.resetView() },
+            { label: tick(!!(view.isolatedIds && view.isolatedIds()), "Solo selection"), cmd: "View3DIsolate",
+              run: () => this.previzIsolateToggle() },
             "-",
             { label: "Shading", sub: MATERIAL_MODES.map(([v, l]) => ({
                 label: tick(view.materialMode === v, l), cmd: SHADING_CMDS[v], run: () => view.setMaterialMode(v) })) },
@@ -336,6 +338,7 @@ export const PrevizMenuBarMixin = {
             { label: many ? `Group ${count}` : "Group", cmd: "PrevizGroup", run: () => this.previzGroupSelection() },
             { label: "Show / hide", cmd: "PrevizVisibility", run: () => this.previzToggleVisibility() },
             { label: "Frame selected", cmd: "FitView", run: () => (this.previzFKey ? this.previzFKey() : view.resetView()) },
+            { label: "Solo selection", cmd: "View3DIsolate", run: () => this.previzIsolateToggle() },
         ];
         const extra = [];
         if (kind === "camera" && !many) {
