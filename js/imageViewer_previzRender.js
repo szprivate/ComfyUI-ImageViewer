@@ -194,7 +194,7 @@ export const PrevizRenderMixin = {
         const aa = select([[1, "Off"], [2, "2× supersampling"], [4, "4× supersampling"]], st.aa);
         // The second renderer: the scene's own materials and lights, path traced
         // in this browser (imageViewer_view3dPathTrace.js).
-        const renderer = select([["raster", "Raster (as the viewport draws it)"], ["pathtraced", "Pathtracer"]], st.renderer);
+        const renderer = select([["raster", "Raster (as the viewport draws it)"], ["clay", "Clay"], ["pathtraced", "Pathtracer"]], st.renderer);
         const samples = number(st.samples, 1, 16384);
         const bounces = number(st.bounces, 1, 32);
         const ptWrap = el("span", "rd-inline");
@@ -281,7 +281,9 @@ export const PrevizRenderMixin = {
             // A traced frame has its own look and needs no supersampling (each sample is jittered).
             const traced = s.renderer === "pathtraced";
             ptRow.style.display = traced ? "" : "none";
-            shadingRow.style.display = aaRow.style.display = traced ? "none" : "";
+            // Clay draws in the Clay look, so the Shading row has nothing to pick then.
+            shadingRow.style.display = traced || s.renderer === "clay" ? "none" : "";
+            aaRow.style.display = traced ? "none" : "";
             codecWrap.style.display = s.format === "mov" ? "" : "none";
             fpsRow.style.display = isVideo ? "" : "none";
             // A video has no alpha to put a transparent background in.
@@ -309,7 +311,8 @@ export const PrevizRenderMixin = {
                 + ` · ${FORMATS.find(([v]) => v === s.format)[1]}`
                 + (s.format === "mov" ? ` (${MOV_CODECS.find(([v]) => v === s.codec)[1]})` : "")
                 + (isVideo ? ` · ${secs.toFixed(secs < 10 ? 2 : 1)} s at ${s.fps} fps` : "")
-                + (s.renderer === "pathtraced" ? ` · path traced, ${s.samples} samples` : (s.aa > 1 ? ` · ${s.aa}× AA` : ""));
+                + (s.renderer === "pathtraced" ? ` · path traced, ${s.samples} samples`
+                   : (s.renderer === "clay" ? " · clay" : "") + (s.aa > 1 ? ` · ${s.aa}× AA` : ""));
         };
         // Every change is kept on the scene at once (no undo step), so the panel's Render, the next
         // panel and the next session start from it.
@@ -387,9 +390,9 @@ export const PrevizRenderMixin = {
         let done = 0, firstPath = null, framesDir = null, moviePath = null;
         const result = { ok: false, frames: 0, stopped: false, error: false, message: "" };
         try {
-            const traced = st.renderer === "pathtraced";
+            const { traced, shading } = S.renderLook(st);
             if (!view.beginRender({
-                camera: cameraId, shading: traced ? "original" : st.shading,
+                camera: cameraId, shading,
                 background: isVideo && st.background === "transparent" ? "viewer" : st.background,
                 color: st.color, grid: st.grid, helpers: st.helpers, aa: traced ? 1 : st.aa,
             })) throw new Error("the 3D view is not ready");

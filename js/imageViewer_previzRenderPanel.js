@@ -923,7 +923,7 @@ export const PrevizRenderPanelMixin = {
             const k = Math.max(Math.min(1, 320 / Math.max(w, h)), Math.min(fit, 960 / Math.max(w, h)));
             w = Math.max(2, Math.round(w * k)); h = Math.max(2, Math.round(h * k));
         }
-        const traced = s.renderer === "pathtraced";
+        const { traced, shading: look } = S.renderLook(s);
         const doc = this.container.ownerDocument;
         const box = !preview && st.region && st.region.on ? cleanBox(st.region.box) : null;
         const base = st.passes;
@@ -945,7 +945,7 @@ export const PrevizRenderPanelMixin = {
                 if (!view.beginRender({ camera, grid: s.grid, helpers: s.helpers, region: rbox, ...o }))
                     throw new Error("the 3D view is not ready");
             };
-            begin({ shading: traced ? "original" : s.shading, background: s.background, color: s.color, aa: traced ? 1 : preview ? 1 : s.aa });
+            begin({ shading: look, background: s.background, color: s.color, aa: traced ? 1 : preview ? 1 : s.aa });
             if (view.prepareVideoPlanes) { view.applyFrame(f); await view.prepareVideoPlanes(f); }
             out.beauty = traced
                 ? await view.renderFramePathTraced(f, RW, RH, {
