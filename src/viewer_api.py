@@ -3648,6 +3648,8 @@ try:
         _safe_add("GET", "/api/imageviewer/usd_import", _imageviewer_usd_import)
         _safe_add("GET", "/imageviewer/usd_stages", _imageviewer_usd_stages)
         _safe_add("GET", "/imageviewer/usd_tree", _imageviewer_usd_tree)
+        # The Outliner asks through api.apiURL, i.e. under /api/ (it was only here without it: a 404 on every Mac).
+        _safe_add("GET", "/api/imageviewer/usd_tree", _imageviewer_usd_tree)
         _safe_add("GET", "/api/imageviewer/usd_stages", _imageviewer_usd_stages)
         _safe_add("POST", "/api/imageviewer/model_thumb", _imageviewer_model_thumb)
         _safe_add("GET", "/imageviewer/timeline", _imageviewer_timeline)

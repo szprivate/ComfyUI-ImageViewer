@@ -141,8 +141,11 @@ class UsdSceneRoutes(unittest.TestCase):
             tree = await r.json()
             bad = await client.get("/imageviewer/usd_tree", params={"path": os.path.join(self.outside, "x.usda")})
             notusd = await client.get("/imageviewer/usd_tree", params={"path": self.asset[:-5] + ".txt"})
-            return r.status, tree, bad.status, notusd.status
-        status, tree, bad, notusd = self.run_async(go)
+            # The Outliner asks through api.apiURL: under /api/ too.
+            api = await client.get("/api/imageviewer/usd_tree", params={"path": self.asset})
+            return r.status, tree, bad.status, notusd.status, api.status
+        status, tree, bad, notusd, api = self.run_async(go)
+        self.assertEqual(api, 200)
         self.assertEqual(status, 200, tree)
         prims = {p["rel"]: p for p in tree["prims"]}
         self.assertEqual(set(prims), {"Seat", "Back"})
