@@ -19,7 +19,7 @@ import { pref, PREF } from "./imageViewer_settings.js";
 import { app } from "../../scripts/app.js";
 import { evaluateIn, cameraResolution, offsetOf, planeSettings, locatorSize } from "./imageViewer_scene3d.js";
 import { clipOf, gateShown, shiftOf, shiftTerms } from "./imageViewer_cameraLens.js";
-import { clayMatcapPixels } from "./imageViewer_clayMatcap.js";
+import { clayMatcapPixels, CLAY_GREY, CLAY_FILL } from "./imageViewer_clayMatcap.js";
 import { SHADING_MODES, cleanShading, baseLook } from "./imageViewer_shadingModes.js";
 import { View3DWireMixin } from "./imageViewer_view3dWire.js";
 // The clip sequencer registers itself with the scene model on import (evaluateIn plays its clips).
@@ -453,8 +453,8 @@ export class Model3DView {
         this._wireInstall();
 
         this.materials = {
-            // Shaded from the camera, not by the scene's lights (imageViewer_clayMatcap.js):
-            // an interior with lights of its own came out one flat grey.
+            // A grey override: the scene's lights shade it, and a soft fill from the camera
+            // (imageViewer_clayMatcap.js) keeps the shapes readable where they do not reach.
             clay: this._clayMaterial(THREE),
             // Not a shading mode any more: the Render panel's normals pass asks for it.
             normal: new THREE.MeshNormalMaterial({ side: THREE.DoubleSide }),
@@ -466,14 +466,58 @@ export class Model3DView {
         this.clock = new THREE.Clock();
     }
 
-    _clayMaterial(THREE) {
-        const size = 128;
-        const tex = new THREE.DataTexture(clayMatcapPixels(size), size, size, THREE.RGBAFormat);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.magFilter = THREE.LinearFilter;
-        tex.minFilter = THREE.LinearFilter;
-        tex.needsUpdate = true;
-        return new THREE.MeshMatcapMaterial({ matcap: tex, side: THREE.DoubleSide });
+    _clayMaterial(THREE, flat = false) {
+        if (!this._clayMatcap) {
+            const size = 128;
+            const tex = new THREE.DataTexture(clayMatcapPixels(size), size, size, THREE.RGBAFormat);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.magFilter = THREE.LinearFilter;
+            tex.minFilter = THREE.LinearFilter;
+            tex.needsUpdate = true;
+            this._clayMatcap = tex;
+        }
+        const mat = new THREE.MeshStandardMaterial({
+            color: CLAY_GREY, roughness: 0.85, metalness: 0, side: THREE.DoubleSide, flatShading: flat,
+        });
+        mat.name = flat ? "clay-flat" : "clay";
+        const matcap = this._clayMatcap;
+        // The camera-relative fill, added as light the surface gives off: what a matcap
+        // material looks up, from the same normal the lights shade with.
+        mat.onBeforeCompile = (shader) => {
+            shader.uniforms.ivClayMatcap = { value: matcap };
+            shader.uniforms.ivClayFill = { value: CLAY_FILL };
+            shader.fragmentShader = shader.fragmentShader
+                .replace("void main() {", "uniform sampler2D ivClayMatcap;\nuniform float ivClayFill;\nvoid main() {")
+                .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+                {
+                    vec3 ivDir = normalize( vViewPosition );
+                    vec3 ivX = normalize( vec3( ivDir.z, 0.0, - ivDir.x ) );
+                    vec3 ivY = cross( ivDir, ivX );
+                    vec2 ivUv = vec2( dot( ivX, normal ), dot( ivY, normal ) ) * 0.495 + 0.5;
+                    totalEmissiveRadiance += ivClayFill * texture2D( ivClayMatcap, ivUv ).rgb;
+                }`);
+        };
+        mat.customProgramCacheKey = () => "imageviewer-clay";
+        return mat;
+    }
+
+    /**
+     * The look's material for this mesh. A mesh without normals (a USD layout's display copy
+     * carries none) gets a variant that works them out per face: with none, every pixel of
+     * it was the same grey (Sebastian 2026-12-01, a warehouse in Clay).
+     */
+    _lookMaterial(look, mesh) {
+        const mat = this.materials && this.materials[look];
+        if (!mat) return null;
+        const g = mesh.geometry;
+        if (!g || !g.getAttribute || g.getAttribute("normal")) return mat;
+        this._flatLooks = this._flatLooks || {};
+        if (!this._flatLooks[look]) {
+            const THREE = this.libs.THREE;
+            this._flatLooks[look] = look === "clay" ? this._clayMaterial(THREE, true)
+                : Object.assign(mat.clone(), { flatShading: true });
+        }
+        return this._flatLooks[look];
     }
 
     // The canvas and everything bound to it. Rebuilt after the viewer moves
@@ -1391,7 +1435,7 @@ export class Model3DView {
         if (mesh.name === "imageplane" || mesh.name === "splatbounds") return;
         // A templated item keeps its wire, whatever the look of the rest.
         if (this._templated && this._templated.has(mesh)) return;
-        const look = this.materials && this.materials[baseLook(mode)];
+        const look = this._lookMaterial(baseLook(mode), mesh);
         mesh.material = look || original;      // original, path traced, or no look made yet
     }
 

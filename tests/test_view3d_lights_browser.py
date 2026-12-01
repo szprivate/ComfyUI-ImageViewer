@@ -236,15 +236,20 @@ class LightTests(unittest.TestCase):
         self.assertGreater(area["mean"], dark["mean"] + 3)
         self.assertEqual(self.errors, [])
 
-    def test_clay_is_shaded_from_the_camera_whatever_the_lights(self):
-        # Sebastian 2026-11-30: Clay on an interior with its own lights was one flat grey.
-        # Clay now ignores the scene's lights: faces turned different ways differ, the
-        # picture stays grey under a red light, and the default lights change nothing.
-        FACES = """async () => {
+    def test_clay_is_a_grey_override_the_lights_still_shade(self):
+        # Sebastian 2026-12-01: Clay should be a grey override the scene's lights still
+        # shade; a camera fill keeps the faces apart where the lights do not reach. A
+        # mesh without normals (a USD layout's display copy) was one flat grey.
+        FACES = """async (noNormals) => {
           const v = window.__panel._modelView(); const THREE = v.libs.THREE;
+          if (noNormals) for (const e of v._entries.values()) e.root.traverse((m) => {
+            if (m.isMesh && m.name !== 'imageplane' && m.geometry.getAttribute('normal')) {
+              m.geometry = m.geometry.clone(); m.geometry.deleteAttribute('normal'); } });
           v.camera.position.set(4, 3, 4); v.camera.lookAt(0, 0.5, 0); v.controls.target.set(0, 0.5, 0); v.controls.update();
           v.beginRender({ camera: '', background: 'color', color: '#000000', shading: 'clay' });
           const url = v.renderFrame(null, 320, 180);
+          const box = [...v._entries.values()].find((e) => e.item.kind === 'primitive').root.getObjectByProperty('isMesh', true);
+          const mat = { type: box.material.type, flat: !!box.material.flatShading };
           v.endRender();
           const img = new Image(); img.src = url; await img.decode();
           const c = document.createElement('canvas'); c.width = 320; c.height = 180;
@@ -252,28 +257,33 @@ class LightTests(unittest.TestCase):
           const cam = v.camera.clone(); cam.aspect = 320 / 180; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
           const px = (p) => { const s = new THREE.Vector3(...p).project(cam);
             const d = g.getImageData(Math.round((s.x + 1) * 160), Math.round((1 - s.y) * 90), 1, 1).data; return [d[0], d[1], d[2]]; };
-          return { top: px([0, 1, 0]), x: px([0.5, 0.5, 0]), z: px([0, 0.5, 0.5]), clay: v.materials.clay.type };
+          return { top: px([0, 1, 0]), x: px([0.5, 0.5, 0]), z: px([0, 0.5, 0.5]), mat };
         }"""
+        spread = lambda r: (lambda gs: min(abs(gs[0] - gs[1]), abs(gs[0] - gs[2]), abs(gs[1] - gs[2])))([r[k][1] for k in ("top", "x", "z")])
         pg = self._page()
         try:
             P = "window.__panel"
-            lit = pg.evaluate(FACES)
+            lit = pg.evaluate(FACES, False)
             pg.evaluate(f"() => {P}.previzSetDefaultLights('off')")
+            dark = pg.evaluate(FACES, False)
             pg.evaluate(f"""() => {{ {P}.previzAddLight('point'); const it = {P}.previzScene().items.find((i) => i.kind === 'light');
                 it.position = [2, 3, 2]; it.light.color = '#ff2000'; it.light.intensity = 60; {P}.previzChanged({{ reload: true }}); }}""")
             self._settle(pg)
-            red = pg.evaluate(FACES)
+            red = pg.evaluate(FACES, False)
+            flat = pg.evaluate(FACES, True)
         finally:
             pg.close()
-        self.assertEqual(red["clay"], "MeshMatcapMaterial")
-        greys = [red[k][0] for k in ("top", "x", "z")]
+        self.assertEqual(lit["mat"], {"type": "MeshStandardMaterial", "flat": False})
         for k in ("top", "x", "z"):
-            r, g, b = red[k]
-            self.assertTrue(r == g == b, f"{k} is grey under a red light: {red[k]}")
-            self.assertGreater(r, 40, f"{k} is lit without any light: {red[k]}")
-            self.assertEqual(red[k], lit[k], "the default lights change nothing")
-        self.assertGreater(min(abs(greys[0] - greys[1]), abs(greys[0] - greys[2]), abs(greys[1] - greys[2])), 8,
-                           f"three faces, three greys: {greys}")
+            r, g, b = lit[k]
+            self.assertTrue(abs(r - g) <= 2 and abs(g - b) <= 2, f"{k} is grey under the default lights: {lit[k]}")
+            r, g, b = dark[k]
+            self.assertTrue(r == g == b and r > 30, f"{k}: the camera fill alone lights it, grey: {dark[k]}")
+            self.assertGreater(red[k][0], red[k][1] + 10, f"{k}: the red light shades the clay: {red[k]}")
+        self.assertGreater(spread(dark), 8, f"three faces, three greys with no light at all: {dark}")
+        self.assertGreater(spread(lit), 8, f"three faces, three greys: {lit}")
+        self.assertTrue(flat["mat"]["flat"], "a mesh without normals gets the per-face clay")
+        self.assertGreater(spread(flat), 8, f"no normals, still three greys: {flat}")
         self.assertEqual(self.errors, [])
 
     def test_shadows_and_the_glyph_stays_out_of_renders(self):
