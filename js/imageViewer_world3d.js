@@ -19,6 +19,7 @@ import {
 import { FLY_SPEED, flyDelta, flyWheel, flyStatus } from "./imageViewer_atlasRender.js";
 import { decodePaint, paintAt, paintedSpots } from "./imageViewer_scatterPaint.js";
 import { decodeSculpt, decodeLayerPaint, layerAt, mixLayers } from "./imageViewer_terrainSculpt.js";
+import { CLAY_FILL } from "./imageViewer_clayMatcap.js";
 
 // Bloom and tone mapping come from three's post-processing addons, loaded the
 // first time a world asks for bloom (vendor/three, like the rest of three).
@@ -1146,6 +1147,8 @@ export const WorldViewMixin = {
         }
         const studio = studioLightsOn(this.scene3d, env);
         for (const light of this.lights || []) if (light.visible !== studio) light.visible = studio;
+        // Clay's camera fill is part of the default lighting: off with the scene's own lights.
+        if (this._clayFill) this._clayFill.value = studio ? CLAY_FILL : 0;
         if (this.renderer && this.libs) {
             const own = this._lightsShadowing();
             const map = this.renderer.shadowMap;

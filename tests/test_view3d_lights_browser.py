@@ -238,8 +238,9 @@ class LightTests(unittest.TestCase):
 
     def test_clay_is_a_grey_override_the_lights_still_shade(self):
         # Sebastian 2026-12-01: Clay should be a grey override the scene's lights still
-        # shade; a camera fill keeps the faces apart where the lights do not reach. A
-        # mesh without normals (a USD layout's display copy) was one flat grey.
+        # shade. Its camera fill belongs to the default lights: with them off, or with
+        # lights of the scene's own, it is off too. A mesh without normals (a USD
+        # layout's display copy) was one flat grey.
         FACES = """async (noNormals) => {
           const v = window.__panel._modelView(); const THREE = v.libs.THREE;
           if (noNormals) for (const e of v._entries.values()) e.root.traverse((m) => {
@@ -259,7 +260,7 @@ class LightTests(unittest.TestCase):
             const d = g.getImageData(Math.round((s.x + 1) * 160), Math.round((1 - s.y) * 90), 1, 1).data; return [d[0], d[1], d[2]]; };
           return { top: px([0, 1, 0]), x: px([0.5, 0.5, 0]), z: px([0, 0.5, 0.5]), mat };
         }"""
-        spread = lambda r: (lambda gs: min(abs(gs[0] - gs[1]), abs(gs[0] - gs[2]), abs(gs[1] - gs[2])))([r[k][1] for k in ("top", "x", "z")])
+        spread = lambda r, c=1: (lambda gs: min(abs(gs[0] - gs[1]), abs(gs[0] - gs[2]), abs(gs[1] - gs[2])))([r[k][c] for k in ("top", "x", "z")])
         pg = self._page()
         try:
             P = "window.__panel"
@@ -267,7 +268,7 @@ class LightTests(unittest.TestCase):
             pg.evaluate(f"() => {P}.previzSetDefaultLights('off')")
             dark = pg.evaluate(FACES, False)
             pg.evaluate(f"""() => {{ {P}.previzAddLight('point'); const it = {P}.previzScene().items.find((i) => i.kind === 'light');
-                it.position = [2, 3, 2]; it.light.color = '#ff2000'; it.light.intensity = 60; {P}.previzChanged({{ reload: true }}); }}""")
+                it.position = [3, 1.5, 0.8]; it.light.color = '#ff2000'; it.light.intensity = 60; {P}.previzChanged({{ reload: true }}); }}""")
             self._settle(pg)
             red = pg.evaluate(FACES, False)
             flat = pg.evaluate(FACES, True)
@@ -277,13 +278,13 @@ class LightTests(unittest.TestCase):
         for k in ("top", "x", "z"):
             r, g, b = lit[k]
             self.assertTrue(abs(r - g) <= 2 and abs(g - b) <= 2, f"{k} is grey under the default lights: {lit[k]}")
-            r, g, b = dark[k]
-            self.assertTrue(r == g == b and r > 30, f"{k}: the camera fill alone lights it, grey: {dark[k]}")
-            self.assertGreater(red[k][0], red[k][1] + 10, f"{k}: the red light shades the clay: {red[k]}")
-        self.assertGreater(spread(dark), 8, f"three faces, three greys with no light at all: {dark}")
+            self.assertLessEqual(max(dark[k]), 3, f"{k}: default lights off, no light, no fill: {dark[k]}")
+            r, g, b = red[k]
+            self.assertTrue(r > 10 and g < r * 0.15 and b <= 3, f"{k}: only the red light shades the clay, no grey fill: {red[k]}")
         self.assertGreater(spread(lit), 8, f"three faces, three greys: {lit}")
         self.assertTrue(flat["mat"]["flat"], "a mesh without normals gets the per-face clay")
-        self.assertGreater(spread(flat), 8, f"no normals, still three greys: {flat}")
+        self.assertGreater(spread(red, 0), 8, f"the red light shades three faces three ways: {red}")
+        self.assertGreater(spread(flat, 0), 8, f"no normals, still three values: {flat}")
         self.assertEqual(self.errors, [])
 
     def test_shadows_and_the_glyph_stays_out_of_renders(self):
