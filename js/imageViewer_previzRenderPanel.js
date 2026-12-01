@@ -262,7 +262,7 @@ export function runValues(keep, custom) {
  * one workflow (the settings below the list, the agent, the references) keeps working as it did.
  * Answers the stack. `st.sel` is the selected layer's index (a panel's own, not saved).
  */
-function stackSync(k, st) {
+export function stackSync(k, st) {
     if (!k) return [];
     if (!Array.isArray(k.stack)) k.stack = k.custom ? [{ custom: k.custom, values: k.values || {} }] : [];
     // A panel kept before the stack had its prompt and refs of its own: the first layer inherits them.
@@ -282,7 +282,7 @@ function stackSync(k, st) {
 }
 
 /** Select layer `i` (the stack's length = a fresh, empty slot a picked workflow becomes). */
-function stackSelect(k, st, i) {
+export function stackSelect(k, st, i) {
     stackSync(k, st);
     const n = Math.max(0, Math.min(i, k.stack.length));
     const l = k.stack[n];
