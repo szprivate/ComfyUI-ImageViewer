@@ -11,6 +11,8 @@
 // Listing directories over the API costs one request per folder, works the same locally and remotely, and lets
 // a single file be picked out. Where it opens: ComfyUI's input directory, which the server reports.
 import { createBrowserInstance } from "./imageViewer_browserInstance.js";
+import { setSnapshotGroup } from "./imageViewer_historyData.js";
+import { notice } from "./imageViewer_exportUI.js";
 
 export const BrowserMixin = {
 
@@ -139,6 +141,43 @@ export const BrowserMixin = {
      * own, because a video snapshot holds exactly one clip. Shared with the viewport drop target, so a file
      * dropped in from the browser lands the same way as one opened through the button.
      */
+    /**
+     * Pictures, films and picture sequences from the file browser into the History, without taking what is on
+     * screen away (Sebastian 2026-12-01: the browser's "Add to History" and rows dropped on the History).
+     * `sets`: one list of paths per snapshot - a sequence's frames together, a still or a film alone; a set
+     * holding films and stills is split (a snapshot holds one film). `group` puts them in a History group.
+     * -> how many snapshots went in.
+     */
+    async addFilesToHistory(sets, { group = "" } = {}) {
+        const list = (sets || [])
+            .map((s) => (Array.isArray(s) ? s : [s]).filter((p) => typeof p === "string" && p))
+            .filter((s) => s.length);
+        if (!list.length) return 0;
+        const frames = await this._browserFramesFor(list.flat());
+        const snaps = [];
+        let at = 0;
+        for (const s of list) {
+            const got = frames.slice(at, at + s.length).filter(Boolean);
+            at += s.length;
+            const stills = got.filter((f) => !this._frameIsVideo(f));
+            if (stills.length) snaps.push(stills);
+            for (const f of got) if (this._frameIsVideo(f)) snaps.push([f]);
+        }
+        if (!snaps.length) {
+            notice("warn", "ComfyUI Image Viewer", "None of those files could be read.");
+            return 0;
+        }
+        if (group) for (const s of snaps) setSnapshotGroup(s, group);
+        // The first of the list ends on top; keep the browser's order reading down the strip.
+        this.showInViewerTab(snaps, { show: false });
+        // With the History out of sight, say where they went.
+        if (!(this.isPanelDocked && this.isPanelDocked("history"))) {
+            notice("info", "ComfyUI Image Viewer",
+                snaps.length === 1 ? "Added to the History." : `Added ${snaps.length} to the History.`);
+        }
+        return snaps.length;
+    },
+
     openExternalFramesInViewer(frames, label) {
         if (!Array.isArray(frames) || frames.length === 0) return null;
         const images = frames.filter(f => f && !this._frameIsVideo(f));
