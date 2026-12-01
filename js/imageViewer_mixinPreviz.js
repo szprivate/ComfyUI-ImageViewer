@@ -25,6 +25,7 @@ import { viewerActionKeyLabel } from "./imageViewer_keymap.js";
 import { PrevizOutlinerMixin } from "./imageViewer_previzOutliner.js";
 import { createOutlinerInstance } from "./imageViewer_previzOutlinerInstance.js";
 import { PrevizUsdMixin } from "./imageViewer_previzUsd.js";
+import { PrevizShadeMixin } from "./imageViewer_previzShade.js";
 import { notice, canvasContext, openExportDialog, openFilePicker } from "./imageViewer_exportUI.js";
 
 /** The scale that makes an FBX in `unitScaleFactor` cm units metres (1 when it already is, or says nothing). */
@@ -1661,6 +1662,7 @@ export const PrevizMixin = {
             "-",
             { label: many ? `Duplicate ${count}` : "Duplicate", run: () => this.previzDuplicate(ids) },
             { label: many ? `Delete ${count}` : "Delete", run: () => this.previzDelete(ids) },
+            ...this._previzShadeMenuEntries(ids),
             ...this._previzUsdMenuEntries(ids),
         ], ev.clientX, ev.clientY);
     },
@@ -2316,3 +2318,4 @@ export const PrevizMixin = {
 // The Outliner's tree, search and filter live in their own file.
 Object.assign(PrevizMixin, PrevizOutlinerMixin);
 Object.assign(PrevizMixin, PrevizUsdMixin);
+Object.assign(PrevizMixin, PrevizShadeMixin);

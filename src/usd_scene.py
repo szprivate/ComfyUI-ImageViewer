@@ -238,24 +238,37 @@ def prim_tree(path, prim=None, edits=None, limit=4000):
             if len(rows) >= limit:
                 cut = True
                 break
-            variants = {}
-            vsets = p.GetVariantSets()
-            for name in vsets.GetNames():
-                vs = vsets.GetVariantSet(name)
-                variants[name] = {"choices": list(vs.GetVariantNames()), "selection": vs.GetVariantSelection()}
-            img = UsdGeom.Imageable(p)
-            model = Usd.ModelAPI(p)
             row = {
                 "rel": _rel(p, base),
                 "name": p.GetName(),
                 "parent": _rel(p.GetParent(), base) if p.GetParent() != base else "",
                 "type": p.GetTypeName() or "",
-                "kind": (model.GetKind() if model else "") or "",
-                "arcs": _arcs(p),
-                "variants": variants,
-                "visible": (img.GetVisibilityAttr().Get() != UsdGeom.Tokens.invisible) if img else True,
-                "active": p.IsActive(),
+                "kind": "", "arcs": [], "variants": {}, "visible": True, "active": p.IsActive(),
             }
+            # What more a prim says is read one part at a time: a part a stage cannot answer for one
+            # prim (an odd arc, a variant set inside an instance) leaves that part out, not the tree.
+            try:
+                for name in p.GetVariantSets().GetNames():
+                    vs = p.GetVariantSets().GetVariantSet(name)
+                    row["variants"][name] = {"choices": list(vs.GetVariantNames()),
+                                             "selection": vs.GetVariantSelection()}
+            except Exception:
+                pass
+            try:
+                model = Usd.ModelAPI(p)
+                row["kind"] = (model.GetKind() if model else "") or ""
+            except Exception:
+                pass
+            try:
+                row["arcs"] = _arcs(p)
+            except Exception:
+                pass
+            try:
+                img = UsdGeom.Imageable(p)
+                if img:
+                    row["visible"] = img.GetVisibilityAttr().Get() != UsdGeom.Tokens.invisible
+            except Exception:
+                pass
             if p.IsInstanceProxy():
                 row["proxy"] = True         # inside an instance: shown, not editable
             rows.append(row)

@@ -288,6 +288,53 @@ class UsdSceneTests(unittest.TestCase):
         self.assertFalse(next(p for p in edited["prims"] if p["rel"] == "Back")["visible"])
         self.assertEqual(edited["variants"]["look"]["selection"], "metal")
 
+    def test_a_simple_shader_is_a_preview_surface_bound_over_the_assets_own(self):
+        from pxr import UsdShade
+        scene = {"fps": 24, "length": 10, "items": [
+            {"id": "chair", "kind": "model", "name": "Chair", "parent": None, "src": {"path": self.asset},
+             "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "tracks": {},
+             "shade": {"color": "#ff0000", "roughness": 0.2, "metalness": 1}},
+            {"id": "box", "kind": "primitive", "name": "Box", "parent": None, "primitive": {"type": "box"},
+             "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "tracks": {},
+             "shade": {"color": "#00ff00"}},
+            {"id": "cam", "kind": "camera", "name": "Cam", "parent": None, "fov": 40,
+             "position": [0, 0, 5], "rotation": [0, 0, 0], "scale": [1, 1, 1], "tracks": {},
+             "shade": {"color": "#0000ff"}},
+        ]}
+        path = os.path.join(self.dirs["output"], "scenes", "shade_v001.usda")
+        self.us.save(scene, path)
+        st = Usd.Stage.Open(path)
+        seat = st.GetPrimAtPath("/previz/Chair/Seat")
+        self.assertTrue(seat.IsValid())
+        mat, _ = UsdShade.MaterialBindingAPI(seat).ComputeBoundMaterial()
+        self.assertTrue(mat, "the asset's own prims take the shader")
+        shader = UsdShade.Shader(next(p for p in Usd.PrimRange(mat.GetPrim()) if p.IsA(UsdShade.Shader)))
+        self.assertAlmostEqual(shader.GetInput("roughness").Get(), 0.2, places=5)
+        self.assertAlmostEqual(shader.GetInput("metallic").Get(), 1.0, places=5)
+        r, g, b = shader.GetInput("diffuseColor").Get()
+        self.assertAlmostEqual(r, 1.0, places=4)
+        self.assertAlmostEqual(g + b, 0.0, places=4)
+        box_mat, _ = UsdShade.MaterialBindingAPI(st.GetPrimAtPath("/previz/Box")).ComputeBoundMaterial()
+        self.assertTrue(box_mat)
+        cam_mat, _ = UsdShade.MaterialBindingAPI(st.GetPrimAtPath("/previz/Cam")).ComputeBoundMaterial()
+        self.assertFalse(cam_mat, "a camera takes no shader")
+        back = {it["id"]: it for it in self.us.load(path)["items"]}
+        self.assertEqual(back["chair"]["shade"], {"color": "#ff0000", "roughness": 0.2, "metalness": 1})
+        self.assertEqual(back["box"]["shade"]["color"], "#00ff00")
+        self.assertEqual(self.uio.clean_shade({"color": "nope", "roughness": 5}),
+                         {"color": "#b4b4b4", "roughness": 1.0, "metalness": 0.0})
+
+    def test_the_prim_tree_lists_prims_nested_deeper_than_one_level(self):
+        nested = os.path.join(self.tmp, "props", "pile.usda")
+        st = Usd.Stage.CreateNew(nested)
+        st.SetDefaultPrim(UsdGeom.Xform.Define(st, "/Pile").GetPrim())
+        UsdGeom.Xform.Define(st, "/Pile/Cardbox_A1")
+        UsdGeom.Mesh.Define(st, "/Pile/Cardbox_A1/proto")
+        st.GetRootLayer().Save()
+        tree = self.us.prim_tree(nested)
+        self.assertEqual([(p["rel"], p["parent"]) for p in tree["prims"]],
+                         [("Cardbox_A1", ""), ("Cardbox_A1/proto", "Cardbox_A1")])
+
     def _instanced_layout(self, n=40, name="layout"):
         """A layout of n instanced copies of one referenced mesh (as Pixar's Kitchen Set
         instanced): its meshes are instance proxies."""

@@ -79,6 +79,7 @@ import { pruneConstraints, readConstraints, readWeightStatic, writeWeightStatic 
 import { readDrivers } from "./imageViewer_rigDrivers.js";
 import { readAim, readAimStatic, writeAimStatic } from "./imageViewer_cameraAim.js";
 import { readUsdFields } from "./imageViewer_usdData.js";
+import { cleanShade, SHADED_KINDS } from "./imageViewer_shadeData.js";
 import { readCameraMask, readLensFields } from "./imageViewer_cameraLens.js";
 import { cleanMesh, meshFromPrimitive } from "./imageViewer_meshData.js";
 import { cleanSubdiv, cleanUv } from "./imageViewer_meshModel.js";
@@ -1555,6 +1556,10 @@ export function parseScene(raw) {
                 if (Object.keys(kept).length) item.rigPoseBase = kept;
             }
         }
+
+        // A simple shader in place of its own materials (imageViewer_shadeData.js).
+        const shade = SHADED_KINDS.includes(item.kind) ? cleanShade(raw.shade) : null;
+        if (shade) item.shade = shade;
 
         // Custom attributes (on controls) and blendshape weights (on models).
         if (raw.attrs && typeof raw.attrs === "object" && !Array.isArray(raw.attrs)) {
