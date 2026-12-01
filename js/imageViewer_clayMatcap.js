@@ -1,19 +1,20 @@
-// The Clay look's lighting, as a picture of a lit sphere ("matcap").
+// The Clay look: a grey override on every mesh, shaded by the scene's lights,
+// plus a soft fill seen from the camera so the shapes still read where the
+// lights do not reach (Sebastian 2026-12-01; before that it was this fill alone,
+// and before that lights alone - an interior with its own lights came out one
+// flat grey).
 //
-// Clay used to be a physically lit grey material, so it took whatever lights
-// the scene had: with the studio rig switched off (a scene with lights of its
-// own, an environment) or with walls that all faced the same fixed lights, an
-// interior came out as one flat grey. A clay view is a modelling view, though:
-// it should show the shape whatever the scene's lighting is. So it is shaded
-// from the camera instead - a three.js MeshMatcapMaterial looks up each
-// surface's direction AS SEEN FROM THE CAMERA in this picture, which needs no
-// light, no shadow and no environment, and works the same in every pane and
-// in a render.
-//
+// The fill is a picture of a lit sphere ("matcap"): the material looks up each
+// surface's direction AS SEEN FROM THE CAMERA in it, which needs no light, no
+// shadow and no environment, and works the same in every pane and in a render.
 // The picture is worked out here, not loaded: a soft sky / ground light, a key
 // from the upper left in front, a weaker fill from the lower right, a little
 // gloss on the key's side and a faint bright edge where a surface turns away.
 // Pure (no three.js, no DOM), so the numbers can be checked under node.
+
+/** The clay's own colour (sRGB hex) and how much of the camera fill it gives off. */
+export const CLAY_GREY = 0x8a8a8a;
+export const CLAY_FILL = 0.35;
 
 const norm = (x, y, z) => {
     const l = Math.hypot(x, y, z) || 1;
