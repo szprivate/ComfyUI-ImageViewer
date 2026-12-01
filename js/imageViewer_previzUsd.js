@@ -53,7 +53,7 @@ export const PrevizUsdMixin = {
         const key = this._previzUsdTreeKey(item);
         const got = trees.get(key);
         const now = Date.now();
-        if (got && (!ask || got.pending || now - got.at < TREE_TTL_MS)) return got.tree ? got.tree.prims : null;
+        if (got && (!ask || got.pending || now - got.at < (got.tree && got.tree.error ? 3000 : TREE_TTL_MS))) return got.tree ? got.tree.prims : null;
         if (!ask) return null;
         const entry = { pending: true, at: now, tree: got ? got.tree : null };
         trees.set(key, entry);
@@ -73,6 +73,13 @@ export const PrevizUsdMixin = {
                 this._previzUsdRedrawSoon();
             });
         return entry.tree ? entry.tree.prims : null;
+    },
+
+    /** Why a USD model's prims could not be read ("" when they were, or are not asked for yet). */
+    previzUsdTreeError(item) {
+        if (!item || !U.isUsdSrc(item.src) || !item.src.path || !this._usdTrees) return "";
+        const got = this._usdTrees.get(this._previzUsdTreeKey(item));
+        return (got && got.tree && got.tree.error) || "";
     },
 
     /** Several trees arriving together redraw the panel once. */
@@ -162,20 +169,31 @@ export const PrevizUsdMixin = {
         const prims = this.previzUsdContents(model, { ask: !usd || open.has(key) });
         const rootVariants = this.previzUsdRootVariants(model);
         if (!usd && (!prims || (!prims.length && !Object.keys(rootVariants).length))) return;
-        if (usd && prims && !prims.length && !Object.keys(rootVariants).length) return;
+        // A USD asset's row stays when its prims could not be read (it says why) or it has none:
+        // a row that vanished once it was opened looked like an Outliner that stops at the first level.
+        const error = usd ? this.previzUsdTreeError(model) : "";
         const searching = !!needle && !!prims && prims.some((p) => matchRange(p.name, needle));
         const isOpen = searching || open.has(key);
-        const label = prims ? `Contents (${prims.length} prim${prims.length === 1 ? "" : "s"})`
-                            : (isOpen ? "Contents (reading…)" : "Contents");
+        const label = error ? "Contents (could not be read)"
+            : prims ? (prims.length ? `Contents (${prims.length} prim${prims.length === 1 ? "" : "s"})` : "Contents (empty)")
+            : (isOpen ? "Contents (reading…)" : "Contents");
         const head = this._previzUsdRow(doc, depth, label,
             { icon: "contents",
-              title: usd ? `The prims of ${model.src.path.split(/[\\/]/).pop()}; changes here are saved as overrides in the scene`
+              title: error ? `${model.src.path}\n${error}`
+                  : usd ? `The prims of ${model.src.path.split(/[\\/]/).pop()}; changes here are saved as overrides in the scene`
                          : "The model's node tree; hidden nodes are saved as overrides in the scene",
               fold: { open: isOpen, toggle: () => (open.has(key) ? open.delete(key) : open.add(key)) },
               context: searching, onclick: () => this.previzSelect(model.id) });
         // The asset root's variant sets sit on the Contents row itself.
         this._previzUsdVariantPickers(doc, head, model, "", rootVariants);
         list.append(head);
+        if (error) head.classList.add("ol-error");
+        if (isOpen && error) {
+            const why = this._previzUsdRow(doc, depth + 1, error, { icon: "contents", title: error });
+            why.classList.add("ol-error");
+            list.append(why);
+            return;
+        }
         if (!isOpen || !prims) return;
         const rows = U.contentRows(prims, { needle: searching ? needle : "",
                                             isClosed: (rel) => closed.has(`${model.id}:prim:${rel}`) });

@@ -3520,7 +3520,10 @@ try:
                 tree = await _off_loop(usd_scene.prim_tree, path, request.query.get("prim") or None,
                                        _usd_edits(request.query.get("usd")))
             except Exception as e:
-                return web.json_response({"error": str(e)}, status=400)
+                # Said in the Outliner's Contents row, and here for the log.
+                print(f"[ComfyUI Image Viewer] could not read the prims of {path}"
+                      f" ({request.query.get('prim') or 'default prim'}): {e}")
+                return web.json_response({"error": str(e).strip() or type(e).__name__}, status=400)
             return web.json_response({"ok": True, "path": path, **tree})
 
         async def _imageviewer_roots(request):

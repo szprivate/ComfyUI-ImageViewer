@@ -51,6 +51,7 @@ import { View3DPickPointMixin } from "./imageViewer_view3dPickPoint.js";
 import { View3DMeshEditMixin } from "./imageViewer_view3dMeshEdit.js";
 import { View3DMeshToolsMixin } from "./imageViewer_view3dMeshTools.js";
 import { View3DAltDupMixin } from "./imageViewer_view3dAltDup.js";
+import { View3DShadeMixin } from "./imageViewer_view3dShade.js";
 // A selection box stands this share of the object's size outside it (imageViewer_model3d.js _refreshAlsoBoxes).
 const BOX_PAD = 0.03;
 
@@ -1345,7 +1346,7 @@ export class Model3DView {
             if (c.geometry) c.geometry.dispose();
             const mats = Array.isArray(c.material) ? c.material : [c.material];
             for (const m of mats) {
-                if (!m || shared.has(m)) continue;
+                if (!m || shared.has(m) || (m.userData && m.userData.ivShade)) continue;
                 for (const v of Object.values(m)) {
                     if (v && v.isTexture) v.dispose();
                 }
@@ -2152,6 +2153,7 @@ export class Model3DView {
                 this._queueCacheReload(entry, item);
             }
         }
+        if (this._shadeSync) this._shadeSync();
         this._syncTemplates(layers);
         // Constraints (imageViewer_constraints.js) move their items now that
         // everything they follow has its own channels in place.
@@ -3354,3 +3356,4 @@ Object.assign(Model3DView.prototype, View3DPickPointMixin);
 Object.assign(Model3DView.prototype, View3DMeshEditMixin);
 Object.assign(Model3DView.prototype, View3DMeshToolsMixin);
 Object.assign(Model3DView.prototype, View3DWireMixin);
+Object.assign(Model3DView.prototype, View3DShadeMixin);

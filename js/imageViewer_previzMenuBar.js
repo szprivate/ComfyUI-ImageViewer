@@ -364,6 +364,7 @@ export const PrevizMenuBarMixin = {
             ...(kind === "mesh" ? [{ label: "Mesh", sub: this._previzMeshMenuEntries() }] : []),
         ];
         out.push("-", ...subs);
+        if (this._previzShadeMenuEntries) out.push(...this._previzShadeMenuEntries(ids));
         const usd = this._previzUsdMenuEntries ? this._previzUsdMenuEntries(ids) : [];
         if (usd.length) out.push(...usd);
         return out;

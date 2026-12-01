@@ -173,7 +173,7 @@ export const PrevizChannelsMixin = {
                 const scene = this.previzScene();
                 const looking = !!(item && scene && scene.activeCamera === item.id);
                 // Everything that decides WHICH rows there are. Values are not in it.
-                const sig = item ? `${ids.join(",")}|${item.kind}|${looking}|${this._cbConstraintSig ? this._cbConstraintSig(item) : ""}|${Object.keys(item.attrs || {}).join(",")}|${this._cbMorphs(item).length}|${item.kind === "light" && item.light ? `${item.light.type}:${(item.light.fixture || {}).shape}` : ""}|${aimOn(item)}|${item.kind === "mesh" && item.mesh ? `${item.mesh.v.length}:${item.mesh.f.length}:${!!item.smooth}:${item.subdiv || 0}:${JSON.stringify(item.uv || null)}` : ""}|${item.frameMask ? `${item.frameMask.on}:${item.frameMask.key}` : ""}` : "";
+                const sig = item ? `${ids.join(",")}|${item.kind}|${looking}|${this._cbConstraintSig ? this._cbConstraintSig(item) : ""}|${Object.keys(item.attrs || {}).join(",")}|${this._cbMorphs(item).length}|${item.kind === "light" && item.light ? `${item.light.type}:${(item.light.fixture || {}).shape}` : ""}|${aimOn(item)}|${item.kind === "mesh" && item.mesh ? `${item.mesh.v.length}:${item.mesh.f.length}:${!!item.smooth}:${item.subdiv || 0}:${JSON.stringify(item.uv || null)}` : ""}|${item.frameMask ? `${item.frameMask.on}:${item.frameMask.key}` : ""}|${!!item.shade}` : "";
                 if (sig !== ui.sig) {
                     ui.sig = sig;
                     this._cbBuildRows(ui, item, ids, looking);
@@ -548,7 +548,10 @@ export const PrevizChannelsMixin = {
             swatch.type = "color";
             swatch.className = "cb-color";
             swatch.oninput = () => {
-                for (const one of this._cbItems()) if (one.kind === "primitive" || one.kind === "mesh") one.color = swatch.value;
+                for (const one of this._cbItems()) if (one.kind === "primitive" || one.kind === "mesh") {
+                    one.color = swatch.value;
+                    if (one.shade) one.shade = { ...one.shade, color: swatch.value };   // the shader's colour is the shape's
+                }
                 // A colour change repaints the shape; it doesn't rebuild it.
                 this.previzChanged({ reload: true });
             };
@@ -558,6 +561,8 @@ export const PrevizChannelsMixin = {
             // An editable mesh's counts, shading and edit mode (imageViewer_previzModeling.js).
             if (item.kind === "mesh" && this._cbMeshRows) this._cbMeshRows(t, item, doc);
         }
+        // A simple shader in place of the item's own materials (imageViewer_previzShade.js).
+        if (this._cbShadeRows) this._cbShadeRows(ui, item, doc, root);
         // Custom attributes (any item; a rig control's usually) and a model's blendshapes:
         // the extra channels of imageViewer_scene3d.js, keyable like the rest.
         const attrs = Object.keys(item.attrs || {});
@@ -666,6 +671,8 @@ export const PrevizChannelsMixin = {
                 if (focused !== r.input) r.input.value = match ? `${w}x${h}` : "";
             } else if (r.kind === "color") {
                 if (focused !== r.input) r.input.value = item.color || S.DEFAULT_COLOR;
+            } else if (r.kind === "shade") {
+                if (this._cbShadeFill) this._cbShadeFill(r, item, focused);
             } else if (r.kind === "world") {
                 this._cbWorldFill(r, item, focused);
             } else if (r.kind === "locator") {

@@ -25,6 +25,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import threading
 import time as _time
 from collections import OrderedDict
@@ -592,6 +593,60 @@ def _define_card(stage, parent_path, item, geo, layer_dir, resolve):
     return card
 
 
+# ── a simple shader on an item (the Channel Box's Shader section) ──────────
+# `item.shade` = {color: "#rrggbb", roughness: 0..1, metalness: 0..1}; absent =
+# the item's own materials. The page draws it (imageViewer_view3dShade.js) and
+# a saved stage carries it as a UsdPreviewSurface bound to the item's prim,
+# stronger than the materials inside the asset, so other applications see it.
+# The same rules as imageViewer_shadeData.js.
+
+SHADED_KINDS = ("model", "primitive", "mesh")
+SHADE_DEFAULT = {"color": "#b4b4b4", "roughness": 0.5, "metalness": 0.0}
+
+
+def clean_shade(shade):
+    """`item.shade` as the viewer keeps it, or None when there is none."""
+    if not isinstance(shade, dict):
+        return None
+    color = str(shade.get("color") or SHADE_DEFAULT["color"]).strip().lower()
+    if not re.fullmatch(r"#[0-9a-f]{6}", color):
+        color = SHADE_DEFAULT["color"]
+
+    def unit(key):
+        try:
+            v = float(shade.get(key, SHADE_DEFAULT[key]))
+        except (TypeError, ValueError):
+            v = SHADE_DEFAULT[key]
+        return min(1.0, max(0.0, v)) if v == v else SHADE_DEFAULT[key]
+    return {"color": color, "roughness": unit("roughness"), "metalness": unit("metalness")}
+
+
+def shade_rgb(color):
+    """'#rrggbb' as linear 0..1 floats (what UsdPreviewSurface's diffuseColor holds)."""
+    def lin(c):
+        c = c / 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return tuple(lin(int(color[i:i + 2], 16)) for i in (1, 3, 5))
+
+
+def _bind_shade(stage, root_path, prim, item, shade):
+    """A UsdPreviewSurface under <root>/ViewerLooks, bound to the item's prim."""
+    Gf, Sdf, _Usd, UsdGeom, _Vt = _pxr()
+    from pxr import UsdShade
+    UsdGeom.Scope.Define(stage, root_path.AppendChild("ViewerLooks"))
+    name = "shade_" + re.sub(r"[^A-Za-z0-9_]", "_", str(item.get("id") or prim.GetName()))
+    mat_path = root_path.AppendChild("ViewerLooks").AppendChild(name)
+    mat = UsdShade.Material.Define(stage, mat_path)
+    shader = UsdShade.Shader.Define(stage, mat_path.AppendChild("Surface"))
+    shader.CreateIdAttr("UsdPreviewSurface")
+    shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*shade_rgb(shade["color"])))
+    shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(float(shade["roughness"]))
+    shader.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(float(shade["metalness"]))
+    mat.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+    UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat, UsdShade.Tokens.strongerThanDescendants)
+    return mat
+
+
 # ── meshes handed over as arrays (what the page sends for what it built) ────
 
 def _array(value, dtype, width=None):
@@ -898,6 +953,9 @@ def export_scene(scene, path, bake=True, payloads=None, geometry=None, item_json
 
         prim = xformable.GetPrim()
         prim.SetCustomDataByKey(f"{_CUSTOM_KEY}:item", json.dumps(item_json.get(item.get("id")) or item))
+        shade = clean_shade(item.get("shade"))
+        if shade and kind in SHADED_KINDS:
+            _bind_shade(stage, root.GetPath(), prim, item, shade)
         if item.get("visible") is False:
             UsdGeom.Imageable(prim).CreateVisibilityAttr(UsdGeom.Tokens.invisible)
 

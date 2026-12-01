@@ -22,6 +22,7 @@ import * as CL from "./imageViewer_cameraLens.js";
 import { FRAME_MASKS, parseRatio } from "./imageViewer_frameMasks.js";
 import { canvasContext } from "./imageViewer_exportUI.js";
 import { cleanShading } from "./imageViewer_shadingModes.js";
+import { SHADE_PRESETS, canShade, shadeOf } from "./imageViewer_shadeData.js";
 
 /** Every action this mixin answers (none needs a character). */
 export const SCENE_AGENT_ACTIONS = new Set([
@@ -32,7 +33,7 @@ export const SCENE_AGENT_ACTIONS = new Set([
     "clip_list", "clip_from_keys", "clip_place", "clip_set", "clip_split", "clip_remove", "clip_match", "clip_bake",
     "clip_track_add", "clip_track_set",
     "ikfk_switch", "ikfk_match", "space_set", "attr_add", "sdk_key", "sdk_remove",
-    "export_usd",
+    "export_usd", "shade_set",
     // The Terrain menu's (imageViewer_previzAgentTerrain.js, TERRAIN_AGENT_ACTIONS).
     "terrain_add", "terrain_set", "terrain_sculpt", "terrain_paint", "terrain_clear", "terrain_height",
     "terrain_erode", "scatter_add", "scatter_set", "scatter_paint", "ground",
@@ -293,6 +294,36 @@ export const PrevizAgentSceneMixin = {
     },
 
     /** Show or hide an item (the Outliner's eye) and / or rename it. One undo step. */
+    /**
+     * A simple shader on items: {items | item, color, roughness, metalness, preset, off}.
+     * Models, shapes and meshes; it replaces their own materials and is saved into the USD stage.
+     */
+    _asa_shade_set(scene, a) {
+        const ids = this._asaIds(scene, a.items !== undefined ? a.items : a.item);
+        if (!ids.length) throw new Error("give items (names or ids)");
+        const items = ids.map((id) => S.itemById(scene, id));
+        const bad = items.filter((it) => !canShade(it));
+        if (bad.length) throw new Error(`${bad.map((it) => it.name).join(", ")}: only models, shapes and meshes take a shader`);
+        let patch;
+        if (a.off) patch = null;
+        else {
+            patch = {};
+            if (a.preset) {
+                const key = Object.keys(SHADE_PRESETS).find((k) => k.toLowerCase() === String(a.preset).toLowerCase());
+                if (!key) throw new Error(`preset is one of ${Object.keys(SHADE_PRESETS).join(", ")}`);
+                Object.assign(patch, SHADE_PRESETS[key]);
+            }
+            if (a.color !== undefined) {
+                const c = String(a.color).trim();
+                if (!/^#?[0-9a-f]{6}$/i.test(c)) throw new Error("color is #rrggbb");
+                patch.color = (c[0] === "#" ? c : `#${c}`).toLowerCase();
+            }
+            for (const k of ["roughness", "metalness"]) if (a[k] !== undefined) patch[k] = Number(a[k]);
+        }
+        this.previzSetShade(ids, patch);
+        return { items: items.map((it) => ({ name: it.name, shade: shadeOf(it) })), presets: Object.keys(SHADE_PRESETS) };
+    },
+
     _asa_item_set(scene, a) {
         const it = this._asaItem(scene, a.item);
         if (a.visible === undefined && a.name === undefined) throw new Error("give visible and / or name");
