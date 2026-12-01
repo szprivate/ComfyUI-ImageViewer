@@ -2273,6 +2273,34 @@ try:
                 return web.json_response({"error": str(e)}, status=e.status)
             return web.json_response(out)
 
+        # --- New world from the scene's geometry: Atlas Chisel paints the blockout from several cameras ---
+        async def _imageviewer_atlas_chisel_world(request):
+            """Body: {"name", "prompt", "views": [{"camera_world": [16], "fov", "depth": {w, h, data: base64
+            float32}}] (2 - 16), "style": {path} | {filename, type, subfolder} (optional), "voxel_size", "seed",
+            "enhance_prompt", "mesh_detail"}. Answers at once with an ``id``; poll GET /imageviewer/atlas_create
+            ?id=<id> - the host opens the world in the 3D space itself."""
+            if atlas_render is None:
+                return web.json_response({"error": "atlas unavailable"}, status=500)
+            ok, why = path_access.same_origin(request)        # (allowed, reason): a tuple is always true
+            if not ok:
+                return web.json_response({"error": why}, status=403)
+            try:
+                data = await request.json()
+            except Exception:
+                data = None
+            base = f"{request.scheme}://{request.host}"
+            try:
+                d = data if isinstance(data, dict) else {}
+                style = _atlas_picture(d["style"]) if d.get("style") else ""
+                try:
+                    depth_dir = os.path.join(folder_paths.get_input_directory(), "edits")
+                except Exception:
+                    depth_dir = ""
+                out = await asyncio.to_thread(atlas_render.start_chisel_world, base, d, style, depth_dir)
+            except atlas_render.RelayError as e:
+                return web.json_response({"error": str(e)}, status=e.status)
+            return web.json_response(out)
+
         # --- Render camera with Atlas: the previz camera's animation as an Atlas-painted move (atlas_render.py) ---
         async def _imageviewer_atlas_move(request):
             """Body: {"world_path", "keys": [{"t", "camera_world": [16], "fov", "aspect"}], "model_world": [16],
@@ -3756,6 +3784,8 @@ try:
         _safe_add("GET", "/api/imageviewer/atlas_create", _imageviewer_atlas_create_state)
         _safe_add("POST", "/imageviewer/atlas_chisel", _imageviewer_atlas_chisel)
         _safe_add("POST", "/api/imageviewer/atlas_chisel", _imageviewer_atlas_chisel)
+        _safe_add("POST", "/imageviewer/atlas_chisel_world", _imageviewer_atlas_chisel_world)
+        _safe_add("POST", "/api/imageviewer/atlas_chisel_world", _imageviewer_atlas_chisel_world)
         _safe_add("GET", "/imageviewer/atlas_chisel", _imageviewer_atlas_chisel_state)
         _safe_add("GET", "/api/imageviewer/atlas_chisel", _imageviewer_atlas_chisel_state)
         _safe_add("POST", "/imageviewer/atlas_camera_move", _imageviewer_atlas_move)

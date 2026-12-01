@@ -52,6 +52,51 @@ BOX_DEPTH = """async () => {
            near: Math.min(...zs), far: Math.max(...zs), hit, canvasW: view.canvas.width };
 }"""
 
+# New world from the scene's geometry: a box blockout, the dialog's ring of cameras round it, the request it sends.
+CHISEL_WORLD = """async () => {
+  const P = window.__panel;
+  const { app } = await import('/scripts/app.js');
+  app.graph.nodes = app.graph.nodes || []; app.graph.links = app.graph.links || {};
+  P.setViewerToggleState(true);
+  await P.spaceOpen('3d');
+  await P.previzAddPrimitive('box');
+  const view = P._modelView();
+  const { THREE } = view.libs;
+  const it = P.previzSelectedItem();
+  const entry = view._entries.get(it.id);
+  const obj = entry.object || entry.body || view._bodyOf(entry);
+  obj.updateWorldMatrix(true, true);
+  const c = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+  const cam = view.activeCameraObject();
+  cam.position.set(c.x, c.y + 1, c.z + 5);
+  cam.lookAt(c);
+  cam.updateMatrixWorld(true);
+  const before = cam.matrixWorld.elements.slice();
+  const orig = window.__fetchApi;
+  window.__chiselSent = [];
+  window.__fetchApi = async (p, opts) => {
+    const j = (o) => ({ ok: true, status: 200, json: async () => o });
+    if (p.startsWith('/imageviewer/atlas_chisel_world')) { window.__chiselSent.push(JSON.parse(opts.body)); return j({ id: 'j1', state: 'running' }); }
+    if (p.startsWith('/imageviewer/atlas_create?id=')) return j({ id: 'j1', state: 'done', name: 'sandstone_tower', tab: 'previz:x' });
+    return orig(p, opts);
+  };
+  localStorage.setItem('imageviewer.viewer.chiselWorldRing', JSON.stringify({ layout: 'orbit', count: 4, arc: 360 }));
+  const entries = P.previzAtlasMenuEntries();
+  const item = entries.find((e) => e && e.label && e.label.startsWith('New world from the scene'));
+  if (!item || item.disabled) return { error: 'no menu entry' };
+  item.run();
+  const dlg = P.container.querySelector('.atlas-chisel-world');
+  if (!dlg) return { error: 'no dialog' };
+  const cells = [...dlg.querySelectorAll('.cw-view')];
+  const ta = dlg.querySelector('.cw-prompt');
+  ta.value = 'a sandstone tower'; ta.dispatchEvent(new Event('input'));
+  const go = dlg.querySelector('.rd-go');
+  return { cells: cells.length, empty: cells.filter((n) => n.classList.contains('empty')).length,
+           labels: cells.map((n) => n.textContent), name: dlg.querySelector('.cw-name').value,
+           goDisabled: go.disabled, seen: dlg.querySelector('.cw-seen').textContent,
+           before: Array.from(before) };
+}"""
+
 # An Atlas world stand-in: a textured quad (an OBJ with uvs, its picture half red, half blue) loaded as a model,
 # then its views and its point cloud (imageViewer_atlas3d.js).
 ATLAS_SHOW = """async () => {
@@ -176,6 +221,39 @@ class ChiselDepthTests(unittest.TestCase):
         self.assertEqual(st["corner"], 0, "the sky is nothing")
         self.assertGreater(st["hit"], 50)
         self.assertLess(st["hit"], 160 * 90, "the grid and the floor of nothing do not count")
+        self.assertEqual(errors, [])
+
+    def test_a_world_from_geometry_renders_the_blockout_from_a_ring_and_sends_it(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            st = pg.evaluate(CHISEL_WORLD)
+            self.assertNotIn("error", st)
+            pg.evaluate("() => window.__panel.container.querySelector('.atlas-chisel-world .rd-go').click()")
+            try:
+                pg.wait_for_function("() => !window.__panel.container.querySelector('.atlas-chisel-world')", timeout=15000)
+            except Exception:
+                self.fail(pg.evaluate("() => window.__panel.container.querySelector('.atlas-chisel-world .rd-message')"
+                                      ".textContent") + f" {st} {errors}")
+            sent = pg.evaluate("() => window.__chiselSent")
+        finally:
+            pg.close()
+        self.assertEqual(st["cells"], 4)
+        self.assertEqual(st["empty"], 0, st["seen"])
+        self.assertEqual(st["labels"][0], "This view")
+        self.assertEqual(st["name"], "sandstone_tower")
+        self.assertFalse(st["goDisabled"])
+        self.assertEqual(len(sent), 1)
+        body = sent[0]
+        self.assertEqual((body["name"], body["prompt"], len(body["views"])), ("sandstone_tower", "a sandstone tower", 4))
+        for a, b in zip(body["views"][0]["camera_world"], st["before"]):
+            self.assertAlmostEqual(a, b, places=5, msg="the first camera is the view looked through")
+        v = body["views"][2]                                     # opposite side of the box
+        self.assertEqual((v["depth"]["w"], v["depth"]["h"]), (640, 360))
+        self.assertEqual(len(v["camera_world"]), 16)
         self.assertEqual(errors, [])
 
     def test_an_atlas_world_shows_its_views_and_as_a_point_cloud(self):
