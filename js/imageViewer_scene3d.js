@@ -100,14 +100,28 @@ export function cameraResolution(item) {
 // camera being looked through, else the first one"; `end` null is the last
 // frame of the shot; `fps` null is the shot's own rate.
 export const RENDER_FORMATS = ["mp4", "mov", "webm", "png"];
-export const RENDERERS = ["raster", "pathtraced"];
+export const RENDERERS = ["raster", "clay", "pathtraced"];
+
+/**
+ * How a render draws with these settings: the shading the frames use, and whether they are
+ * path traced. "clay" is a raster render in the Clay look, whatever the Shading row says
+ * (Sebastian 2026-12-01: Clay as a renderer of its own); Clay + Wireframe stays Clay +
+ * Wireframe.
+ */
+export function renderLook(s) {
+    const r = s && s.renderer;
+    if (r === "pathtraced") return { traced: true, shading: "original" };
+    if (r === "clay") return { traced: false, shading: s.shading === "clay_wire" ? "clay_wire" : "clay" };
+    return { traced: false, shading: (s && s.shading) || "original" };
+}
 export const RENDER_DEFAULTS = {
     camera: null, useCameraRes: true, width: 1920, height: 1080, scale: 100,
     start: 0, end: null, fps: null,
     format: "mp4", quality: "high",
     shading: "original", background: "viewer", color: "#282828",
     aa: 2, grid: false, helpers: false, addNode: true,
-    // "raster" (the viewport's look) or "pathtraced" (imageViewer_view3dPathTrace.js),
+    // "raster" (the viewport's look), "clay" (raster in the Clay look) or "pathtraced"
+    // (imageViewer_view3dPathTrace.js),
     // with the samples per frame and bounces a traced frame takes.
     renderer: "raster", samples: 256, bounces: 6,
 };
