@@ -11,11 +11,19 @@
 // and saved as overrides in the scene, never in the asset. A model's payload
 // can be unloaded (right-click, or the row's menu): it stays in the scene and
 // in the file, and draws nothing until loaded again.
+//
+// A prim inside an asset can be TAKEN OUT as an object of its own (double-click
+// its row, or its menu): a model item drawn from the same file at that prim
+// (`src = {path, prim, from: {model, rel}}`), parented under the model where
+// the prim stood, while the model hides that prim (an override). So it can be
+// selected, moved, shaded and deleted like any object; "Put back" (or deleting
+// it) shows the prim in the model again.
 import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
 import * as U from "./imageViewer_usdData.js";
 import { matchRange } from "./imageViewer_outlinerData.js";
 import { outlinerIcon } from "./imageViewer_outlinerIcons.js";
+import { notice } from "./imageViewer_exportUI.js";
 
 const TREE_TTL_MS = 30000;
 
@@ -123,6 +131,94 @@ export const PrevizUsdMixin = {
         this.previzChanged({ reload: true });
     },
 
+    /** The object taken out of `model` at `rel`, if any. */
+    previzUsdTakenOut(model, rel, scene = this.previzScene()) {
+        if (!model || !scene) return null;
+        return scene.items.find((it) => it.src && it.src.from && it.src.from.model === model.id
+                                        && it.src.from.rel === rel) || null;
+    },
+
+    /**
+     * Take the prim at `rel` out of a USD model as an object of its own: placed where it
+     * stood, parented under the model, the model hiding it. One undo step; selects it.
+     * Answers the new item's id (or the one taken out before), null when it could not be.
+     */
+    async previzUsdTakeOut(modelId, rel) {
+        const scene = this.previzScene();
+        const model = S.itemById(scene, modelId);
+        if (!model || !U.isUsdSrc(model.src) || !model.src.path || !rel) return null;
+        const before = this.previzUsdTakenOut(model, rel, scene);
+        if (before) { this.previzSelect(before.id); return before.id; }
+        let url = `/imageviewer/usd_tree?path=${encodeURIComponent(model.src.path)}&place=${encodeURIComponent(rel)}`;
+        if (model.src.prim) url += `&prim=${encodeURIComponent(model.src.prim)}`;
+        let d = null;
+        try {
+            const r = await fetch(api.apiURL(url));
+            const text = await r.text();
+            try { d = JSON.parse(text); } catch (_) { d = { error: `server answered ${r.status}` }; }
+            if (!r.ok && d && !d.error) d.error = `server answered ${r.status}`;
+        } catch (e) { d = { error: String(e) }; }
+        if (!d || !d.place) {
+            notice("error", "Could not take it out", (d && d.error) || "no answer");
+            return null;
+        }
+        // The scene may have changed while the server answered.
+        const now = this.previzScene();
+        const owner = S.itemById(now, modelId);
+        if (!owner) return null;
+        const pl = d.place;
+        this.previzSnapshot(`take ${pl.name} out of ${owner.name}`);
+        const item = S.makeModelItem({ path: model.src.path, prim: pl.prim, name: pl.name, format: "usd",
+                                       from: { model: owner.id, rel } },
+                                     S.uniqueName(now, pl.name));
+        item.position = pl.position;
+        item.rotation = pl.rotation;
+        item.scale = pl.scale;
+        item.parent = owner.id;
+        U.setOver(owner, rel, { visible: false });
+        const at = now.items.indexOf(owner);
+        now.items.splice(at < 0 ? now.items.length : at + 1, 0, item);
+        this._previzSelection = item.id;
+        if (this._previzAlso) this._previzAlso.clear();
+        this.previzChanged({ reload: true });
+        return item.id;
+    },
+
+    /** Put objects taken out of a model back into it (removed; the model shows the prim again). */
+    previzUsdPutBack(ids) {
+        const scene = this.previzScene();
+        const items = (ids || []).map((id) => S.itemById(scene, id)).filter((it) => it && it.src && it.src.from);
+        if (!items.length) return 0;
+        this.previzSnapshot(items.length > 1 ? `put back ${items.length} objects` : `put back ${items[0].name}`);
+        const gone = new Set();
+        const drop = (it) => {
+            gone.add(it);
+            // What was taken out of IT goes with it (its prim is inside); anything else moves up.
+            for (const child of scene.items.filter((c) => c.parent === it.id)) {
+                if (child.src && child.src.from && child.src.from.model === it.id) drop(child);
+                else child.parent = it.parent;
+            }
+        };
+        for (const it of items) drop(it);
+        this._previzUsdShowTaken(gone);
+        scene.items = scene.items.filter((it) => !gone.has(it));
+        this._previzSelection = items[0].parent || (scene.items[0] && scene.items[0].id) || null;
+        if (this._previzAlso) this._previzAlso.clear();
+        this.previzChanged({ reload: true });
+        return items.length;
+    },
+
+    /** The models that objects in `gone` were taken out of show those prims again (no undo step). */
+    _previzUsdShowTaken(gone) {
+        const scene = this.previzScene();
+        for (const it of gone) {
+            const from = it.src && it.src.from;
+            if (!from) continue;
+            const model = S.itemById(scene, from.model);
+            if (model && !gone.has(model)) U.setOver(model, from.rel, { visible: true });
+        }
+    },
+
     /** Pick a variant of a variant set inside a model's asset ("" = the asset's own pick). */
     previzUsdSetVariant(itemId, rel, set, choice) {
         const item = S.itemById(this.previzScene(), itemId);
@@ -148,9 +244,13 @@ export const PrevizUsdMixin = {
         const scene = this.previzScene();
         const models = ids.map((id) => S.itemById(scene, id)).filter((it) => it && it.kind === "model");
         if (!models.length) return [];
+        const taken = models.filter((it) => it.src && it.src.from && S.itemById(scene, it.src.from.model));
+        const back = taken.length ? [{ label: taken.length > 1 ? `Put ${taken.length} back` : `Put back into ${S.itemById(scene, taken[0].src.from.model).name}`,
+                                      title: "Remove it and show the prim inside the model again",
+                                      run: () => this.previzUsdPutBack(taken.map((m) => m.id)) }] : [];
         const anyLoaded = models.some((it) => !U.isUnloaded(it));
         const n = models.length > 1 ? ` ${models.length} models` : "";
-        return ["-", anyLoaded
+        return ["-", ...back, anyLoaded
             ? { label: `Unload${n}`, title: "Keep it in the scene and the file, but do not read or draw its mesh",
                 run: () => this.previzUsdSetUnloaded(models.map((m) => m.id), true) }
             : { label: `Load${n}`, run: () => this.previzUsdSetUnloaded(models.map((m) => m.id), false) }];
@@ -208,17 +308,39 @@ export const PrevizUsdMixin = {
         for (const r of rows) {
             const p = r.prim;
             const ck = `${model.id}:prim:${p.rel}`;
-            const hidden = U.hiddenByOvers(model, p.rel) || p.visible === false;
+            const taken = this.previzUsdTakenOut(model, p.rel, scene);
+            const hidden = !taken && (U.hiddenByOvers(model, p.rel) || p.visible === false);
             const own = (model.usd && model.usd.overs && model.usd.overs[p.rel]) || {};
             const row = this._previzUsdRow(doc, depth + 1 + r.depth, p.name, {
                 icon: /Mesh$/.test(p.type || "") || ["Cube", "Sphere", "Cylinder", "Cone", "Capsule", "Plane"].includes(p.type) ? "mesh" : "group",
                 title: `${p.rel}${p.type ? `  (${p.type})` : ""}${(p.arcs || []).length ? `\n${p.arcs.map((a) => `${a.kind}: ${a.asset || "this stage"}`).join("\n")}` : ""}`,
                 fold: r.hasKids && { open: r.open, toggle: () => (closed.has(ck) ? closed.delete(ck) : closed.add(ck)) },
                 context: r.context, needle: searching ? needle : "", hidden,
-                onclick: () => this.previzSelect(model.id),
+                onclick: () => this.previzSelect(taken ? taken.id : model.id),
             });
             row.dataset.rel = p.rel;
             row.dataset.model = model.id;
+            const why = p.proxy ? "It lies inside an instance: it cannot be taken out on its own" : "";
+            if (taken) {
+                row.classList.add("ol-taken");
+                row.dataset.taken = taken.id;
+                row.querySelector(".previz-name").title += `\nTaken out as the object "${taken.name}"`;
+            } else {
+                row.title = why || "Double-click to make it an object of its own";
+                row.ondblclick = (e) => { e.stopPropagation(); if (!why) this.previzUsdTakeOut(model.id, p.rel); };
+            }
+            row.oncontextmenu = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this._previzOpenMenu(taken ? [
+                    { label: `Select ${taken.name}`, run: () => this.previzSelect(taken.id) },
+                    { label: `Put back into ${model.name}`, run: () => this.previzUsdPutBack([taken.id]) },
+                ] : [
+                    { label: "Make it an object", disabled: !!why, title: why || "Selectable, movable and shadeable on its own; the model hides it",
+                      run: () => this.previzUsdTakeOut(model.id, p.rel) },
+                    { label: `Select ${model.name}`, run: () => this.previzSelect(model.id) },
+                ], e.clientX, e.clientY);
+            };
             this._previzUsdVariantPickers(doc, row, model, p.rel, p.variants || {});
             if ((p.arcs || []).length) {
                 const arc = doc.createElement("span");
@@ -226,6 +348,15 @@ export const PrevizUsdMixin = {
                 arc.textContent = p.arcs.some((a) => a.kind === "payload") ? "P" : "R";
                 arc.title = p.arcs.map((a) => `${a.kind}: ${a.asset || "this stage"}`).join("\n");
                 row.querySelector(".ol-end").prepend(arc);
+            }
+            if (taken) {
+                const mark = doc.createElement("span");
+                mark.className = "ol-arc ol-taken-mark";
+                mark.textContent = "↗";
+                mark.title = `Taken out as "${taken.name}"`;
+                row.querySelector(".ol-end").append(mark);
+                list.append(row);
+                continue;
             }
             const off = own.visible === false;
             const eye = this._olRowBtn(doc, "previz-eye" + (hidden ? " off" : ""), hidden ? "eyeOff" : "eye",
