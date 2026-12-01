@@ -144,6 +144,27 @@ class LayoutStageTests(unittest.TestCase):
         finally:
             pg.close()
 
+    def test_an_answer_that_is_not_json_is_said_in_the_contents_row(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.route("**/imageviewer/usd_tree**", lambda route: route.fulfill(
+            status=502, content_type="text/html", body="<html><body><h1>Bad Gateway</h1></body></html>"))
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            pg.evaluate(OPEN, 1)
+            pg.evaluate("() => window.__panel.previzPanel.querySelector('.previz-prim .previz-twisty').click()")
+            pg.wait_for_function("""() => [...window.__panel.previzPanel.querySelectorAll('.previz-prim .previz-name')]
+                .some((n) => n.textContent.includes('server answered 502'))""", timeout=5000)
+            said = pg.evaluate("""() => [...window.__panel.previzPanel.querySelectorAll('.previz-prim .previz-name')]
+                .map((n) => n.textContent)""")
+            self.assertIn("Contents (could not be read)", said)
+            self.assertIn("server answered 502: Bad Gateway", said)
+            self.assertEqual(errors, [])
+        finally:
+            pg.close()
+
 
 if __name__ == "__main__":
     unittest.main()

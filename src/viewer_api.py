@@ -3502,7 +3502,16 @@ try:
 
         async def _imageviewer_usd_tree(request):
             """The prims inside a USD asset, for the Outliner (usd_scene.prim_tree),
-            with the Outliner's edits (`usd`, JSON) applied."""
+            with the Outliner's edits (`usd`, JSON) applied. Always answers JSON: the
+            Outliner says what went wrong in the model's Contents row."""
+            try:
+                return await _usd_tree_answer(request)
+            except Exception as e:                                  # noqa: BLE001 - said to the page
+                import traceback
+                traceback.print_exc()
+                return web.json_response({"error": f"{type(e).__name__}: {e}"}, status=500)
+
+        async def _usd_tree_answer(request):
             if usd_scene is None or usd_io is None or not usd_io.available():
                 return web.json_response({"error": "this install has no USD (pip install usd-core)"},
                                          status=501)

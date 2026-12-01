@@ -62,9 +62,17 @@ export const PrevizUsdMixin = {
         if (item.src.prim) url += `&prim=${encodeURIComponent(item.src.prim)}`;
         const edits = U.usdEdits(item);
         if (edits) url += `&usd=${encodeURIComponent(U.editsKey(edits))}`;
-        fetch(api.apiURL(url)).then((r) => r.json().then((d) => ({ ok: r.ok, d })))
-            .then(({ ok, d }) => {
-                entry.tree = ok ? d : { prims: [], variants: {}, error: d.error || "could not read the stage" };
+        // Read as text first: an answer that is not JSON (a proxy's page, a server error) is said
+        // as it is, not as the browser's parse error (Safari: "The string did not match the expected pattern").
+        fetch(api.apiURL(url)).then((r) => r.text().then((text) => {
+            let d = null;
+            try { d = JSON.parse(text); } catch (_) { /* said below */ }
+            return { ok: r.ok, status: r.status, d, text };
+        }))
+            .then(({ ok, status, d, text }) => {
+                if (ok && d && Array.isArray(d.prims)) { entry.tree = d; return; }
+                const said = (d && d.error) || String(text || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+                entry.tree = { prims: [], variants: {}, error: `server answered ${status}${said ? `: ${said}` : ""}` };
             })
             .catch((e) => { entry.tree = { prims: [], variants: {}, error: String(e) }; })
             .finally(() => {
