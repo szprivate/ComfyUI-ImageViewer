@@ -13,6 +13,7 @@ import { api } from "../../scripts/api.js";
 import { notice } from "./imageViewer_exportUI.js";
 import * as A from "./imageViewer_atlasRender.js";
 import * as W from "./imageViewer_chiselWorld.js";
+import * as S from "./imageViewer_scene3d.js";
 import { floatDialog } from "./imageViewer_atlasDrops.js";
 
 async function asJson(res) {
@@ -59,6 +60,34 @@ export const AtlasChiselWorldMixin = {
         }
         const gated = through && Math.abs(aspect - W.WORLD_ASPECT) < 0.02;
         return { camera_world: Array.from(cam.matrixWorld.elements), fov: W.pictureFov(fov, aspect, gated) };
+    },
+
+    /**
+     * The ring's cameras put into the scene as real cameras (1280 x 720, the fov Atlas paints), under one group
+     * "Chisel cameras", so they can be moved by hand and then used through "The scene's cameras". One undo step.
+     */
+    async chiselWorldPlaceCameras(views) {
+        const scene = this.previzScene ? this.previzScene() : null;
+        if (!scene) throw new Error("open a 3D tab first");
+        const list = (views || []).filter((v) => v && Array.isArray(v.camera_world));
+        if (!list.length) throw new Error("there are no cameras to place");
+        this.previzSnapshot(`place ${list.length} chisel cameras`);
+        const group = S.makeGroupItem(S.uniqueName(scene, "Chisel cameras"));
+        scene.items.push(group);
+        const ids = [];
+        list.forEach((v, k) => {
+            const cam = S.makeCameraItem(S.uniqueName(scene, `Chisel cam ${k + 1}`), {
+                ...W.cameraItemPose(v.camera_world),
+                fov: Math.round((Number(v.fov) || 50) * 100) / 100,
+                resolution: [1280, 720],
+                parent: group.id,
+            });
+            scene.items.push(cam);
+            ids.push(cam.id);
+        });
+        if (this.previzSelectMany) this.previzSelectMany(ids, "replace");
+        await this.previzChanged({ reload: true });
+        return { group: group.id, cameras: ids };
     },
 
     /** The scene's own perspective cameras (not the default view cameras) as views. */
@@ -181,8 +210,10 @@ export const AtlasChiselWorldMixin = {
         const arcSel = choice("cw-arc", "How far round the cameras go", W.RING_ARCS, ring.arc);
         const again = el("button", "rd-btn", "From this view");
         again.title = "Place the cameras again from the view you look through now";
+        const putIn = el("button", "rd-btn cw-put-in", "Put in the scene");
+        putIn.title = "Make these cameras real scene cameras you can move by hand; the dialog then uses the scene's cameras";
         const camRow = el("div", "rd-row cw-cams");
-        camRow.append(el("span", "rd-label", "Cameras"), layoutSel, countSel, arcSel, again);
+        camRow.append(el("span", "rd-label", "Cameras"), layoutSel, countSel, arcSel, again, putIn);
         const strip = el("div", "cw-strip");
         const seen = el("div", "rd-hint cw-seen", "");
 
@@ -241,6 +272,8 @@ export const AtlasChiselWorldMixin = {
             const n = used().length;
             arcSel.disabled = layoutSel.value === "cameras" || !!this._atlasChiselWorldBusy;
             countSel.disabled = layoutSel.value === "cameras" || !!this._atlasChiselWorldBusy;
+            again.textContent = layoutSel.value === "cameras" ? "Read them again" : "From this view";
+            putIn.disabled = layoutSel.value === "cameras" || !views.length || !!this._atlasChiselWorldBusy;
             seen.textContent = !views.length ? "No cameras." : `${n} of ${views.length} cameras see the geometry`
                 + (n < views.length ? " (the others are left out)." : ".");
             seen.classList.toggle("warn", n < views.length);
@@ -289,6 +322,19 @@ export const AtlasChiselWorldMixin = {
         countSel.onchange = place;
         arcSel.onchange = place;
         again.onclick = place;
+        putIn.onclick = async () => {
+            message.classList.remove("error");
+            try {
+                const got = await this.chiselWorldPlaceCameras(views);
+                layoutSel.value = "cameras";
+                place();
+                message.textContent = `${got.cameras.length} cameras are in the scene under "Chisel cameras". Move them `
+                    + "as you like (look through one to frame it), then press Read them again.";
+            } catch (e) {
+                message.classList.add("error");
+                message.textContent = String(e && e.message || e);
+            }
+        };
         styleBtn.onclick = () => {
             const got = this._atlasCreateFromHistory ? this._atlasCreateFromHistory() : [];
             if (!got.length) { notice("info", "Style picture", "Select a picture in the History strip first."); return; }
@@ -320,7 +366,7 @@ export const AtlasChiselWorldMixin = {
                                                      detail: detail.value, style: ref });
             if (body.error) { message.classList.add("error"); message.textContent = body.error; return; }
             this._atlasChiselWorldBusy = true;
-            const inputs = [go, prompt, nameIn, layoutSel, countSel, arcSel, again, voxel, detail, seed, enhance, styleBtn];
+            const inputs = [go, prompt, nameIn, layoutSel, countSel, arcSel, again, putIn, voxel, detail, seed, enhance, styleBtn];
             for (const n of inputs) n.disabled = true;
             box.classList.add("rendering");
             message.classList.remove("error");

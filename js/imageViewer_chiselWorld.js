@@ -53,6 +53,25 @@ export function turnAboutY(m, deg, pivot) {
     return out;
 }
 
+/**
+ * A camera matrix as a scene item's transform: `position` and `rotation` in degrees, XYZ order (R = Rx·Ry·Rz,
+ * the 3D space's own convention), the matrix's scale left out.
+ */
+export function cameraItemPose(m) {
+    const col = (i) => { const v = [m[i], m[i + 1], m[i + 2]]; const n = Math.hypot(...v) || 1; return v.map((x) => x / n); };
+    const [x, y, z] = [col(0), col(4), col(8)];
+    // Row r, column c of the rotation: column c is x / y / z.
+    const r = (row, c) => [x, y, z][c][row];
+    const deg = 180 / Math.PI;
+    const s13 = Math.max(-1, Math.min(1, r(0, 2)));
+    const ry = Math.asin(s13);
+    let rx, rz;
+    if (Math.abs(s13) < 0.9999999) { rx = Math.atan2(-r(1, 2), r(2, 2)); rz = Math.atan2(-r(0, 1), r(0, 0)); }
+    else { rx = Math.atan2(r(2, 1), r(1, 1)); rz = 0; }
+    const tidy = (v) => Math.round(v * 1e6) / 1e6;
+    return { position: [m[12], m[13], m[14]].map(tidy), rotation: [rx, ry, rz].map((a) => tidy(a * deg)) };
+}
+
 /** The angles of `count` views over `arc` degrees, the first 0 (the camera you look through). */
 export function ringAngles(count, arc = 360) {
     const n = Math.max(1, Math.round(count));

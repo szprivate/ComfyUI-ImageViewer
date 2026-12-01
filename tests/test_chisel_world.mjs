@@ -65,3 +65,23 @@ test("the request leaves out cameras that see nothing and checks its words", () 
     near(W.medianDepth(seen), 5);
     near(W.coverage(empty), 0);
 });
+
+test("a camera of the ring becomes a scene item's position and XYZ rotation (R = Rx·Ry·Rz) that rebuild it", () => {
+    const rad = Math.PI / 180;
+    const mul = (a, b) => a.map((row, i) => b[0].map((_, j) => row.reduce((s, _, k) => s + a[i][k] * b[k][j], 0)));
+    const Rx = (t) => [[1, 0, 0], [0, Math.cos(t), -Math.sin(t)], [0, Math.sin(t), Math.cos(t)]];
+    const Ry = (t) => [[Math.cos(t), 0, Math.sin(t)], [0, 1, 0], [-Math.sin(t), 0, Math.cos(t)]];
+    const Rz = (t) => [[Math.cos(t), -Math.sin(t), 0], [Math.sin(t), Math.cos(t), 0], [0, 0, 1]];
+    const build = ([a, b, c], p) => {
+        const R = mul(mul(Rx(a * rad), Ry(b * rad)), Rz(c * rad));
+        return [R[0][0], R[1][0], R[2][0], 0, R[0][1], R[1][1], R[2][1], 0, R[0][2], R[1][2], R[2][2], 0, ...p, 1];
+    };
+    for (const deg of [0, 45, 135, 270]) {
+        const m = W.turnAboutY(START, deg, [0, 0, 0]);
+        const pose = W.cameraItemPose(m);
+        build(pose.rotation, pose.position).forEach((v, i) => near(v, m[i], 1e-5));
+    }
+    const m = build([-20, 35, 10], [1, 2, 3]);
+    const pose = W.cameraItemPose(m);
+    pose.rotation.forEach((v, i) => near(v, [-20, 35, 10][i], 1e-4));
+});

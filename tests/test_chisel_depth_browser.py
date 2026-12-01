@@ -97,6 +97,24 @@ CHISEL_WORLD = """async () => {
            before: Array.from(before) };
 }"""
 
+# The ring's cameras put into the scene, then read back as "The scene's cameras": the same places and fields of view.
+CHISEL_PUT_IN = """async () => {
+  const P = window.__panel;
+  const dlg = P.container.querySelector('.atlas-chisel-world');
+  const ringViews = [...dlg.querySelectorAll('.cw-view')].length;
+  dlg.querySelector('.cw-put-in').click();
+  for (let i = 0; i < 100 && dlg.querySelector('.cw-layout').value !== 'cameras'; i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 300));
+  const sc = P.previzScene();
+  const group = sc.items.find((it) => it.kind === 'group' && it.name.startsWith('Chisel cameras'));
+  const cams = sc.items.filter((it) => it.kind === 'camera' && group && it.parent === group.id);
+  const read = P._chiselWorldSceneCameras();
+  return { ringViews, layout: dlg.querySelector('.cw-layout').value, group: !!group, cams: cams.length,
+           res: cams.map((c) => c.resolution), read: read.map((v) => v.camera_world),
+           cells: dlg.querySelectorAll('.cw-view').length, empty: dlg.querySelectorAll('.cw-view.empty').length,
+           again: dlg.querySelector('.cw-cams .rd-btn').textContent, putInDisabled: dlg.querySelector('.cw-put-in').disabled };
+}"""
+
 # An Atlas world stand-in: a textured quad (an OBJ with uvs, its picture half red, half blue) loaded as a model,
 # then its views and its point cloud (imageViewer_atlas3d.js).
 ATLAS_SHOW = """async () => {
@@ -254,6 +272,27 @@ class ChiselDepthTests(unittest.TestCase):
         v = body["views"][2]                                     # opposite side of the box
         self.assertEqual((v["depth"]["w"], v["depth"]["h"]), (640, 360))
         self.assertEqual(len(v["camera_world"]), 16)
+        self.assertEqual(errors, [])
+
+    def test_the_rings_cameras_go_into_the_scene_and_come_back_as_the_scenes_cameras(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            st = pg.evaluate(CHISEL_WORLD)
+            self.assertNotIn("error", st)
+            put = pg.evaluate(CHISEL_PUT_IN)
+        finally:
+            pg.close()
+        self.assertEqual((put["ringViews"], put["layout"], put["group"], put["cams"]), (4, "cameras", True, 4))
+        self.assertEqual(put["res"], [[1280, 720]] * 4)
+        self.assertEqual((put["cells"], put["empty"]), (4, 0), "the placed cameras still see the box")
+        self.assertEqual(put["again"], "Read them again")
+        self.assertTrue(put["putInDisabled"])
+        for a, b in zip(put["read"][0], st["before"]):
+            self.assertAlmostEqual(a, b, places=4, msg="the first placed camera stands where the view was")
         self.assertEqual(errors, [])
 
     def test_an_atlas_world_shows_its_views_and_as_a_point_cloud(self):
