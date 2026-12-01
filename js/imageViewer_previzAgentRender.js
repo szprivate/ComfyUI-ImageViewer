@@ -6,7 +6,10 @@
 //
 //   render_panel_info   {panel?}                       the panel: prompt, workflow (+ its settings), AI / IPR /
 //                                                      region, the last render and result; the prepared list
-//   render_panel_set    {panel?, prompt?, workflow?, values?, ai?, ipr?, region?, refs?}
+//   render_panel_set    {panel?, layer?, prompt?, workflow?, values?, ai?, ipr?, region?, refs?}
+//                       layer: which layer of the AI Render Stack prompt / values / refs / workflow go to -
+//                       its number from 1 (render_panel_info lists the stack), or its workflow's name;
+//                       left out = the selected layer. "new" puts the workflow on a new layer at the end
 //                       workflow: a prepared id ("comp_r3_zimage_depth" ...), "canvas", or null (off);
 //                       region: [x0, y0, x1, y1] shares of the picture (y down), true / false, or null (whole);
 //                       refs: reference pictures (file paths, up to 4; [] or null clears them). A workflow's
@@ -53,6 +56,20 @@ export const PrevizAgentRenderMixin = {
             rendered: st.frame === null ? null : { frame: st.frame, size: st.size || null, preview: !!(st.passes && st.passes.preview) },
             busy: st.busy ? st.busy.text : st.run ? "running the workflow" : "",
         };
+        const stack = RP.stackSync(k, st);
+        out.selected_layer = stack.length ? (st.sel || 0) + 1 : null;
+        out.stack = stack.map((l, i) => {
+            const lc = l && l.custom;
+            const lp = RP.promptParam(lc);
+            return {
+                layer: i + 1, selected: i === (st.sel || 0),
+                workflow: lc ? (lc.name || lc.path || "") : null,
+                prompt: (l && l.prompt) || "",
+                settings: lc ? (lc.params || []).filter((p) => p !== lp).map((p) => ({ id: p.id, name: p.name, kind: p.kind,
+                    value: l.values && l.values[p.id] !== undefined ? l.values[p.id] : p.def })) : [],
+                refs: ((l && l.refs) || []).map((r) => r.path || r.filename),
+            };
+        });
         const last = k.last;
         if (last && last.main) out.result = { frame: last.frame, file: last.main, region: last.region || null };
         if (st.error) out.error = st.error;
@@ -71,6 +88,27 @@ export const PrevizAgentRenderMixin = {
     async _asa_render_panel_set(_scene, a) {
         const inst = this._asaRenderPanel(a);
         const st = inst.st;
+        // The layer of the stack this call works on: selected first, so the panel's mirror (prompt, values,
+        // refs, workflow) IS that layer, and what is written below lands in it (Sebastian 2026-12-01: the
+        // agent's prompt reached only the mirror, which the stack's next redraw put back from the layer).
+        const k0 = st.keep();
+        if (!k0) throw new Error("no 3D scene is up");
+        const stack0 = RP.stackSync(k0, st);
+        if (a.layer !== undefined && a.layer !== null && a.layer !== "") {
+            let i;
+            if (a.layer === "new") i = stack0.length;
+            else if (Number.isFinite(Number(a.layer))) {
+                i = Math.round(Number(a.layer)) - 1;
+                if (i < 0 || i >= stack0.length) throw new Error(`no layer ${a.layer}: the stack has ${stack0.length} (from 1)`);
+            } else {
+                const want = String(a.layer).toLowerCase();
+                i = stack0.findIndex((l) => l && l.custom && [l.custom.name, l.custom.path].some((x) => x && String(x).toLowerCase() === want));
+                if (i < 0) throw new Error(`no layer runs ${a.layer}; the stack: ${stack0.map((l, j) => `${j + 1} ${(l && l.custom && l.custom.name) || "(empty)"}`).join(", ")}`);
+            }
+            RP.stackSelect(k0, st, i);
+        } else {
+            RP.stackSelect(k0, st, st.sel || 0);
+        }
         if (a.workflow !== undefined) {
             if (a.workflow === null || a.workflow === "" || a.workflow === false) {
                 const kk = st.keep();
@@ -90,7 +128,11 @@ export const PrevizAgentRenderMixin = {
         }
         const kk = st.keep();
         if (!kk) throw new Error("no 3D scene is up");
-        if (a.prompt !== undefined) kk.prompt = a.prompt === null ? "" : String(a.prompt);
+        const layer = (kk.stack || [])[st.sel || 0] || null;
+        if (a.prompt !== undefined) {
+            kk.prompt = a.prompt === null ? "" : String(a.prompt);
+            if (layer) layer.prompt = kk.prompt;
+        }
         if (a.values && typeof a.values === "object") {
             const c = kk.custom;
             if (!c) throw new Error("the panel has no workflow: set one first (workflow)");
@@ -100,7 +142,9 @@ export const PrevizAgentRenderMixin = {
                 if (!p) throw new Error(`the workflow has no setting ${key}; it has ${(c.params || []).map((x) => x.name).join(", ")}`);
                 kk.values[p.id] = val;
             }
+            if (layer) layer.values = kk.values;
         }
+        RP.stackSync(kk, st);
         if (a.refs !== undefined) {
             const list = a.refs === null ? [] : Array.isArray(a.refs) ? a.refs : [a.refs];
             const items = list.map((r) => (typeof r === "string" ? { path: r } : r));
