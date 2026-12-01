@@ -410,6 +410,95 @@ def chisel_state(comfy_base: str, job_id: str) -> dict:
     return call_host(comfy_base, "GET", query=f"id={job_id}", route=CHISEL_ROUTE)
 
 
+# ── "New world from the scene's geometry": Atlas Chisel paints a blockout from a ring of cameras (no agent turn) ──
+# The page renders the planar depth of the 3D space's solid meshes from each camera (half size, to keep the
+# request small) and sends them with the cameras' matrices; each is written here as a 1280 x 720 log-depth PNG
+# and the lot goes to the host's /agentY/atlas_create as engine "chisel" (core's atlas_chisel_world), which
+# makes an Atlas world placed in the blockout's space and opens it in the 3D space. Polled like a new world.
+
+MIN_WORLD_VIEWS, MAX_WORLD_VIEWS = 2, 16
+
+
+def _upsample_nearest(z, w: int, h: int):
+    """Depth to Atlas's grid by nearest sample (no blending across silhouettes)."""
+    import numpy as np
+    zh, zw = z.shape
+    if (zw, zh) == (w, h):
+        return z
+    ys = np.minimum((np.arange(h) * zh / h).astype(int), zh - 1)
+    xs = np.minimum((np.arange(w) * zw / w).astype(int), zw - 1)
+    return z[ys][:, xs]
+
+
+def clean_chisel_world_request(data, depths: list, style: str = "") -> dict:
+    """The body forwarded to the host. ``depths``: per view (path, z_min, z_max), written by
+    :func:`start_chisel_world`; ``style``: an absolute picture path the route resolved and checked."""
+    if not isinstance(data, dict):
+        raise RelayError("bad request", 400)
+    prompt = str(data.get("prompt") or "").strip()[:MAX_CHISEL_PROMPT]
+    if not prompt:
+        raise RelayError("say what the place is: the geometry gives the layout, the words the look", 400)
+    name = "".join(c if (c.isalnum() or c in "_- ") else "_" for c in str(data.get("name") or "")).strip()[:60]
+    if not name:
+        raise RelayError("give the world a name", 400)
+    views = data.get("views")
+    if not isinstance(views, list) or not (MIN_WORLD_VIEWS <= len(views) <= MAX_WORLD_VIEWS):
+        raise RelayError(f"a world from geometry needs {MIN_WORLD_VIEWS} - {MAX_WORLD_VIEWS} cameras", 400)
+    if len(depths) != len(views):
+        raise RelayError("every camera needs its depth", 400)
+    out = []
+    for v, d in zip(views, depths):
+        if not isinstance(v, dict):
+            raise RelayError("bad camera", 400)
+        cw = _num_list(v.get("camera_world"), 16)
+        if cw is None:
+            raise RelayError("camera_world must be the camera's 16 matrix numbers", 400)
+        try:
+            fov = float(v.get("fov"))
+        except (TypeError, ValueError):
+            raise RelayError("fov must be a number", 400)
+        if not (5.0 <= fov <= 150.0):
+            raise RelayError("fov is out of range", 400)
+        out.append({"camera_world": cw, "fov": fov, "depth_path": d[0], "z_min": d[1], "z_max": d[2]})
+    try:
+        voxel = min(max(float(data.get("voxel_size") or 0.0), 0.0), 0.4)
+    except (TypeError, ValueError):
+        raise RelayError("voxel_size must be a number", 400)
+    try:
+        seed = int(data.get("seed") if data.get("seed") not in (None, "") else -1)
+    except (TypeError, ValueError):
+        raise RelayError("seed must be a whole number", 400)
+    try:
+        detail = int(data.get("mesh_detail") or 4)
+    except (TypeError, ValueError):
+        raise RelayError("mesh_detail must be a number", 400)
+    if detail not in (2, 4, 8):
+        raise RelayError("mesh_detail is 2 (fine), 4 or 8 (light)", 400)
+    return {"engine": "chisel", "name": name, "prompt": prompt, "views": out, "style_image": style or "",
+            "voxel_size": voxel, "seed": seed if seed >= 0 else -1,
+            "enhance_prompt": data.get("enhance_prompt", True) is not False, "mesh_detail": detail,
+            "open_in_viewer": data.get("open_in_viewer", True) is not False}
+
+
+def start_chisel_world(comfy_base: str, data, style: str = "", depth_dir: str = "") -> dict:
+    views = data.get("views") if isinstance(data, dict) else None
+    if not isinstance(views, list) or not (MIN_WORLD_VIEWS <= len(views) <= MAX_WORLD_VIEWS):
+        raise RelayError(f"a world from geometry needs {MIN_WORLD_VIEWS} - {MAX_WORLD_VIEWS} cameras", 400)
+    if not depth_dir:
+        raise RelayError("no folder to keep the depth maps in", 500)
+    depths = []
+    for i, v in enumerate(views):
+        if not isinstance(v, dict) or not v.get("depth"):
+            raise RelayError(f"camera {i + 1} has no depth", 400)
+        z, _w, _h = decode_depth(v["depth"])
+        try:
+            depths.append(write_log_depth(_upsample_nearest(z, 1280, 720), depth_dir))
+        except RelayError as e:
+            raise RelayError(f"camera {i + 1}: {e}", e.status)
+    return call_host(comfy_base, "POST", body=clean_chisel_world_request(data, depths, style),
+                     route=CREATE_ROUTE, timeout=60.0)
+
+
 # --- The world's cameras, for auto-orient (imageViewer_previzAtlasOrient.js) --------------------------------------
 # world.json keeps every frame's camera in the Atlas world frame (camera-to-world, RUB, quaternion XYZW); the
 # mesh (world.glb) is built in the first meshed frame's camera frame (core's build_world_mesh: the frames with

@@ -250,6 +250,55 @@ class CreateTests(unittest.TestCase):
 
 
 
+class ChiselWorldTests(unittest.TestCase):
+    """New world from the scene's geometry: depth per camera written at Atlas's size, relayed as engine chisel."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def view(self, x=0.0):
+        z = np.zeros((36, 64), "<f4")
+        z[:, 10:] = np.linspace(1.5, 12.0, 54, dtype="<f4")
+        cw = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 1.5, 6, 1]
+        return {"camera_world": cw, "fov": 40, "depth": {"w": 64, "h": 36, "data": base64.b64encode(z.tobytes()).decode()}}
+
+    def test_start_writes_a_1280x720_depth_per_camera_and_uses_the_create_route(self):
+        stub = Stub()
+        self.addCleanup(stub.close)
+        out_dir = os.path.join(self.tmp.name, "edits")
+        res = ar.start_chisel_world(stub.base, {"name": "Court/1", "prompt": " a cloister ", "voxel_size": 3,
+                                                "views": [self.view(0), self.view(2)], "mesh_detail": 8,
+                                                "depth_path": "C:/secret.png"}, depth_dir=out_dir)
+        self.assertEqual(res["id"], "abc")
+        method, path, _token, body = stub.seen[0]
+        self.assertEqual((method, path, body["engine"], body["name"], body["prompt"]),
+                         ("POST", "/agentY/atlas_create", "chisel", "Court_1", "a cloister"))
+        self.assertEqual((body["voxel_size"], body["mesh_detail"], body["seed"]), (0.4, 8, -1))
+        self.assertEqual(len(body["views"]), 2)
+        v = body["views"][1]
+        self.assertEqual((v["camera_world"][12], v["fov"]), (2.0, 40.0))
+        self.assertEqual(os.path.dirname(v["depth_path"]), out_dir)
+        self.assertNotIn("depth", v)
+        png = np.asarray(Image.open(v["depth_path"]))
+        self.assertEqual(png.shape, (720, 1280))
+        self.assertEqual(png[0, 0], 0)                            # left edge: no surface
+        self.assertGreater(png[360, 640], 0)                       # a surface (far = black too)
+
+    def test_bad_requests_are_refused_before_the_host(self):
+        for data in ({"name": "w", "prompt": "x", "views": [self.view()]},                  # one camera
+                     {"name": "w", "prompt": "x", "views": [self.view()] * 17},
+                     {"name": "w", "prompt": "x", "views": [self.view(), {"camera_world": [1], "fov": 40,
+                                                                          "depth": self.view()["depth"]}]},
+                     {"name": "w", "prompt": "x", "views": [self.view(), {**self.view(), "depth": None}]},
+                     {"name": "w", "prompt": "", "views": [self.view(), self.view()]},
+                     {"name": "", "prompt": "x", "views": [self.view(), self.view()]},
+                     {"name": "w", "prompt": "x", "views": [self.view(), {**self.view(), "fov": 500}]}):
+            with self.assertRaises(ar.RelayError, msg=str(data)[:80]) as cm:
+                ar.start_chisel_world("http://127.0.0.1:9", data, depth_dir=self.tmp.name)
+            self.assertEqual(cm.exception.status, 400)
+
+
 class ChiselTests(unittest.TestCase):
     """Chisel this view: the body the host gets, and the chisel route."""
     CAM = {"camera_world": list(range(16)), "model_world": list(range(16)), "fov": 50, "aspect": 16 / 9, "gated": True}
