@@ -352,6 +352,8 @@ export function createCompGraphView(host, editor, saved) {
         if ((k === "a" || k === "y") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); editor.graphMenus.hold(k, e.code); return; }
         if (e.key === "f" || e.key === "F") { e.preventDefault(); e.stopPropagation(); frameAll(); return; }
         if (e.key === "Tab") { e.preventDefault(); e.stopPropagation(); editor.graphMenus.add(graph); return; }
+        if (e.key === "?" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); editor.graphMenus.keys(graph); return; }
+        if (editor.graphMenus.nodeKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
         if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); editor.graphMenus.remove(); return; }
         if (e.key === "d" || e.key === "D") { e.preventDefault(); e.stopPropagation(); editor.graphMenus.disable(); return; }
         if (e.key === "1") { const id = editor.selection()[0]; if (id) { e.preventDefault(); e.stopPropagation(); editor.view(id); } return; }

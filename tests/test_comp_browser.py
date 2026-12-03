@@ -403,14 +403,14 @@ class CompBrowserTests(unittest.TestCase):
         xs = pg.evaluate(f"() => {self.ED}.comp().nodes.slice(0, 2).map((n) => n.x)")
         self.assertEqual(xs[0], xs[1]); self.assertEqual(xs[0] % 15, 0)
         pg.evaluate(f"() => {self.ED}.undo ? {self.ED}.undo() : null")
-        # The switches: G hides the grid, S stops snapping; kept for the next comp.
+        # The switches: Shift+G hides the grid, S stops snapping; kept for the next comp.
         corner = graph.evaluate("(g) => { const r = g.getBoundingClientRect(); return [r.right - 30, r.top + 40]; }")
         pg.mouse.click(*corner)
-        pg.keyboard.press("g"); pg.keyboard.press("s")
+        pg.keyboard.press("Shift+G"); pg.keyboard.press("s")
         st = graph.evaluate("(g) => ({ grid: g.dataset.grid, snap: g.querySelector('.cp-snap-btn').classList.contains('on') })")
         self.assertEqual(st, {"grid": "off", "snap": False})
         self.assertEqual(pg.evaluate("() => JSON.parse(localStorage.getItem('imageviewer.comp.grid'))"), {"show": False, "snap": False})
-        pg.keyboard.press("g"); pg.keyboard.press("s")
+        pg.keyboard.press("Shift+G"); pg.keyboard.press("s")
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
             pg.screenshot(path=os.path.join(SHOTS, "comp-grid.png"))
@@ -1239,6 +1239,75 @@ class CompBrowserTests(unittest.TestCase):
         pg.mouse.move(wire[0] - 40, wire[1] - 4); pg.mouse.down(); pg.mouse.move(wire[0] + 40, wire[1] + 4, steps=8); pg.mouse.up()
         pg.keyboard.up("y")
         self.assertIsNone(pg.evaluate(f"() => {ED}.node('{ids['blur']}').inputs[0]"))
+        pg.evaluate("() => __panel.dockCloseInstance('compGraph@2')")
+        self.assertEqual(self.errors, [])
+
+    def test_single_key_node_hotkeys_drop_nodes_wired_under_the_selection(self):
+        # Sebastian 2026-12-03: M a Merge, C a Color Correct, G a Grade ... with the focus in the graph.
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        ids = self._chain_comp(pg)
+        g = pg.locator(".cp-graph").first
+        g.click(position={"x": 5, "y": 60})
+        count = lambda t: pg.evaluate(f"() => {ED}.comp().nodes.filter((n) => n.type === '{t}').length")
+        pg.evaluate(f"() => {ED}.select(['{ids['blur']}'])")
+        before = count("grade")
+        pg.keyboard.press("g")
+        self.assertEqual(count("grade"), before + 1, "G drops a Grade")
+        sel = pg.evaluate(f"() => {ED}.selected()")
+        self.assertEqual(sel["type"], "grade")
+        self.assertEqual(sel["inputs"][0], ids["blur"], "wired under the selected node")
+        self.assertEqual(pg.evaluate(f"() => {ED}.node('{ids['merge']}').inputs[1]"), sel["id"], "and what read it reads the new node")
+        # The new node is selected, so the next key chains on it.
+        pg.keyboard.press("c")
+        cc = pg.evaluate(f"() => {ED}.selected()")
+        self.assertEqual(cc["type"], "colorcorrect")
+        self.assertEqual(cc["inputs"][0], sel["id"])
+        for k, t in (("m", "merge"), ("b", "blur"), ("t", "transform"), ("Shift+R", "reformat")):
+            n = count(t)
+            pg.keyboard.press(k)
+            self.assertEqual(count(t), n + 1, k)
+        # Shift+G is the grid now, Shift+B the backdrop; neither drops a Grade or a Blur.
+        grid = pg.evaluate(f"() => {ED}.state.grid.show")
+        n = count("grade")
+        pg.keyboard.press("Shift+G")
+        self.assertNotEqual(pg.evaluate(f"() => {ED}.state.grid.show"), grid)
+        self.assertEqual(count("grade"), n)
+        # Typing in a field drops nothing: the node's name field in Parameters.
+        n = count("merge")
+        pg.evaluate(f"() => {{ const i = document.createElement('input'); i.id = 'cp-hk-field'; __panel.compGraphPanel.querySelector('.cp-graph').append(i); i.focus(); }}")
+        pg.keyboard.type("mmm")
+        self.assertEqual(count("merge"), n, "keys typed into a field")
+        pg.evaluate("() => __panel.compGraphPanel.querySelector('#cp-hk-field').remove()")
+        # ? lists the keys; a click on a row drops that node; Esc closes it.
+        g.click(position={"x": 5, "y": 60})
+        pg.keyboard.press("?")
+        rows = pg.locator(".cp-keys .cp-krow.node")
+        self.assertGreaterEqual(rows.count(), 12)
+        self.assertIn("Merge", pg.locator(".cp-keys").inner_text())
+        if SHOTS:
+            pg.locator(".cp-graph").first.screenshot(path=os.path.join(SHOTS, "comp-node-hotkeys.png"))
+        n = count("roto")
+        pg.locator('.cp-keys .cp-krow[data-type="roto"]').click()
+        self.assertEqual(count("roto"), n + 1)
+        self.assertEqual(pg.locator(".cp-keys").count(), 0, "closed after the pick")
+        pg.keyboard.press("?")
+        self.assertEqual(pg.locator(".cp-keys").count(), 1)
+        pg.keyboard.press("Escape")
+        self.assertEqual(pg.locator(".cp-keys").count(), 0)
+        # The Tab list shows each node's key.
+        pg.keyboard.press("Tab")
+        self.assertEqual(pg.locator('.cp-tabmenu .cp-tmrow[data-type="merge"] .cp-tmkey').inner_text(), "M")
+        pg.keyboard.press("Escape")
+        # A second Node Graph panel takes them too.
+        pg.evaluate("() => __panel.setPanelDocked('compGraph', true)")
+        pg.evaluate("() => __panel.dockPanelUnder('compGraph', 'compGraph')"); pg.wait_for_timeout(400)
+        g2 = pg.evaluate_handle("() => __panel._dockPanelEl('compGraph@2').querySelector('.cp-graph')")
+        g2.evaluate("(g) => g.focus()")
+        n = count("write")
+        pg.keyboard.press("w")
+        self.assertEqual(count("write"), n + 1, "W in a second graph")
         pg.evaluate("() => __panel.dockCloseInstance('compGraph@2')")
         self.assertEqual(self.errors, [])
 
@@ -2356,7 +2425,7 @@ class CompBrowserTests(unittest.TestCase):
         self.assertFalse(pg.evaluate(f"() => {g}.classList.contains('in-group')"))
         # A Dot and a backdrop round the Constant; the backdrop carries it.
         pg.evaluate(f"() => {ED}.select(['Constant1'])")
-        key("b")
+        key("Shift+B")
         bd = pg.evaluate(f"() => {ED}.comp().nodes.find((n) => n.type === 'backdrop')")
         self.assertTrue(bd)
         key("f")   # the whole graph in view: the backdrop's label is above the Constant
