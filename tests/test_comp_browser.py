@@ -21,6 +21,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_edit_takes import _load, web  # noqa: E402
+from dialog_helpers import browse_to, dialog, save_as  # noqa: E402
 
 try:
     from playwright.sync_api import sync_playwright
@@ -441,10 +442,9 @@ class CompBrowserTests(unittest.TestCase):
         root = pg.evaluate_handle("() => __panel.container.querySelector('.comp-tab:not([style*=none]) .cp-root')")
         root.evaluate("(r) => r.focus()")
         pg.keyboard.press("Control+Shift+S")
-        pg.wait_for_function("() => !!__panel.container.querySelector('.cp-saveas')", timeout=5000)
+        # The shared Save as dialog: the folder made with its New folder button (tests/dialog_helpers.py).
         folder = os.path.join(self.dirs["output"], "saved_as")
-        pg.evaluate("""(f) => { const b = __panel.container.querySelector('.cp-saveas'); b.querySelector('.cp-saveas-name').value = 'other shot';
-            b.querySelector('.cp-saveas-folder').value = f; b.querySelector('.cp-saveas-go').click(); }""", folder)
+        save_as(pg, folder, "other shot")
         target = os.path.join(folder, "other shot.comp.json")
         pg.wait_for_function("(t) => __panel.activeTab === 'comp:' + t", arg=target, timeout=10000)
         self.assertTrue(os.path.isfile(target))
@@ -455,13 +455,71 @@ class CompBrowserTests(unittest.TestCase):
         self.assertFalse(pg.evaluate(f"() => {self.ED}.isDirty()"))
         # Again into the same name: asked first.
         pg.evaluate("() => { __panel.compSaveAs(); }")
-        pg.wait_for_function("() => !!__panel.container.querySelector('.cp-saveas')", timeout=5000)
-        pg.evaluate("""(f) => { const b = __panel.container.querySelector('.cp-saveas'); b.querySelector('.cp-saveas-name').value = 'other shot';
-            b.querySelector('.cp-saveas-folder').value = f; b.querySelector('.cp-saveas-go').click(); }""", folder)
-        pg.wait_for_function("() => { const o = __panel.container.querySelector('.cp-saveas-over'); return o && o.style.display !== 'none'; }", timeout=5000)
+        save_as(pg, folder, "other shot")
+        pg.wait_for_function(f"() => {{ const o = {dialog('saveas-dlg')}.querySelector('.saveas-over'); return o && o.style.display !== 'none'; }}", timeout=5000)
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
             pg.screenshot(path=os.path.join(SHOTS, "comp-save-as.png"))
+        pg.keyboard.press("Escape")
+        self.assertEqual(self.errors, [])
+
+    def test_every_file_dialog_shares_one_folder_browser_and_exports_go_to_a_picked_folder(self):
+        """Sebastian 2026-12-03: the load / save dialogs looked different everywhere, and saving gave no
+        choice of folder. Open, Save as and Export share one browser (New folder, Go to, up, the path);
+        an export's "Save in" sends the folder picked, inside what the viewer may open."""
+        pg = self.page()
+        self.new_comp(pg)
+        pg.evaluate("""async () => { const X = await import('/extensions/viewer/imageViewer_exportUI.js'); window.__X = X;
+            window.__v = null;
+            X.openExportDialog(__panel.container, { title: 'Export picture', kind: 'image', name: 'still',
+                fixed: [{ value: 'png', label: 'PNG' }], onExport: async (v) => { window.__v = v; return { ok: true }; } }); }""")
+        d = dialog("export-dlg")
+        pg.wait_for_function(f"() => !!{d} && !!{d}.querySelector('.export-savein')", timeout=5000)
+        # The usual place first: the rule's folder, and no browser.
+        pg.wait_for_function(f"() => /imageviewer\\/images\\/still_v001\\.png$/.test({d}.querySelector('.export-where').textContent)", timeout=5000)
+        self.assertEqual(pg.evaluate(f"() => {d}.querySelector('.export-browse').style.display"), "none")
+        pg.evaluate(f"() => {{ const s = {d}.querySelector('.export-savein'); s.value = 'folder'; s.dispatchEvent(new Event('change')); }}")
+        folder = os.path.join(self.dirs["output"], "deliveries")
+        browse_to(pg, "export-dlg", folder)                     # made with the dialog's New folder
+        self.assertTrue(os.path.isdir(folder))
+        want = os.path.join(folder, "still_v001.png")
+        pg.wait_for_function(f"(w) => {d}.querySelector('.export-where').textContent.endsWith('deliveries/still_v001.png')", arg=want, timeout=5000)
+        if SHOTS:
+            os.makedirs(SHOTS, exist_ok=True)
+            pg.screenshot(path=os.path.join(SHOTS, "export-save-in.png"))
+        pg.evaluate(f"() => {d}.querySelector('.rd-go').click()")
+        pg.wait_for_function("() => !!window.__v", timeout=5000)
+        self.assertEqual(pg.evaluate("() => window.__v.context.folder"), folder)
+        # The choice is kept for the next export of that kind, and for exportContext.
+        self.assertEqual(pg.evaluate("() => __X.exportContext('image', null)"), {"folder": folder})
+        # The server takes it: the target is in the picked folder.
+        got = pg.evaluate("""async (f) => (await fetch('/imageviewer/export_target', { method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'image', name: 'still', ext: 'png', context: { folder: f } }) })).json()""", folder)
+        self.assertEqual(got["path"], want)
+        # A folder the viewer may not open is refused, never quietly replaced.
+        status = pg.evaluate("""async () => (await fetch('/imageviewer/export_target', { method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'image', name: 'x', ext: 'png', context: { folder: '/etc' } }) })).status""")
+        self.assertEqual(status, 400)
+        # Open: the same browser; pictures may also come from this computer (the browser's own dialog).
+        pg.evaluate("""() => __X.openFilePicker(__panel.container, { title: 'Footage', exts: ['.png'], onPick: async () => ({ ok: true }) })""")
+        p = dialog("pick-dlg")
+        pg.wait_for_function(f"() => !!{p} && !!{p}.querySelector('.pick-path').value", timeout=5000)
+        self.assertTrue(pg.evaluate(f"() => !!{p}.querySelector('.pick-local') && !!{p}.querySelector('.pick-bar .pick-jump')"))
+        self.assertFalse(pg.evaluate(f"() => !!{p}.querySelector('.pick-newdir')"), "an Open dialog makes no folders")
+        pg.evaluate(f"() => {p}.querySelector('.rd-x').click()")
+        pg.evaluate("""() => __X.openFilePicker(__panel.container, { title: 'Comp', exts: ['.json'], onPick: async () => ({ ok: true }) })""")
+        pg.wait_for_function(f"() => !!{p} && !!{p}.querySelector('.pick-path').value", timeout=5000)
+        self.assertFalse(pg.evaluate(f"() => !!{p}.querySelector('.pick-local')"), "a comp is not copied in from this computer")
+        pg.evaluate(f"() => {p}.querySelector('.rd-x').click()")
+        # Save as: the same browser and bar; a click on a file there takes its name.
+        pg.evaluate("() => { __panel.compSaveAs(); }")
+        sa = dialog("saveas-dlg")
+        browse_to(pg, "saveas-dlg", folder)
+        self.assertTrue(pg.evaluate(f"() => !!{sa}.querySelector('.pick-newdir') && !!{sa}.querySelector('.pick-jump')"))
+        if SHOTS:
+            pg.screenshot(path=os.path.join(SHOTS, "save-as.png"))
         pg.keyboard.press("Escape")
         self.assertEqual(self.errors, [])
 

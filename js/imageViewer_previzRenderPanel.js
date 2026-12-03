@@ -24,7 +24,7 @@
 import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import * as S from "./imageViewer_scene3d.js";
-import { notice, canvasContext, openFilePicker } from "./imageViewer_exportUI.js";
+import { notice, canvasContext, exportContext, openFilePicker } from "./imageViewer_exportUI.js";
 import { asPrompt } from "./imageViewer_compAiWorkflow.js";
 import { floatDialog, wirePictureDrop } from "./imageViewer_atlasDrops.js";
 import * as A from "./imageViewer_atlasRender.js";
@@ -1029,7 +1029,7 @@ export const PrevizRenderPanelMixin = {
             const name = `${(this.previzRenderName && this.previzRenderName()) || "render"}_${label.toLowerCase()}`;
             const res = await api.fetchApi("/imageviewer/save_annotation", {
                 method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ dataurl: data, name, context: canvasContext() }),
+                body: JSON.stringify({ dataurl: data, name, context: exportContext("previz") }),
             });
             const saved = await res.json().catch(() => ({}));
             if (!res.ok || !saved.path) throw new Error(saved.error || `HTTP ${res.status}`);

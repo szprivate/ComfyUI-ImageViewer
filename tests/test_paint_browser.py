@@ -19,6 +19,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_edit_takes import _load, web  # noqa: E402
+from dialog_helpers import dialog, save_as  # noqa: E402
 
 try:
     from playwright.sync_api import sync_playwright
@@ -2098,16 +2099,13 @@ class PaintBrowserTests(unittest.TestCase):
         self.open_photo(pg)
         ed = self.ED
         folder = os.path.join(self.dirs["output"], "saveas_here")
-        pg.evaluate("() => __panel.paintSaveAs(__panel._paintActive())")
-        dlg = f"{ed}.box.querySelector('.paint-saveas')"
+        pg.evaluate("() => { __panel.paintSaveAs(__panel._paintActive()); }")
+        dlg = dialog("saveas-dlg")         # the shared Save as dialog (tests/dialog_helpers.py)
         pg.wait_for_function(f"() => !!{dlg}", timeout=5000)
 
         def fill_and_go(fmt):
-            pg.evaluate(f"""([folder, fmt]) => {{ const d = {dlg};
-                d.querySelector('.paint-saveas-name').value = 'mine';
-                d.querySelector('.paint-saveas-format').value = fmt;
-                d.querySelector('.paint-saveas-folder').value = folder;
-                d.querySelector('.paint-saveas-go').click(); }}""", [folder, fmt])
+            pg.evaluate(f"(fmt) => {{ {dlg}.querySelector('.paint-saveas-format').value = fmt; }}", fmt)
+            save_as(pg, folder, "mine")
         fill_and_go("psd")
         target = os.path.join(folder, "mine.psd")
         pg.wait_for_function(f"() => !{dlg}", timeout=10000)
@@ -2120,13 +2118,13 @@ class PaintBrowserTests(unittest.TestCase):
         self.assertTrue(shown["path"].lower().endswith(".png"), shown)
         self.assertTrue(os.path.isfile(shown["path"]))
         # The same name again: asked first; Overwrite writes it.
-        pg.evaluate("() => __panel.paintSaveAs(__panel._paintActive())")
+        pg.evaluate("() => { __panel.paintSaveAs(__panel._paintActive()); }")
         pg.wait_for_function(f"() => !!{dlg}", timeout=5000)
         before = os.path.getmtime(target)
         fill_and_go("psd")
-        pg.wait_for_function(f"() => /there already/.test({dlg}.querySelector('.paint-saveas-note').textContent)", timeout=10000)
+        pg.wait_for_function(f"() => /there already/.test({dlg}.querySelector('.rd-message').textContent)", timeout=10000)
         self.assertEqual(os.path.getmtime(target), before)
-        pg.evaluate(f"() => {dlg}.querySelector('.paint-saveas-over').click()")
+        pg.evaluate(f"() => {dlg}.querySelector('.saveas-over').click()")
         pg.wait_for_function(f"() => !{dlg}", timeout=10000)
         self.assertEqual(self.errors, [])
 

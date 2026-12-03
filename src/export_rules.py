@@ -20,6 +20,14 @@ and shot in hand - a context node on the canvas - it follows the bEpic layout,
 nodes build. Without, ``imageviewer/<kind>/<name>_v###.<ext>``. Both under ComfyUI's
 output folder, both versioned: an export never writes over an earlier one, it is
 the next version.
+
+**A folder of the user's choosing** (Sebastian 2026-12-03: "file save dialogues
+give no option of choosing the path"). The page's save and export dialogs may
+name one as ``context["folder"]`` - an absolute path that :mod:`path_access`
+allows (ComfyUI's input / output / temp, or a folder the user added). The file
+then lies straight in that folder as ``<name>_v###.<ext>``, still versioned, so
+an export never writes over an earlier one there either. A folder the viewer may
+not open is refused (ValueError), never quietly replaced by the rule.
 """
 
 import os
@@ -139,6 +147,51 @@ def context_of(ctx):
     return (seq, shot) if shot else None
 
 
+def chosen_folder(ctx):
+    """The folder the user picked in a save / export dialog (``ctx["folder"]``),
+    absolute, or None. Raises ValueError for one the viewer may not write into."""
+    if not isinstance(ctx, dict) or not ctx.get("folder"):
+        return None
+    raw = str(ctx.get("folder")).strip()
+    if not raw:
+        return None
+    folder = os.path.abspath(os.path.expanduser(raw))
+    if not os.path.isabs(raw) and not raw.startswith("~"):
+        raise ValueError("the folder must be a full path")
+    try:
+        from . import path_access
+    except ImportError:                      # imported on its own (a script): no folder may be chosen
+        raise ValueError("a folder cannot be chosen here")
+    if not path_access.is_allowed(folder):
+        raise ValueError(path_access.refusal(folder))
+    if os.path.exists(folder) and not os.path.isdir(folder):
+        raise ValueError(f"{folder} is a file, not a folder")
+    return folder
+
+
+def comfy_place(path):
+    """``{"type", "subfolder"}`` when *path* lies in ComfyUI's input / output /
+    temp folder (how ComfyUI's /view names a file), else None."""
+    try:
+        import folder_paths
+    except ImportError:
+        return None
+    real = os.path.realpath(path)
+    for kind, get in (("output", "get_output_directory"), ("input", "get_input_directory"),
+                      ("temp", "get_temp_directory")):
+        try:
+            root = os.path.realpath(getattr(folder_paths, get)())
+        except Exception:
+            continue
+        try:
+            if os.path.commonpath([root, real]) == root:
+                sub = os.path.relpath(os.path.dirname(real), root).replace("\\", "/")
+                return {"type": kind, "subfolder": "" if sub == "." else sub}
+        except ValueError:                  # another drive
+            continue
+    return None
+
+
 def _used_versions(folder, stem_of):
     """The versions that already have a file in *folder* (see :func:`target`)."""
     used = set()
@@ -167,7 +220,22 @@ def target(kind, name, ext, output_dir, context=None, version=None):
     ext = str(ext or "").lower().lstrip(".")
     if not re.fullmatch(r"[a-z0-9]{1,6}", ext):
         raise ValueError(f"unusable file extension: {ext!r}")
+    picked = chosen_folder(context)
     ctx = context_of(context)
+    if picked:
+        folder = picked
+        pattern = re.compile(re.escape(name) + r"_v(\d{3,})(?:[_.]|$)", re.I)
+        used = _used_versions(folder, lambda n: int(pattern.match(n).group(1)) if pattern.match(n) else 0)
+        v = int(version) if version else (max(used) + 1 if used else 1)
+        path = os.path.abspath(os.path.join(folder, f"{name}_v{v:03d}.{ext}"))
+        root = os.path.abspath(output_dir)
+        try:
+            inside = os.path.commonpath([root, path]) == root
+        except ValueError:
+            inside = False
+        return {"path": path, "version": v, "folder": folder, "layout": "folder",
+                "relative": os.path.relpath(path, root).replace("\\", "/") if inside else path.replace("\\", "/"),
+                "exists": os.path.exists(path), "place": comfy_place(path)}
     if ctx:
         seq, shot = ctx
         base = os.path.join(output_dir, *([seq] if seq else []), shot, KINDS[kind])
@@ -197,7 +265,8 @@ def target(kind, name, ext, output_dir, context=None, version=None):
     if os.path.commonpath([root, path]) != root:
         raise ValueError("the export would land outside the output folder")
     return {"path": path, "version": v, "folder": os.path.dirname(path), "layout": layout,
-            "relative": os.path.relpath(path, root).replace("\\", "/"), "exists": os.path.exists(path)}
+            "relative": os.path.relpath(path, root).replace("\\", "/"), "exists": os.path.exists(path),
+            "place": comfy_place(path)}
 
 
 def sequence_target(kind, name, ext, output_dir, context=None, version=None):
@@ -213,7 +282,11 @@ def sequence_target(kind, name, ext, output_dir, context=None, version=None):
     stem = os.path.splitext(os.path.basename(one["path"]))[0]
     folder = one["folder"] if one["layout"] == "shot" else os.path.join(one["folder"], stem)
     root = os.path.abspath(output_dir)
-    rel = os.path.relpath(folder, root).replace("\\", "/")
+    try:
+        inside = os.path.commonpath([root, os.path.abspath(folder)]) == root
+    except ValueError:
+        inside = False
+    rel = (os.path.relpath(folder, root) if inside else os.path.abspath(folder)).replace("\\", "/")
     return {"folder": folder, "stem": stem, "ext": ext.lower().lstrip("."), "version": one["version"],
             "layout": one["layout"], "relative": f"{rel}/{stem}.####.{ext.lower().lstrip('.')}"}
 

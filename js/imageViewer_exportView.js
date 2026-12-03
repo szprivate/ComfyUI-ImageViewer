@@ -15,7 +15,7 @@
 // said once, with its path, and put in the History (made in the Viewer tab),
 // newest first, where it can be looked at, compared and dragged onto the graph.
 import { api } from "../../scripts/api.js";
-import { notice, openExportDialog } from "./imageViewer_exportUI.js";
+import { notice, openExportDialog, shownWhere } from "./imageViewer_exportUI.js";
 
 const hasFile = (f) => !!f && !f.dropped && !!(f.path || f.filename);
 const fileRef = (f) => ({ path: f.path || "", filename: f.filename || "", subfolder: f.subfolder || "", type: f.type || "" });
@@ -130,7 +130,7 @@ export const ExportViewMixin = {
             if (res.ok) got = await res.json(); else said = await res.text();
         } catch (e) { said = String((e && e.message) || e); }
         if (!got || !got.path) return { ok: false, message: said || "Nothing was exported." };
-        notice("success", scope === "clip" ? "Clip exported" : "Frame exported", "output/" + (got.relative || got.name));
+        notice("success", scope === "clip" ? "Clip exported" : "Frame exported", shownWhere(got.relative || got.name));
         this.exportLanded([got.path]);
         return { ok: true };
     },

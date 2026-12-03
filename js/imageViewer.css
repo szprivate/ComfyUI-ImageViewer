@@ -1875,6 +1875,19 @@ textarea.param-input {
 .pick-row.sel .pick-meta { color: #bcd; }
 .pick-empty { padding: 12px; color: #777; }
 .pick-note { margin-top: 6px; line-height: 1.35; }
+/* Every file dialog shares the browser above (imageViewer_fileBrowse.js): New folder,
+   a Save dialog's files dimmed (a click takes the name), Save in on an export. */
+.pick-newdir { flex: 0 0 auto; }
+.pick-row.dim { color: #888; cursor: pointer; }
+.pick-row.dim:hover { color: #ddd; }
+.pick-row.made { background: #1d4d63; color: #fff; }
+.pick-row.newdir { align-items: center; gap: 6px; padding: 4px 8px; background: #1a1a1a; }
+.pick-newdir-name { flex: 1; min-width: 0; }
+.rd-fill { flex: 1; }
+.export-browse { margin: 2px 0 8px; }
+.export-browse .pick-list { height: 200px; }
+.saveas-dlg .rd-row { margin-top: 6px; }
+.saveas-name { flex: 1; min-width: 120px; }
 
 /* -- agentY: stage groups, labels, tags ------------------------------------ */
 .history-group {

@@ -37,6 +37,16 @@ Opened with the folder button in the lower bar.
 
 Accessible folders are ComfyUI's input, output and temp folders plus those added under **Settings ▸ ComfyUI Image Viewer ▸ Folders** (see [Reference](reference.md#folders)).
 
+## Open, Save as and Export dialogs
+
+Every dialog that opens, saves or exports a file has the same folder browser at the top: **Go to…** (where files of that kind are kept, and every folder the viewer may open), the folder above, the path (type or paste one and press Enter) and, when saving, **New folder**.
+
+- **Save as…** (a comp, a picture in layers, a cut) saves into the folder shown. Files already there are listed dimmed; a click takes the name. A name that is taken asks before it overwrites.
+- **Export** dialogs, 3D renders and playblasts have a **Save in** row: *The usual place* (the shot's folder when the canvas names one, else the viewer's own, always the next version) or *A folder I pick…*. A picked folder still gets the next version, so nothing is written over, and it is remembered for the next export of that kind.
+- **Open** and **Add** dialogs that take pictures, films or sound also have **From this computer…**: the system's own file dialog. The files are copied into ComfyUI's input folder (`input/edits`) and used from there.
+
+Folders can only be picked inside ComfyUI's input, output and temp folders and the folders added under **Settings ▸ ComfyUI Image Viewer ▸ Folders**.
+
 ## Parameters
 
 Shows the widgets of the node selected on the canvas; the padlock pins it to one node. While a drawing tool is active it shows the tool's options instead, on a 3D tab the selected item's channels, and on a Comp tab the selected comp nodes. Each parameter row has a small padlock of its own (shown on hover): a locked parameter keeps its value. Its field and its widget on the canvas are greyed out, edits made with several nodes selected pass it by, and it cannot be keyed. The lock is saved with the workflow.

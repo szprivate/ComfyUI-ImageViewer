@@ -1855,15 +1855,16 @@ class EditTimelineBrowserTests(unittest.TestCase):
         pg.evaluate("() => { window.__saveFail = null; }")
         # Save cut as: a dialog, the name cleaned by the server, an overwrite asked, the tab then on the new file.
         keys.keyboard.press("Control+Shift+s")
-        pg.wait_for_function("() => !!__panel._editTlUi.dialog", timeout=5000)
-        d = "__panel._editTlUi.dialog"
-        self.assertEqual(pg.evaluate(f"() => {d}.querySelector('.edit-dialog-title').textContent"), "Save cut as\u2026")
-        self.assertEqual(pg.evaluate(f"() => {d}.querySelector('.edit-saveas-folder').value"), "D:/out")
+        # The shared Save as dialog (imageViewer_exportUI.js): the folder browser opens where the cut lies.
+        d = "[...__panel.container.querySelectorAll(':scope > .rd-shade.saveas-dlg')].pop()"
+        pg.wait_for_function(f"() => {{ const x = {d}; return x && x.querySelector('.pick-path').value; }}", timeout=5000)
+        self.assertEqual(pg.evaluate(f"() => {d}.querySelector('.rd-title').textContent"), "Save cut as")
+        self.assertEqual(pg.evaluate(f"() => {d}.querySelector('.pick-path').value"), "D:/out")
         pg.evaluate("() => { window.__onDisk = { 'D:/out/other.otio': true }; }")
-        pg.evaluate(f"() => {{ const i = {d}.querySelector('.edit-saveas-name'); i.value = 'other'; {d}.querySelector('.edit-saveas-go').click(); }}")
-        pg.wait_for_function(f"() => {d}.querySelector('.edit-saveas-note').textContent.includes('Overwrite it?')", timeout=5000)
+        pg.evaluate(f"() => {{ const i = {d}.querySelector('.saveas-name'); i.value = 'other'; {d}.querySelector('.saveas-go').click(); }}")
+        pg.wait_for_function(f"() => {d}.querySelector('.rd-message').textContent.includes('Overwrite it?')", timeout=5000)
         self.assertEqual(pg.evaluate("() => __panel.editTlFilePath()"), "D:/out/cut.otio", "nothing yet")
-        pg.evaluate(f"() => {d}.querySelector('.edit-saveas-yes').click()")
+        pg.evaluate(f"() => {d}.querySelector('.saveas-over').click()")
         pg.wait_for_function("() => __panel.editTlFilePath() === 'D:/out/other.otio'", timeout=5000)
         self.assertEqual(pg.evaluate("() => __saveAs[0].source"), {"path": "D:/out/cut.otio", "external": 1})
         self.assertIn("other", pg.evaluate("() => __panel.tabLabels[__panel._editTlTab]"))
@@ -3278,9 +3279,10 @@ class EditTimelineBrowserTests(unittest.TestCase):
         pg.keyboard.press("Escape")
         # Save cut as...
         pg.evaluate("() => { __panel.editTlSaveAsDialog(); }")
-        pg.wait_for_function("() => __panel._editTlUi.dialog && __panel._editTlUi.dialog.isConnected && __panel._editTlUi.dialog.querySelector('.edit-saveas-name')", timeout=5000)
-        self.assert_centred(pg, "__panel._editTlUi.dialog")
-        pg.evaluate("() => __panel._editTlUi.dialog.querySelector('.edit-btn').click()")
+        sa = "[...__panel.container.querySelectorAll(':scope > .rd-shade.saveas-dlg')].pop()"
+        pg.wait_for_function(f"() => {{ const x = {sa}; return x && x.querySelector('.saveas-name'); }}", timeout=5000)
+        self.assert_centred(pg, f"{sa}.querySelector('.rd-box')")
+        pg.evaluate(f"() => {sa}.querySelector('.rd-x').click()")
         # Export to Resolve...
         self.resolve_menu(pg)
         self.assert_centred(pg, self.RESOLVE_D)
