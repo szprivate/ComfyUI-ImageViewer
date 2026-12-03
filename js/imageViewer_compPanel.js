@@ -413,6 +413,13 @@ export const CompPanelMixin = {
         return !!(rec && rec.editor && rec.editor.handleKey && rec.editor.handleKey(e));
     },
 
+    /** The framing mask changed (imageViewer_frameMasks.js frameMaskSet): every comp tab draws it again. */
+    compFrameMaskSync() {
+        if (!this._cpState) return;
+        const st = this._cpState();
+        for (const rec of Object.values(st.tabs || {})) if (rec.editor && rec.editor.frameMaskChanged) rec.editor.frameMaskChanged();
+    },
+
     _cpActive() { return this._cpOn ? this._cpState().tabs[this.activeTab] || null : null; },
 
     /** The editor of the comp tab on screen, or null (the agent's state and the tests read it). */
@@ -652,6 +659,10 @@ export const CompPanelMixin = {
             room3dKey: (k) => !!(rec.engine && rec.engine.roomKey(k)),
             playing: () => !!this.isPlaying,
             onCache: () => { if (this.activeTab === key && this.queueCacheMarks) this.queueCacheMarks(); },
+            // The viewer's framing mask (imageViewer_frameMasks.js), drawn over the comp's format box.
+            frameMask: () => (this._frameMask ? this._frameMask() : null),
+            frameMaskToggle: () => { if (this.frameMaskToggle) this.frameMaskToggle(); },
+            frameMaskMenu: (e, anchor) => { if (this._frameMaskMenu) this._frameMaskMenu(e, anchor); },
             ocioInfo: () => this._cpOcioInfo(),
             tools: (op, extra) => this._cpTools(op, extra),
             ocioLut: (spec) => this._cpOcioLut(spec, rec),

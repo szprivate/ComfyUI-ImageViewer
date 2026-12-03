@@ -38,6 +38,7 @@ import { createPaintTool, PAINT_TOOL_CSS } from "./imageViewer_compPaintTool.js"
 import { createViewTools, VIEW_TOOLS_CSS } from "./imageViewer_compViewTools.js";
 import * as WUI from "./imageViewer_compWarpUI.js";
 import * as HK from "./imageViewer_compHotkeys.js";
+import { frameMaskSvg, maskOf } from "./imageViewer_frameMasks.js";
 const G = C.G, E = C.E;
 // What Ctrl+C took: one for the page, so nodes go from one comp (or group) into another. `n` counts the pastes.
 const clipboard = { frag: null, n: 0 };
@@ -53,6 +54,8 @@ const BAR_ICONS = {
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
     redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>',
     region: '<path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+    // The framing mask: a frame with letterbox bars (as the viewer's own button).
+    frameMask: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8.5h20"/><path d="M2 15.5h20"/>',
     left: '<path d="m15 18-6-6 6-6"/>',
     right: '<path d="m9 18 6-6-6-6"/>',
 };
@@ -861,6 +864,16 @@ export function createCompEditor(host, opts = {}) {
             + `shown on ${out}. Config: ${info.source}${info.path ? ` (${info.path})` : ""}; working space ${info.working}`;
     }
     let lastDirty = null;
+    let fmBtn = null;
+    /** The framing mask's button: lit while a mask is on, its ratio in the tip. */
+    function drawFmBtn() {
+        if (!fmBtn) return;
+        const m = maskOf(o.frameMask && o.frameMask());
+        fmBtn.classList.toggle("on", !!m);
+        fmBtn.setAttribute("aria-pressed", m ? "true" : "false");
+        fmBtn.title = m ? `Framing mask ${m.label} is on: click to switch it off (Shift+G). Right-click or ▾: ratio and opacity`
+            : "Framing mask: dim the picture outside an aspect ratio - 16:9, 2.39:1, 9:16 ... (Shift+G). Right-click or ▾ to choose";
+    }
     function renderBar() {
         bar.replaceChildren();
         // The comp's name is the viewer tab's; changes not saved are a * there (o.onDirty).
@@ -946,6 +959,17 @@ export function createCompEditor(host, opts = {}) {
         vtBtn = tb("scan", "", "The viewer's tools: compare with a second node (A / B wipe, difference), the pixel sampler, scopes, out-of-range colours, guides"
             + (vtOn.length ? ` - on: ${vtOn.join(", ")}` : ""), () => popMenu(vtBtn, viewTools.menuItems()), "cp-vtools cp-wide" + (vtOn.length ? " on" : ""));
         vtBtn.append(el(doc, "span", "cp-mini-caret", "▾"));
+        // The framing mask, the viewer's own (same ratio, opacity and Shift+G): a click switches it, the caret
+        // or a right-click opens its menu.
+        fmBtn = o.frameMask ? tb("frameMask", "", "", () => o.frameMaskToggle(), "cp-fmask-btn cp-wide") : null;
+        if (fmBtn) {
+            const caret = el(doc, "span", "cp-mini-caret cp-fmask-more", "▾");
+            caret.title = "Framing mask: the ratio and its opacity";
+            caret.addEventListener("click", (e) => { e.stopPropagation(); o.frameMaskMenu(e, fmBtn); });
+            fmBtn.oncontextmenu = (e) => o.frameMaskMenu(e, fmBtn);
+            fmBtn.append(caret);
+            drawFmBtn();
+        }
         bar.append(
             ib("newDoc", "New comp…", () => o.newComp && o.newComp(), "cp-new"),
             ib("open", "Open… (Ctrl+O) a comp", () => o.open && o.open(), "cp-open"),
@@ -955,7 +979,7 @@ export function createCompEditor(host, opts = {}) {
             // Everything that only changes how the picture is LOOKED AT, together on the right by Fit.
             el(doc, "span", "mg-spacer"),
             proxy, gpuBtn, regionBtn, el(doc, "span", "mg-sep"), chanBtn, el(doc, "span", "mg-sep"), exp, ...(disp ? [disp] : []), el(doc, "span", "mg-sep"), eyes,
-            vtBtn,
+            vtBtn, ...(fmBtn ? [fmBtn] : []),
             ...(has3d() && o.room3d ? [tb("box", "3D", st.room ? "Back to the picture (the 2D view)" : "The 3D room: look around the scene a Render3D draws, and move the selected Card, Shape, Light or Camera with the gizmo (W move, E turn, R scale; Alt + drag tumbles, F frames)", () => setRoom(!st.room), "cp-3d cp-wide" + (st.room ? " on" : "")),
                 tb("columns", "", st.roomSplit ? "The 3D room over the picture" : "The 3D room beside the picture (side by side)", () => setRoomSplit(!st.roomSplit), "cp-3dsplit" + (st.roomSplit ? " on" : ""))] : []),
             el(doc, "span", "mg-sep"),
@@ -1410,10 +1434,20 @@ export function createCompEditor(host, opts = {}) {
         over.replaceChildren();
         stage.classList.toggle("picking", !!st.pick);
         stage.classList.toggle("painting", paintTool.active());
+        if (st.comp) drawFrameMask();
         if (st.comp) viewTools.overlay(over);
         drawHandles();
         drawRegion();
         if (o.onView) o.onView();
+    }
+    /** The viewer's framing mask over the comp's format box (under the guides and the handles). */
+    function drawFrameMask() {
+        if (st.room || !o.frameMask) return;
+        const fm = o.frameMask();
+        if (!maskOf(fm)) return;
+        const vf = viewFmt(), F = fmt();
+        const g = frameMaskSvg(doc, fm, 0, vf.height - F.height, F.width, F.height, st.zoom.s || 1);
+        if (g) over.append(g);
     }
     /** The render region's box on the picture: its edges and corners resize it, the mark in its middle moves it. */
     function drawRegion() {
@@ -2558,6 +2592,8 @@ export function createCompEditor(host, opts = {}) {
         else if (!ctrl && (part === root || part === props) && paintTool.key(e)) { /* the Paint tool's */ }
         else if (part === root && viewTools.key(e)) { /* the viewer tools' */ }
         else if (part === root && e.altKey && !ctrl && e.code === "KeyW") setRegion(!st.region.on);
+        // Shift+G over the picture: the viewer's framing mask (over the graph it is the grid's).
+        else if (part === root && e.shiftKey && !ctrl && !e.altKey && k.toLowerCase() === "g" && o.frameMaskToggle) o.frameMaskToggle();
         else if (k === "2" && primary()) viewTools.setB(fid(primary().id));
         else if (ctrl && k.toLowerCase() === "z") { if (e.shiftKey) redo(); else undo(); }
         else if (ctrl && k.toLowerCase() === "y") redo();
@@ -4482,6 +4518,8 @@ export function createCompEditor(host, opts = {}) {
         setFrame,
         setFormat(patch) { mutate(() => Object.assign(st.comp.format, patch)); if (o.onComp) o.onComp(); },
         refresh: () => refresh(),
+        /** The viewer's framing mask changed: draw it again, and light the bar's button. */
+        frameMaskChanged: () => { drawFmBtn(); renderOverlay(); },
         relayout() { layoutCanvas(); if (!st.graph.fitted) frameAll(); if (curvesEl.isConnected) curves().draw(); },
         curves: () => curves(),
         moved,

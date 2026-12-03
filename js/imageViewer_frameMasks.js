@@ -11,8 +11,10 @@
 //    viewport, placed from updateImageFrame's rectangle and the zoom / pan);
 //  - the 3D space: inside the camera gate while looking through a camera,
 //    else over the whole view (Model3DView's `onGate` hook);
-//  - not over Paint, Motion, Comp, the side by side view or with the
-//    overlays off (imageViewer.css).
+//  - the Comp viewer: in its own SVG overlay over the comp's format box
+//    (`frameMaskSvg`, imageViewer_compEditor.js; button in the Comp bar);
+//  - not over Paint, Motion, the side by side view or with the overlays off
+//    (imageViewer.css).
 //
 // The arithmetic (`parseRatio`, `maskRect`) is pure and tested under node
 // (tests/test_frame_masks.mjs).
@@ -100,6 +102,36 @@ export function cameraMaskState(m) {
     return cleanState({ ...m, on: m && m.on !== false });
 }
 
+/**
+ * The mask as SVG, for a picture drawn in an SVG of its own pixels (the Comp viewer's overlay,
+ * Sebastian 2026-12-03): the box x, y, w, h (the comp's format) dimmed outside the kept part,
+ * its edge line and its label. `z` is the zoom, so the label stays one size on screen (the line
+ * is non-scaling). null when the state shows no mask.
+ */
+export function frameMaskSvg(doc, st, x, y, w, h, z = 1) {
+    const m = maskOf(st);
+    const r = m && maskRect(w, h, m.ratio);
+    if (!r) return null;
+    const NS = "http://www.w3.org/2000/svg";
+    const mk = (tag, attrs) => { const e = doc.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+    const hx = x + r.x, hy = y + r.y;
+    const g = mk("g", { class: "cp-fmask", "data-ratio": String(m.ratio), "pointer-events": "none" });
+    // The shade: the box less the hole (even-odd), so nothing is drawn twice.
+    g.append(mk("path", {
+        class: "cp-fmask-shade", "fill-rule": "evenodd", fill: `rgba(0, 0, 0, ${st.opacity})`,
+        d: `M${x} ${y}h${w}v${h}h${-w}Z M${hx} ${hy}h${r.w}v${r.h}h${-r.w}Z`,
+    }));
+    if (st.line) g.append(mk("rect", { class: "cp-fmask-line", x: hx, y: hy, width: r.w, height: r.h, fill: "none",
+        stroke: "rgba(255, 255, 255, 0.6)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
+    if (st.label) {
+        const t = mk("text", { class: "cp-fmask-label", x: hx + 4 / z, y: hy + 13 / z, "font-size": 10 / z,
+            fill: "rgba(255, 255, 255, 0.75)", "font-family": "sans-serif" });
+        t.textContent = m.label;
+        g.append(t);
+    }
+    return g;
+}
+
 /** What a default view camera without a mask of its own shows: nothing (Sebastian 2026-11-25). */
 const OFF_STATE = cleanState({ on: false });
 
@@ -125,6 +157,8 @@ export const FrameMasksMixin = {
         this._fmGateSig = null;
         this.frameMaskSync();
         this._frameMaskDrawBtn();
+        // The Comp tabs draw it in their own overlay (imageViewer_compPanel.js).
+        if (this.compFrameMaskSync) this.compFrameMaskSync();
         const menu = this.container && this.container.querySelector("#frame-mask-menu");
         if (menu && menu._sync) menu._sync();
     },

@@ -2272,6 +2272,65 @@ class CompBrowserTests(unittest.TestCase):
             os.makedirs(SHOTS, exist_ok=True)
         self.assertEqual(self.errors, [])
 
+    def test_the_viewers_framing_mask_is_drawn_over_the_comp(self):
+        """The Viewer's framing mask in the Comp viewer (Sebastian 2026-12-03): its button in the Comp bar, the same
+        state as the Viewer's (ratio, opacity, Shift+G), drawn over the comp's format box under the guides."""
+        pg = self.page()
+        self.new_comp(pg)
+        pg.evaluate(f"() => {{ const e = {self.ED}; const c = e.comp().nodes.find((n) => n.id === 'Constant1'); c.color = [0.5, 0.5, 0.5, 1]; e.comp().nodes.find((n) => n.type === 'output').inputs = ['Constant1']; e.refresh(); }}")
+        pg.wait_for_timeout(400)
+        BAR = f"{self.ED}.stage.closest('.cp-root').querySelector('.mg-bar')"
+        MASK = "__panel.container.querySelector('.cp-over .cp-fmask')"
+        # Off at first: the button is there (right of the viewer's tools), unlit, and nothing over the picture.
+        self.assertEqual(pg.evaluate(f"() => [...{BAR}.children].indexOf({BAR}.querySelector('.cp-fmask-btn')) - [...{BAR}.children].indexOf({BAR}.querySelector('.cp-vtools'))"), 1)
+        self.assertFalse(pg.evaluate(f"() => {BAR}.querySelector('.cp-fmask-btn').classList.contains('on')"))
+        self.assertIsNone(pg.evaluate(f"() => {MASK}"))
+        # A click switches it on (the viewer's default ratio, 2.39:1), lit, over the format box.
+        pg.evaluate(f"() => {BAR}.querySelector('.cp-fmask-btn').click()")
+        pg.wait_for_timeout(200)
+        self.assertTrue(pg.evaluate("() => __panel._frameMask().on"))
+        self.assertTrue(pg.evaluate(f"() => {BAR}.querySelector('.cp-fmask-btn').classList.contains('on')"))
+        got = pg.evaluate(f"""() => {{ const g = {MASK}; const r = g.querySelector('.cp-fmask-line');
+            return {{ ratio: Number(g.dataset.ratio), w: Number(r.getAttribute('width')), h: Number(r.getAttribute('height')),
+                     label: g.querySelector('.cp-fmask-label').textContent, F: {self.ED}.comp().format }}; }}""")
+        self.assertAlmostEqual(got["ratio"], 2.39)
+        self.assertAlmostEqual(got["w"], got["F"]["width"], places=3)
+        self.assertAlmostEqual(got["w"] / got["h"], 2.39, places=3)
+        self.assertEqual(got["label"], "2.39:1")
+        # The picture under the bars is dimmed, the middle is not (pixels of the screen, not of the canvas).
+        shot = pg.screenshot()
+        from PIL import Image
+        import io
+        im = Image.open(io.BytesIO(shot)).convert("RGB")
+        box = pg.evaluate(f"() => {{ const r = {self.ED}.canvas.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }}")
+        pg.evaluate(f"() => {BAR}.querySelector('.cp-fmask-btn').click()")
+        pg.wait_for_timeout(200)
+        im0 = Image.open(io.BytesIO(pg.screenshot())).convert("RGB")
+        top = (int(box[0] + box[2] / 2), int(box[1] + 3))
+        mid = (int(box[0] + box[2] / 2), int(box[1] + box[3] / 2))
+        self.assertLess(sum(im.getpixel(top)), sum(im0.getpixel(top)), (im.getpixel(top), im0.getpixel(top)))
+        self.assertEqual(im.getpixel(mid), im0.getpixel(mid))
+        self.assertIsNone(pg.evaluate(f"() => {MASK}"))
+        # The menu is the viewer's own: a ratio picked there is drawn here at once, and kept for the Viewer.
+        pg.evaluate(f"() => {BAR}.querySelector('.cp-fmask-more').click()")
+        pg.wait_for_timeout(200)
+        self.assertTrue(pg.evaluate("() => !!__panel.container.querySelector('#frame-mask-menu')"))
+        pg.evaluate("() => __panel.container.querySelector('#frame-mask-menu .frame-mask-pick[data-mask=\"0.56\"]').click()")
+        pg.wait_for_timeout(200)
+        self.assertAlmostEqual(pg.evaluate(f"() => Number({MASK}.dataset.ratio)"), 9 / 16, places=3)
+        self.assertEqual(pg.evaluate("() => JSON.parse(localStorage.getItem('imageviewer.viewer.frameMasks')).key"), "0.56")
+        if SHOTS:
+            os.makedirs(SHOTS, exist_ok=True)
+            pg.keyboard.press("Escape")
+            pg.screenshot(path=os.path.join(SHOTS, "comp-frame-mask.png"))
+        # Shift+G over the picture: off again (the graph keeps Shift+G for its grid).
+        pg.evaluate(f"() => {self.ED}.stage.closest('.cp-root').focus()")
+        pg.keyboard.press("Shift+G")
+        pg.wait_for_timeout(200)
+        self.assertFalse(pg.evaluate("() => __panel._frameMask().on"))
+        self.assertIsNone(pg.evaluate(f"() => {MASK}"))
+        self.assertEqual(self.errors, [])
+
     def test_the_graph_in_comfyuis_bottom_panel(self):
         pg = self.page()
         self.new_comp(pg)

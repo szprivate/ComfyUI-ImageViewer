@@ -272,6 +272,8 @@ The **Viewer** menu in the bar holds the tools for looking at the picture. None 
 
 The sampler and the scopes read the preview at its proxy size.
 
+The **framing mask** button right of **Viewer** dims the picture outside an aspect ratio (2.39:1, 16:9, 9:16 or one of your own), over the format's box. It is the picture viewer's mask: the same ratio, opacity, edge line and label, set in the menu under its ▾ or a right-click. <kbd>Shift</kbd>+<kbd>G</kbd> on the picture switches it (on the graph that key is the grid).
+
 Beside **Viewer** are the two controls that say what the picture is looked at in:
 
 - The **channel menu**, named after what is on show (`rgba`, `depth`, `rgba.red`). It lists every layer of the node on show, and under each the channels that are in it. A layer shows as a colour, one channel of it as grey; a layer of one channel is grey either way. <kbd>R</kbd> <kbd>G</kbd> <kbd>B</kbd> <kbd>A</kbd> on the picture pick rgba's channels, and the same key again is back to the colour.
