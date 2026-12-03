@@ -117,7 +117,7 @@ The **⇢** row links the number to another node's with a scale and an offset (i
 | Colour | Grade, ColorCorrect (per-range HSL / RGB, hue wheels, two secondaries), CDL, LUT, HueCurves, Clamp, Log2Lin, ColorMatch, OCIOColorSpace, OCIODisplay |
 | Keying | Keyer, LumaKeyer, ChromaKeyer, DifferenceKeyer, Despill, CoreEdge, EdgeExtend, LightWrap, Erode/Dilate, Premult, Unpremult |
 | Filter and light | Blur, MotionBlur, DepthBlur, Defocus, ZDefocus (depth-channel defocus), Glow, LensFlare, Laplacian, Grain, Degrain, Regrain, Denoise, Sharpen, Median, EdgeDetect, EdgeBlur |
-| Time | Retime (nearest, mix or vector blend), Vectors (optical flow), FrameHold, FrameRange, TimeOffset, AppendClip, TimeBlur |
+| Time | Retime (nearest, mix or vector blend), Vectors (optical flow), FrameHold, FrameRange, TimeOffset, AppendClip, TimeBlur, Cache |
 | Channels | Shuffle, AddChannels, Remove |
 | 3D | Camera, Card, Geometry (cube, sphere, cylinder), Scene, SceneFile, Light, Project, PointCloud, Render, Relight |
 | Deep | DeepRead, DeepFromImage, DeepMerge, DeepHoldout, DeepCrop, DeepFlatten |
@@ -241,6 +241,20 @@ The VFX nodes are the History's **Convert Footage** passes as nodes: **VFX Alpha
 ## Working speed
 
 Every node's result is kept in memory while you work (up to about 640 MB). Changing a node remakes only what lies downstream of it, and a frame you have already seen comes back at once. Each image also knows the box its visible pixels lie in, so a small element, roto shape or blurred patch over a large plate is only worked out inside that box (about eight times faster for a small blurred element over a 1080p plate). When nothing else is happening, the next frames of the picture on screen are rendered ahead. Frames that are ready are marked on the timeline, so playback over them runs at speed. The proxy menu in the bar sets the working resolution; the render is always full size.
+
+### The Cache node
+
+Heavy footage (4K films, deep EXR sequences) is slow to preview mostly because every frame has to be read and shrunk before anything else happens. A **Cache** node (Time category) passes its input on unchanged and keeps every frame that goes through it. A frame it keeps comes back without the footage above it being read or any node above it worked out. So put one under the Reads and the slow nodes you have settled, and keep working below it.
+
+- **Cache all frames** in its Parameters makes the whole frame range through the node now (at the preview's size), with a running count and a Stop button. Otherwise it keeps frames as you look at them and as they are rendered ahead.
+- What it keeps is tied to everything above it: the settings of the nodes upstream, the preview size, the view and the colour transforms. Change something above it and it starts a new set of frames. Changes below it leave the kept frames alone.
+- **store**: *memory* keeps the frames while the page is open. *disk* also writes them to the ComfyUI machine (`~/.comfyui_image_viewer/comp_cache`, or the folder in `IMAGE_VIEWER_COMP_CACHE`, at most `IMAGE_VIEWER_COMP_CACHE_GB` gigabytes, 10 by default, the sets used longest ago going first), so they come back after a reload and the node can hold more than memory.
+- **precision**: *half* stores half floats, half the memory, at most a 1/2048 step off. *float* keeps the numbers exactly.
+- **Clear** forgets the node's frames, in memory and on disk. A file changed on disk under the same name is not noticed, so clear the node after replacing footage.
+- The memory all Cache nodes share is set in **Settings › Comp › Cache node memory** (2 GB by default). The frames used longest ago go first.
+- The timeline marks frames the Cache nodes above the picture keep in blue, under the green marks of frames that are fully ready. The bar along the bottom of the node shows its kept frames: light in memory, darker on disk.
+
+The Cache node only speeds up the preview. A render reads its footage and works out every node itself.
 
 The **GPU** button in the bar (on by default) works the per-pixel nodes on the graphics card: Constant, Merge, Grade, Premult, Unpremult, Transform, Reformat, Crop, Blur, and the mask and mix of any node. Other nodes and footage are still prepared on the CPU and passed in. When you zoom in so that only part of the picture is on screen, only that part is worked out (the region of interest), and panning beyond it works out the new part. A comp that carries extra channels, or has views, stays on the CPU. The info line under the picture shows which path made the frame.
 

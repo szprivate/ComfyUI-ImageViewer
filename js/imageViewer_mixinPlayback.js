@@ -350,8 +350,10 @@ export const PlaybackMixin = {
         if (this._cpOn) {
             const ed = this.compEditor && this.compEditor();
             const kept = ed && ed.cachedFrames ? ed.cachedFrames() : new Set();
+            // Under them, in blue, the frames Cache nodes above the picture keep (no footage read for them).
+            const held = ed && ed.heldFrames ? ed.heldFrames() : new Set();
             const n = this._cpFrameCount();
-            put(n > 1 && kept.size ? this._cacheRunsHtml(n, (d) => kept.has(d)) : '');
+            put(n > 1 ? (held.size ? this._cacheRunsHtml(n, (d) => held.has(d), 'held') : '') + (kept.size ? this._cacheRunsHtml(n, (d) => kept.has(d)) : '') : '');
             return;
         }
         // A 3D tab: the frames every image plane with pictures over time (a plate, a film) holds
@@ -387,7 +389,7 @@ export const PlaybackMixin = {
     },
 
     /** The marks for frames of the timeline (n frames) that `has` says are cached: one element per run. */
-    _cacheRunsHtml(n, has) {
+    _cacheRunsHtml(n, has, cls = '') {
         const bounds = this.getTimelineBounds(n), span = bounds.max - bounds.min;
         if (!(span > 0)) return '';
         // Each frame half a step either side of its position.
@@ -398,7 +400,7 @@ export const PlaybackMixin = {
             let e = d;
             while (e < bounds.max && has(e + 1)) e++;
             const a = d - bounds.min - 0.5, b = e - bounds.min + 0.5;
-            html += `<i style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(3)}%"></i>`;
+            html += `<i${cls ? ` class="${cls}"` : ''} style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(3)}%"></i>`;
             d = e;
         }
         return html;

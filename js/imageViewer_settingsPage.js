@@ -37,7 +37,7 @@ export const LAYOUT = [
     { key: "paint", title: "Paint: Generate workflows", family: "models",
       rows: ["paintWorkflows"] },
     { key: "comp", title: "Comp", family: "canvas",
-      rows: ["ocioConfig"] },
+      rows: ["ocioConfig", "compCacheMB"] },
     { key: "experimental", title: "Experimental", family: "safety", adv: true,
       rows: ["atlasMove"] },
 ];

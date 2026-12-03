@@ -3014,7 +3014,7 @@ def roto_write(m, src, sex, target, premult, defs=None):
 
 
 # Every node that makes a picture from what comes in has an "output" (the page's NO_WRITE / WRITE_PARAM).
-NO_WRITE = {"shuffle", "addchannels", "removechannels", "copy", "channelmerge", "output", "write", "metadata",
+NO_WRITE = {"shuffle", "addchannels", "removechannels", "copy", "channelmerge", "output", "write", "metadata", "cache",
             "dot", "group", "group_input", "group_output", "backdrop", "sticky", "oneview", "joinviews", "anaglyph",
             "sidebyside", "tracker", "planartracker"} | GEO3D | DEEP
 WRITE_PARAM = {"kind": "target", "def": "rgba"}

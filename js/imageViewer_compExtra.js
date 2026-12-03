@@ -94,6 +94,14 @@ export const EXTRA_TYPES = {
         first: { kind: "int", def: 0 }, last: { kind: "int", def: 47 },
         outside: { kind: "enum", def: "hold", choices: ["hold", "black"], help: "Before first and after last: the end frame held, or nothing" },
     } },
+    // A Cache node passes its input on and keeps it per frame (imageViewer_compCache.js; renderNode's `ctx.hold`):
+    // the frames it holds come back without the footage above it being read or anything above it worked.
+    cache: { label: "Cache", cat: "Time", inputs: ["src"], params: {
+        store: { kind: "enum", def: "memory", choices: ["memory", "disk"],
+            help: "memory: kept while the page is open. disk: also written to the ComfyUI machine's disk, so it outlives a reload and holds more than memory" },
+        precision: { kind: "enum", def: "half", choices: ["half", "float"],
+            help: "half: half the memory, a 1/2048 step off (fine for looking); float: the numbers exactly" },
+    } },
     timeoffset: { label: "TimeOffset", cat: "Time", inputs: ["src"], params: {
         offset: { kind: "int", def: 0, help: "+10 shows the input 10 frames later" },
     } },
@@ -395,6 +403,7 @@ export function extraMake(n, f, api) {
     case "edgeextend": return F.edgeExtendImage(src(), { ...p, size: p.size * scale });
     case "lightwrap": { const s = src(); return F.lightWrapImage(s, other(1, s), { ...p, width: p.width * scale, diffuse: p.diffuse * scale }); }
     case "coreedge": return F.coreEdgeImage(src(), { ...p, size: p.size * scale, softness: p.softness * scale });
+    case "cache": return api.X(run(ins[0], f), api.exOf(ins[0], f));
     case "framehold": case "timeoffset": {
         const g = n.type === "framehold" ? holdFrame(n, f) : f - (n.offset || 0);
         return api.X(run(ins[0], g), api.exOf(ins[0], g));
