@@ -95,7 +95,7 @@ import * as D from "./imageViewer_editTimelineData.js";
 import { nodeMediaClips, selectedNodes } from "./imageViewer_sendFromNode.js";
 import { setEditIcon } from "./imageViewer_editIcons.js";
 import { SOURCE_BUTTONS, SOURCE_ID } from "./imageViewer_editSource.js";
-import { canvasContext, exportTarget, notice, openExportDialog, openFilePicker } from "./imageViewer_exportUI.js";
+import { canvasContext, exportTarget, notice, openExportDialog, openSaveAsDialog, shownWhere } from "./imageViewer_exportUI.js";
 
 const DOCK_ID = "editTimeline";
 const EDGE_PX = 7;          // how close to a block's end a press is a trim
@@ -3059,13 +3059,6 @@ export const EditTimelineMixin = {
         const ui = this._editTlUi, cut = this._editTlCut;
         if (!ui || !cut) return;
         if (ui.dialog && ui.dialog.isConnected) ui.dialog.remove();
-        const doc = ui.body.ownerDocument;
-        const el = (tag, cls, text) => {
-            const n = doc.createElement(tag);
-            if (cls) n.className = cls;
-            if (text !== undefined) n.textContent = text;
-            return n;
-        };
         const file = this.editTlFilePath();
         const stem = file ? file.split(/[\\/]/).pop().replace(/\.otio$/i, "") : (cut.name || "cut");
         let start = file ? file.replace(/[\\/][^\\/]*$/, "") : "";
@@ -3073,78 +3066,35 @@ export const EditTimelineMixin = {
             const where = await exportTarget("edit", stem, "otio", canvasContext());
             if (where && where.path) start = where.path.replace(/[\\/][^\\/]*$/, "");
         }
-        const box = el("div", "edit-dialog edit-saveas");
-        const head = el("div", "edit-dialog-head");
-        const close = el("button", "edit-btn", "\u2715");
-        close.title = "Close (Esc)";
-        head.append(el("span", "edit-dialog-title", "Save cut as\u2026"), close);
-        const name = el("input", "edit-saveas-name");
-        name.value = stem;
-        name.spellcheck = false;
-        const folder = el("input", "edit-saveas-folder");
-        folder.value = start;
-        folder.spellcheck = false;
-        const browse = el("button", "edit-btn edit-saveas-browse", "Browse\u2026");
-        const row = (label, ...parts) => { const r = el("label", "edit-saveas-row"); r.append(el("span", "", label), ...parts); return r; };
-        const go = el("button", "edit-btn primary edit-saveas-go", "Save");
-        const yes = el("button", "edit-btn edit-saveas-yes", "Overwrite");
-        yes.style.display = "none";
-        const note = el("div", "edit-none edit-saveas-note", "Saved as .otio. The file it was opened from stays as it is; a later Save writes to the new one.");
-        const shut = () => { box.remove(); ui.dialog = null; };
-        const send = async (overwrite) => {
-            go.disabled = yes.disabled = true;
-            yes.style.display = "none";
-            note.textContent = "Saving\u2026";
-            let res = null, data = null, said = "";
-            try {
-                res = await api.fetchApi("/imageviewer/timeline_save_as", {
-                    method: "POST", headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ name: name.value, folder: folder.value, overwrite, edit: D.toSave(this._editTlCut),
-                                           ...(this._editTlSaved && this._editTlTarget ? { source: this._editTlTarget } : {}) }),
-                });
-                if (res.status === 409) data = await res.json();
-                else if (res.ok) data = await res.json();
-                else said = (res.status === 404 || res.status === 405) ? "this ComfyUI does not know Save cut as yet: restart it" : await res.text();
-            } catch (e) { said = String((e && e.message) || e); }
-            go.disabled = yes.disabled = false;
-            if (res && res.status === 409 && data) {
-                note.textContent = `${String(data.path || "").split(/[\\/]/).pop()} is there already. Overwrite it?`;
-                yes.style.display = "";
-                return;
-            }
-            if (!data || !data.edit) {
-                note.textContent = "Not saved: " + String(said || "no answer").replace(/^not saved:\s*/i, "");
-                note.classList.add("error");
-                return;
-            }
-            shut();
-            this._editTlSavedTo(data, "saved as " + (data.file || ""));
-            const label = String(data.file || "").replace(/\.otio$/i, "");
-            if (label && this._editTlTab && this.tabLabels) {
-                this.tabLabels[this._editTlTab] = "\u2702 " + label;
-                if (this._rebuildTabBar) this._rebuildTabBar(null);
-            }
-        };
-        close.addEventListener("click", shut);
-        go.addEventListener("click", () => send(false));
-        yes.addEventListener("click", () => send(true));
-        browse.addEventListener("click", (e) => {
-            e.preventDefault();
-            this._editTlPicker({ id: "cut_folder", title: "Save cut as\u2026 into", kind: "edit", start: folder.value, folder: true, exts: [".otio"], go: "This folder",
-                onPick: async ([f]) => { folder.value = f.path; return { ok: true }; } });
+        // The shared Save as dialog (imageViewer_exportUI.js): the folder browser, New folder, a name.
+        const saved = openSaveAsDialog(this.container, {
+            title: "Save cut as", id: "cut_folder", kind: "edit", name: stem, suffix: ".otio", start, exts: [".otio"],
+            note: "The file it was opened from stays as it is; a later Save writes to the new one.",
+            onSave: async ({ folder, name, overwrite }) => {
+                let res = null, data = null, said = "";
+                try {
+                    res = await api.fetchApi("/imageviewer/timeline_save_as", {
+                        method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ name, folder, overwrite, edit: D.toSave(this._editTlCut),
+                                               ...(this._editTlSaved && this._editTlTarget ? { source: this._editTlTarget } : {}) }),
+                    });
+                    if (res.status === 409) data = await res.json();
+                    else if (res.ok) data = await res.json();
+                    else said = (res.status === 404 || res.status === 405) ? "this ComfyUI does not know Save cut as yet: restart it" : await res.text();
+                } catch (e) { said = String((e && e.message) || e); }
+                if (res && res.status === 409 && data) return { ok: false, exists: true, path: data.path };
+                if (!data || !data.edit) return { ok: false, message: said || "no answer" };
+                this._editTlSavedTo(data, "saved as " + (data.file || ""));
+                const label = String(data.file || "").replace(/\.otio$/i, "");
+                if (label && this._editTlTab && this.tabLabels) {
+                    this.tabLabels[this._editTlTab] = "\u2702 " + label;
+                    if (this._rebuildTabBar) this._rebuildTabBar(null);
+                }
+                return { ok: true, path: data.path || data.file };
+            },
         });
-        box.addEventListener("pointerdown", (e) => e.stopPropagation());
-        box.addEventListener("keydown", (e) => {
-            e.stopPropagation();
-            if (e.key === "Escape") { e.preventDefault(); shut(); }
-            else if (e.key === "Enter") { e.preventDefault(); send(false); }
-        });
-        box.append(head, row("Name", name), row("Folder", folder, browse), go, yes, note);
-        ui.body.append(box);
-        this._editTlCentre(box);
-        ui.dialog = box;
-        name.focus();
-        name.select();
+        this._editTlCentreShade("saveas-dlg");
+        return saved;
     },
 
     /** A saved cut, by its file: its tab if it is open, else a new one. */
@@ -3225,7 +3175,7 @@ export const EditTimelineMixin = {
         this.editTlRefresh();
         notice("success", "Film exported" + (left ? ` - without its ${left} text${left === 1 ? "" : "s"}` : "")
                           + (got.sound === false ? " - no sound in it" : ""),
-               "output/" + (got.relative || got.name));
+               shownWhere(got.relative || got.name));
         // Sound that would not decode is silent in the film: say whose, never quietly.
         if (Array.isArray(got.unheard) && got.unheard.length) notice("warn", "Exported without some of its sound", got.unheard.join(" / "));
         else if (got.sound === false && this._editTlHasAnySound()) {

@@ -11,7 +11,7 @@
 import * as S from "./imageViewer_scene3d.js";
 import { RENDER_SHADING, cleanShading } from "./imageViewer_shadingModes.js";
 import { drawHud, hudFields } from "./imageViewer_playblastHud.js";
-import { notice } from "./imageViewer_exportUI.js";
+import { notice, saveInRow } from "./imageViewer_exportUI.js";
 
 const SCALES = [25, 50, 75, 100];
 const FORMATS = [["mp4", "MP4 (H.264)"], ["mov", "MOV"], ["webm", "WebM (VP9)"]];
@@ -140,7 +140,8 @@ export const PrevizPlayblastMixin = {
         foot.append(cancel, go);
         box.append(head, row("Camera", camera), row("Frames", rangeWrap), row("Size", scale), row("Format", format),
                    row("Shading", shading), row("HUD", hudWrap), row("Note", note),
-                   el("div", "rd-summary", "Lands in the History; output/previz/…_playblast, next version."),
+                   saveInRow(host, { group: "previz", kind: "video" }),
+                   el("div", "rd-summary", "Lands in the History, as the next version: output/previz/…_playblast, or the folder picked."),
                    progress, message, foot);
         shade.append(box);
         host.append(shade);

@@ -1482,7 +1482,7 @@ try:
                                                    folder_paths.get_output_directory(),
                                                    body.get("context"), body.get("version"))
                 where = dict(where, relative=seq["relative"], exists=False)
-            return web.json_response({k: where[k] for k in ("relative", "version", "layout", "exists")})
+            return web.json_response({k: where[k] for k in ("relative", "version", "layout", "exists", "folder", "path")})
 
         async def _imageviewer_export_places(request):
             """The folders a kind of file is looked for in (export_rules.places):
@@ -1500,6 +1500,47 @@ try:
             except (ValueError, TypeError) as exc:
                 return web.Response(status=400, text=str(exc))
             return web.json_response({"places": found})
+
+        async def _imageviewer_new_folder(request):
+            """Make a folder from a save / export / open dialog: POST ``{parent, name}``.
+
+            Only inside the folders the viewer may open (path_access.is_allowed, the
+            parent and the new folder both), one level, a plain name (no slashes, no
+            leading dot). Answers ``{path, made}``; a folder already there is answered
+            as it is (``made: false``). Never widens what the viewer may open.
+            """
+            ok, why = path_access.same_origin(request)
+            if not ok:
+                return web.json_response({"error": why}, status=403)
+            try:
+                body = await request.json()
+            except Exception:
+                body = None
+            if not isinstance(body, dict):
+                return web.json_response({"error": "the request is not an object"}, status=400)
+            parent = str(body.get("parent") or "").strip()
+            name = re.sub(r"\s+", " ", str(body.get("name") or "")).strip()
+            if not parent or not os.path.isabs(parent):
+                return web.json_response({"error": "the folder to make it in must be a full path"}, status=400)
+            if (not name or name in (".", "..") or name.startswith(".") or len(name) > 120
+                    or re.search(r'[\\/:*?"<>|\x00-\x1f]', name)):
+                return web.json_response({"error": "a folder name may not be empty, start with a dot "
+                                                   "or hold / \\ : * ? \" < > |"}, status=400)
+            parent = os.path.abspath(parent)
+            path = os.path.join(parent, name)
+            if not path_access.is_allowed(parent) or not path_access.is_allowed(path):
+                return web.json_response({"error": path_access.refusal(parent)}, status=403)
+            if not os.path.isdir(parent):
+                return web.json_response({"error": f"{parent} is not a folder"}, status=404)
+            if os.path.isdir(path):
+                return web.json_response({"path": path, "made": False})
+            if os.path.exists(path):
+                return web.json_response({"error": f"there is a file called {name} there"}, status=409)
+            try:
+                os.mkdir(path)
+            except OSError as exc:
+                return web.json_response({"error": str(exc)}, status=500)
+            return web.json_response({"path": path, "made": True})
 
         async def _imageviewer_export_view(request):
             """Export what is on screen (export_view.py): the frame being looked
@@ -2815,6 +2856,7 @@ try:
             except ValueError as e:
                 return web.json_response({"error": str(e)}, status=400)
 
+            kind = None
             try:
                 out_dir = folder_paths.get_output_directory()
                 if data.get("name"):
@@ -2827,6 +2869,9 @@ try:
                     fpath, fname = where["path"], os.path.basename(where["path"])
                     full_output_folder = where["folder"]
                     subfolder = os.path.dirname(where["relative"])
+                    place = where.get("place")
+                    if where.get("layout") == "folder":           # a folder picked in the dialog
+                        kind, subfolder = (place["type"], place["subfolder"]) if place else ("", "")
                 else:
                     # An older page: ./output/annotations/, counted as ComfyUI counts
                     # (get_save_image_path honours a subfolder in the prefix).
@@ -2847,7 +2892,7 @@ try:
             return web.json_response({
                 "filename": fname,
                 "subfolder": subfolder or "",
-                "type": "output",
+                "type": kind if kind is not None else "output",
                 "path": os.path.abspath(fpath),
             })
 
@@ -3775,6 +3820,8 @@ try:
         _safe_add("POST", "/api/imageviewer/timeline_render", _imageviewer_timeline_render)
         _safe_add("GET", "/imageviewer/export_options", _imageviewer_export_options)
         _safe_add("GET", "/api/imageviewer/export_options", _imageviewer_export_options)
+        _safe_add("POST", "/imageviewer/new_folder", _imageviewer_new_folder)
+        _safe_add("POST", "/api/imageviewer/new_folder", _imageviewer_new_folder)
         _safe_add("POST", "/imageviewer/export_target", _imageviewer_export_target)
         _safe_add("POST", "/api/imageviewer/export_target", _imageviewer_export_target)
         _safe_add("POST", "/imageviewer/export_places", _imageviewer_export_places)

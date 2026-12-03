@@ -15,7 +15,7 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
 import { RENDER_SHADING, cleanShading } from "./imageViewer_shadingModes.js";
-import { canvasContext, exportTarget, notice } from "./imageViewer_exportUI.js";
+import { exportContext, exportTarget, notice, saveInRow } from "./imageViewer_exportUI.js";
 
 // What a container holds is one rule for the whole viewer (export_rules.py): MOV
 // is ProRes unless H.264 is picked, so the label no longer names a codec for it.
@@ -239,6 +239,7 @@ export const PrevizRenderMixin = {
             row("Include", includeWrap),
             section("Shot"),
             row("Name", name, where),
+            saveInRow(this.container, { group: "previz", kind: "video" }),
             row("Format", format),
             qualityRow,
             row("Range", rangeWrap),
@@ -297,9 +298,9 @@ export const PrevizRenderMixin = {
             (doc.defaultView || window).setTimeout(async () => {
                 if (asked !== whereAsked) return;
                 const t = await exportTarget(isVideo ? "video" : "frame", s.name, isVideo ? s.format : "png",
-                                             canvasContext(), null, !isVideo);
+                                             exportContext("previz"), null, !isVideo);
                 if (asked === whereAsked && box.isConnected) {
-                    where.textContent = t ? `→ output/${t.relative}` : "";
+                    where.textContent = t ? (t.layout === "folder" ? `→ ${t.path}` : `→ output/${t.relative}`) : "";
                     where.title = "The next version: an earlier render is never written over.";
                 }
             }, 180);
@@ -438,14 +439,14 @@ export const PrevizRenderMixin = {
                     const pub = await fetch(api.apiURL("/imageviewer/previz_publish"), {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ name, context: canvasContext() }),
+                        body: JSON.stringify({ name, context: exportContext("previz") }),
                     });
                     const info = await pub.json().catch(() => ({}));
                     if (pub.ok && info.dir) {
                         firstPath = info.path || firstPath;
                         framesDir = info.dir;
                         result.landed = info.paths || [firstPath];
-                        kept = "output/" + info.relative;
+                        kept = /^([a-z]:)?\//i.test(info.relative || "") ? info.relative : "output/" + info.relative;
                     }
                 } catch (_) { /* they are still where they were uploaded */ }
                 result.message = `Wrote ${done} PNG${done === 1 ? "" : "s"}: ${kept}`;
@@ -459,12 +460,13 @@ export const PrevizRenderMixin = {
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ name, fps, format: st.format, quality: st.quality,
                                            codec: st.format === "mov" ? (st.codec || "prores") : "",
-                                           rule: true, context: canvasContext() }),
+                                           rule: true, context: exportContext("previz") }),
                 });
                 const encData = await enc.json().catch(() => ({}));
                 if (!enc.ok) throw new Error(encData.error || `the server answered ${enc.status}`);
                 moviePath = encData.path || null;
-                result.where = "output/" + (encData.relative || `previz/${name}.${st.format}`);
+                result.where = /^([a-z]:)?\//i.test(encData.relative || "") ? encData.relative
+                    : "output/" + (encData.relative || `previz/${name}.${st.format}`);
                 result.landed = moviePath ? [moviePath] : null;
                 result.message = `Wrote ${result.where}, ${done} frames long.`;
                 view._setStatus(result.message);

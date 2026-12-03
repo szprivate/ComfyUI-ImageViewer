@@ -18,7 +18,7 @@
 // from a snapshot of the picture (/imageviewer/paint/snapshot), to put the result back with edit_image.
 import { api } from "../../scripts/api.js";
 import { createPaintEditor, PAINT_KEYS } from "./imageViewer_paintEditor.js";
-import { notice, openFilePicker, openExportDialog, canvasContext } from "./imageViewer_exportUI.js";
+import { notice, openFilePicker, openExportDialog, openSaveAsDialog, canvasContext } from "./imageViewer_exportUI.js";
 import { addRecentDoc } from "./imageViewer_recentDocs.js";
 import { queueWithAuth } from "./imageViewer_comfyAuth.js";
 import { maskBBox, composite } from "./imageViewer_paintData.js";
@@ -493,87 +493,37 @@ export const PaintPanelMixin = {
         const cur = rec.path || "";
         const dirOf = (p) => String(p || "").replace(/[\\/][^\\/]*$/, "");
         const stem = cur ? baseOf(cur).replace(/\.[^.]+$/, "") : (ed.doc.name || "paint");
-        let start = cur && /\.(ora|psd)$/i.test(cur) ? dirOf(cur) : "";
-        if (!start) {
-            try {
-                // Where pictures of this kind are kept: the shot's paint folder, else the viewer's own.
-                const res = await api.fetchApi("/imageviewer/export_places", { method: "POST", headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ kind: "paint", context: canvasContext() }) });
-                const places = res.ok ? ((await res.json()).places || []) : [];
-                if (places[0] && places[0].path) start = places[0].path;
-            } catch (_) { /* typed by hand then */ }
-        }
-        const el = (tag, cls, props) => ed.el(tag, cls, props);
-        const shade = el("div", "paint-dlg-shade");
-        const box = el("div", "paint-dlg paint-saveas");
-        box.append(el("h3", "", { text: "Save as" }));
-        const field = (label, ...parts) => { const r = el("div", "paint-field"); r.append(el("label", "", { text: label }), ...parts); box.append(r); return r; };
-        const name = el("input", "paint-saveas-name", { type: "text", value: stem, spellcheck: false });
-        field("Name", name);
-        const fmt = el("select", "paint-saveas-format");
-        fmt.append(el("option", "", { value: "ora", text: "OpenRaster (.ora) - everything kept" }),
-                   el("option", "", { value: "psd", text: "Photoshop (.psd) - adjustments baked" }));
-        fmt.value = cur && /\.psd$/i.test(cur) ? "psd" : "ora";
-        field("Format", fmt);
-        const folder = el("input", "paint-saveas-folder", { type: "text", value: start, spellcheck: false });
-        const browse = el("button", "paint-btn paint-saveas-browse", { type: "button", text: "Browse\u2026" });
-        field("Folder", folder, browse);
-        const note = el("div", "note paint-saveas-note", { text: "The tab works on the new file from then on; the file it came from stays as it is." });
-        box.append(note);
-        const go = el("div", "go");
-        const cancel = el("button", "paint-btn", { type: "button", text: "Cancel" });
-        const over = el("button", "paint-btn paint-saveas-over", { type: "button", text: "Overwrite" });
-        over.style.display = "none";
-        const ok = el("button", "paint-btn on paint-saveas-go", { type: "button", text: "Save" });
-        go.append(cancel, over, ok);
-        box.append(go);
-        shade.append(box);
-        const shut = () => shade.remove();
-        const send = async (overwrite) => {
-            ok.disabled = over.disabled = true;
-            over.style.display = "none";
-            note.classList.remove("error");
-            note.textContent = "Saving\u2026";
-            try {
-                const s = await this._paintSync(rec);
-                const res = await postJson("/imageviewer/paint/save_as", { token: rec.token, meta: s.meta, keep: s.keep, folder: folder.value,
-                                                                          name: name.value, format: fmt.value, overwrite });
-                shut();
-                rec.path = res.path;
-                addRecentDoc("paint", res.path);
-                ed.markSaved();
-                this._paintSmartBack(rec);
-                this._paintRelabel(rec, res.path);
-                notice("success", "Saved", res.path + (res.notes && res.notes.length ? " - " + res.notes.join("; ") : ""));
-                this._paintLanded(res.path);
-            } catch (e) {
-                ok.disabled = over.disabled = false;
-                if (e.status === 409 && e.data && e.data.exists) {
-                    note.textContent = `${baseOf(e.data.path)} is there already. Overwrite it?`;
-                    over.style.display = "";
-                    return;
+        let fmt = null;
+        // The shared Save as dialog (imageViewer_exportUI.js): the folder browser, New folder, a name, the format.
+        return openSaveAsDialog(this.container, {
+            title: "Save picture as", id: "paintSaveAs", kind: "paint", name: stem,
+            start: cur && /\.(ora|psd)$/i.test(cur) ? dirOf(cur) : "", exts: [".ora", ".psd"],
+            rows: ({ select, row }) => {
+                fmt = select([["ora", "OpenRaster (.ora) - everything kept"], ["psd", "Photoshop (.psd) - adjustments baked"]],
+                             cur && /\.psd$/i.test(cur) ? "psd" : "ora");
+                fmt.classList.add("paint-saveas-format");
+                return [row("Format", fmt)];
+            },
+            note: "The tab works on the new file from then on; the file it came from stays as it is.",
+            onSave: async ({ folder, name, overwrite }) => {
+                try {
+                    const s = await this._paintSync(rec);
+                    const res = await postJson("/imageviewer/paint/save_as", { token: rec.token, meta: s.meta, keep: s.keep, folder,
+                                                                              name, format: fmt.value, overwrite });
+                    rec.path = res.path;
+                    addRecentDoc("paint", res.path);
+                    ed.markSaved();
+                    this._paintSmartBack(rec);
+                    this._paintRelabel(rec, res.path);
+                    notice("success", "Saved", res.path + (res.notes && res.notes.length ? " - " + res.notes.join("; ") : ""));
+                    this._paintLanded(res.path);
+                    return { ok: true, path: res.path };
+                } catch (e) {
+                    if (e.status === 409 && e.data && e.data.exists) return { ok: false, exists: true, path: e.data.path };
+                    return { ok: false, message: String(e.message || e) };
                 }
-                note.textContent = "Not saved: " + String(e.message || e);
-                note.classList.add("error");
-            }
-        };
-        cancel.addEventListener("click", shut);
-        ok.addEventListener("click", () => send(false));
-        over.addEventListener("click", () => send(true));
-        browse.addEventListener("click", () => openFilePicker(this.container, {
-            id: "paintSaveAs", title: "Save as\u2026 into", kind: "paint", start: folder.value, folder: true,
-            exts: [".ora", ".psd"], go: "This folder",
-            onPick: async ([f]) => { if (f && f.path) folder.value = f.path; return { ok: true }; },
-        }));
-        box.addEventListener("keydown", (e) => {
-            e.stopPropagation();
-            if (e.key === "Escape") { e.preventDefault(); shut(); }
-            else if (e.key === "Enter" && e.target.tagName !== "SELECT") { e.preventDefault(); send(false); }
+            },
         });
-        shade.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (e.target === shade) shut(); });
-        ed.box.append(shade);
-        setTimeout(() => { name.focus(); name.select(); }, 0);
-        return shade;
     },
 
     /** The tab's name after the file it works on now. */

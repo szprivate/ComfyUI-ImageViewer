@@ -26,7 +26,7 @@ import { PrevizOutlinerMixin } from "./imageViewer_previzOutliner.js";
 import { createOutlinerInstance } from "./imageViewer_previzOutlinerInstance.js";
 import { PrevizUsdMixin } from "./imageViewer_previzUsd.js";
 import { PrevizShadeMixin } from "./imageViewer_previzShade.js";
-import { notice, canvasContext, openExportDialog, openFilePicker } from "./imageViewer_exportUI.js";
+import { notice, canvasContext, openExportDialog, openFilePicker, shownWhere } from "./imageViewer_exportUI.js";
 
 /** The scale that makes an FBX in `unitScaleFactor` cm units metres (1 when it already is, or says nothing). */
 export function fbxMetreScale(unitScaleFactor) {
@@ -2076,7 +2076,7 @@ export const PrevizMixin = {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return { ok: false, message: `Could not save: ${data.error || res.status}` };
         const notes = [...(data.notes || []), ...extra.skipped.map((n) => `${n}: too big to send, kept as a path only`)];
-        return { ok: true, where: "output/" + (data.relative || data.name), notes };
+        return { ok: true, where: shownWhere(data.relative || data.name), notes };
     },
 
     /**

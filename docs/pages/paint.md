@@ -65,7 +65,7 @@ Only workflows whose nodes are installed are offered. Missing model files are li
 | Command | Result |
 |---|---|
 | Save (<kbd>Ctrl</kbd>+<kbd>S</kbd>) | An `.ora` is saved in place; an image, `.psd` or new canvas is saved as the next version |
-| Save as… | Name, format (`.ora` or `.psd`) and folder |
+| Save as… | Name, format (`.ora` or `.psd`) and folder, picked in the shared folder browser (New folder there too) |
 | Export… | PNG, JPEG, WebP, TIFF or PSD; adjustment layers are baked into a PSD |
 
 New `.ora` / `.psd` files are added to the History. agentY can edit the open image, including unsaved changes.

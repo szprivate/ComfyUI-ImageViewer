@@ -16,6 +16,7 @@
 import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import { FALLBACK_OPTIONS, cleanName, codecFor, contextFromNodes, videoChoices } from "./imageViewer_exportData.js";
+import { folderBrowser, rememberFolder, rememberedFolder } from "./imageViewer_fileBrowse.js";
 
 export { cleanName, contextFromNodes };
 
@@ -30,6 +31,13 @@ export function canvasContext() {
         }));
         return contextFromNodes(nodes);
     } catch (_) { return null; }
+}
+
+/** A path as an export reports it: under ComfyUI's output folder ("output/…"), or in full
+ *  when it was saved into a folder picked elsewhere. */
+export function shownWhere(relative) {
+    const rel = String(relative || "");
+    return /^([a-z]:)?\//i.test(rel) ? rel : "output/" + rel;
 }
 
 // ── how it went ──────────────────────────────────────────────────────────────
@@ -72,6 +80,74 @@ export async function exportTarget(kind, name, ext, context, version, sequence) 
         });
         return res.ok ? await res.json() : null;
     } catch (_) { return null; }
+}
+
+// ── where it is saved: the usual place, or a folder picked ───────────────────
+
+/** The folder picked for exports of `group` (an export dialog's kind, or "previz" for
+ *  the 3D space's renders), or "" when they go to the usual place (export_rules). */
+export function chosenFolder(group) {
+    try {
+        if (localStorage.getItem("imageviewer.saveIn." + group) !== "folder") return "";
+    } catch (_) { return ""; }
+    return rememberedFolder("export." + group);
+}
+
+/** The context an export of `group` sends: the canvas's shot, and the folder picked if any
+ *  (export_rules.target reads `folder`). */
+export function exportContext(group, base = canvasContext()) {
+    const folder = chosenFolder(group);
+    return folder ? { ...(base || {}), folder } : base;
+}
+
+/**
+ * A "Save in" row for a form that is not the export dialog (the render settings, the
+ * playblast): the usual place, or a folder picked with the shared folder picker. What
+ * is chosen is kept per `group` and read back by exportContext(group).
+ */
+export function saveInRow(host, { group, kind, label = "Save in" } = {}) {
+    const doc = host.ownerDocument;
+    const el = (tag, cls, text) => {
+        const n = doc.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        return n;
+    };
+    const r = el("div", "rd-row export-savein-row");
+    const sel = el("select", "rd-in export-savein");
+    for (const [v, t] of [["rule", "The usual place (next version)"], ["folder", "A folder I pick\u2026"]]) {
+        sel.append(Object.assign(el("option"), { value: v, textContent: t }));
+    }
+    const shown = el("span", "rd-hint export-savein-path");
+    const change = el("button", "rd-btn export-savein-change", "Change\u2026");
+    change.type = "button";
+    const sync = () => {
+        const f = chosenFolder(group);
+        sel.value = f ? "folder" : "rule";
+        shown.textContent = f || "";
+        shown.title = f ? "Saved here as the next version: nothing is written over" : "";
+        change.style.display = f ? "" : "none";
+    };
+    const pick = () => openFilePicker(host, {
+        id: "export." + group, title: "Save in", kind: kind || "", folder: true, go: "This folder",
+        start: rememberedFolder("export." + group),
+        onPick: async ([f]) => {
+            try { localStorage.setItem("imageviewer.saveIn." + group, "folder"); } catch (_) { /* this time only */ }
+            rememberFolder("export." + group, f.path);
+            sync();
+            return { ok: true };
+        },
+    });
+    sel.addEventListener("change", () => {
+        if (sel.value === "rule") {
+            try { localStorage.setItem("imageviewer.saveIn." + group, "rule"); } catch (_) { /* this time only */ }
+            sync();
+        } else { sync(); pick(); }
+    });
+    change.onclick = pick;
+    r.append(el("span", "rd-label", label), sel, change, shown);
+    sync();
+    return r;
 }
 
 // ── the dialog ───────────────────────────────────────────────────────────────
@@ -154,9 +230,43 @@ export async function openExportDialog(host, spec) {
     const foot = el("div", "rd-row export-foot");
     foot.append(cancel, go);
 
+    // Save in: the usual place (export_rules: the shot's folder, else the viewer's,
+    // the next version) or a folder picked in the shared browser - inside what the
+    // viewer may open (Sebastian 2026-12-03: "give no option of choosing the path").
+    const canPick = !spec.plain && spec.where !== false && spec.folderChoice !== false;
+    const saveInKey = "imageviewer.saveIn." + (spec.kind || "export");
+    let saveIn = "rule";
+    try { if (canPick && localStorage.getItem(saveInKey) === "folder") saveIn = "folder"; } catch (_) { /* rule */ }
+    const saveInSel = select([["rule", "The usual place (next version)"], ["folder", "A folder I pick\u2026"]], saveIn);
+    saveInSel.classList.add("export-savein");
+    const fbMessage = el("div", "rd-message");
+    let fb = null;
+    const fbStart = async () => {
+        if (fb) return;
+        fb = folderBrowser(doc, {
+            exts: [], id: "export." + (spec.kind || "export"), newFolder: true, files: "show",
+            onChange: () => syncWhere(),
+            onFileClick: (f) => { name.value = cleanName(f.name.replace(/(_v\d{3,})?\.[^.]+$/i, ""), name.value); syncWhere(); },
+            onError: (t) => { fbMessage.textContent = t; fbMessage.classList.toggle("error", !!t); },
+        });
+        fbWrap.append(fb.root, fbMessage);
+        const places = spec.kind ? await exportPlaces(spec.kind, context) : [];
+        fb.jumpTo(places);
+        await fb.start([rememberedFolder("export." + (spec.kind || "export")), ...places.map((pl) => pl.path)]);
+    };
+    const fbWrap = el("div", "export-browse");
+    const syncSaveIn = () => {
+        const on = saveInSel.value === "folder";
+        fbWrap.style.display = on ? "" : "none";
+        box.classList.toggle("pick-box", on);
+        if (on) fbStart();
+        try { localStorage.setItem(saveInKey, saveInSel.value); } catch (_) { /* remembered for this time only */ }
+    };
+
     box.append(head);
     if (!spec.plain) box.append(row("Name", name), row("Format", format, codecWrap, spec.fixed ? "" : qualityWrap));
     for (const extra of (spec.rows ? spec.rows(make) : [])) box.append(extra);
+    if (canPick) box.append(row("Save in", saveInSel), fbWrap);
     if (spec.where !== false) box.append(row("Goes to", where));
     if (spec.note) box.append(el("div", "rd-hint export-note", spec.note));
     box.append(progress, message, foot);
@@ -166,6 +276,7 @@ export async function openExportDialog(host, spec) {
     let busy = false;
     let asked = 0;
     let picked = "";
+    const picked_folder = () => (canPick && saveInSel.value === "folder" && fb && fb.here().path) || "";
     const read = () => {
         const choice = choices.find((c) => c.format === format.value);
         return {
@@ -174,7 +285,7 @@ export async function openExportDialog(host, spec) {
             ext: format.value,
             codec: spec.fixed ? "" : codecFor(choice, codec.value),
             quality: spec.fixed ? "" : quality.value,
-            context,
+            context: picked_folder() ? { ...(context || {}), folder: picked_folder() } : context,
         };
     };
     // The codec menu follows the format; a format with one codec has nothing to choose.
@@ -196,9 +307,19 @@ export async function openExportDialog(host, spec) {
         win.setTimeout(async () => {
             if (mine !== asked) return;
             const v = read();
-            const t = await exportTarget(spec.kind, v.name, v.ext, context);
+            if (canPick && saveInSel.value === "folder" && !picked_folder()) {
+                where.textContent = "Pick a folder above";
+                where.title = "";
+                return;
+            }
+            const t = await exportTarget(spec.kind, v.name, v.ext, v.context);
             if (mine !== asked || !shade.isConnected) return;
-            where.textContent = t ? "output/" + t.relative : "ComfyUI's output folder";
+            if (t && t.layout === "folder") {
+                where.textContent = t.path || t.relative;
+                where.title = "In the folder picked above, as the next version: nothing there is written over.";
+                return;
+            }
+            where.textContent = t ? shownWhere(t.relative) : "ComfyUI's output folder";
             where.title = t && t.layout === "shot"
                 ? `In the shot's folder (${context && context.source ? context.source + " node" : "the canvas"} names it). Version ${t.version}: the next one free.`
                 : "No sequence and shot on the canvas, so it goes to the viewer's own folder. An AYON context or Set Path node on the canvas puts it with the shot.";
@@ -207,6 +328,7 @@ export async function openExportDialog(host, spec) {
     const close = () => { if (!busy || spec.background) shade.remove(); };
 
     codec.addEventListener("change", () => { picked = codec.value; });
+    saveInSel.addEventListener("change", () => { syncSaveIn(); syncWhere(); });
     format.addEventListener("change", () => { syncCodec(); syncWhere(); });
     name.addEventListener("input", syncWhere);
     // Nothing typed here is a hotkey - neither the viewer's nor ComfyUI's.
@@ -219,6 +341,11 @@ export async function openExportDialog(host, spec) {
     x.onclick = cancel.onclick = close;
     go.onclick = async () => {
         if (busy) return;
+        if (canPick && saveInSel.value === "folder" && !picked_folder()) {
+            message.textContent = "Pick a folder to save in, or choose the usual place.";
+            message.classList.add("error");
+            return;
+        }
         busy = true;
         const fields = [...box.querySelectorAll("input, select, button")];
         fields.forEach((n) => { n.disabled = true; });
@@ -246,6 +373,7 @@ export async function openExportDialog(host, spec) {
     };
 
     syncCodec();
+    if (canPick) syncSaveIn();
     syncWhere();
     // The name takes the focus, unless a field of the dialog already has it
     // (typed into in the frame before: that would move the typing elsewhere).
@@ -270,24 +398,67 @@ export async function exportPlaces(kind, context) {
     } catch (_) { return []; }
 }
 
-const _remembered = (id) => {
-    try { return localStorage.getItem("imageviewer.pick." + id) || ""; } catch (_) { return ""; }
-};
-const _remember = (id, dir) => {
-    try { localStorage.setItem("imageviewer.pick." + id, dir); } catch (_) { /* a private window: start over next time */ }
-};
-const _size = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B");
+// Files a picker may take from this computer: they are copied into ComfyUI's
+// input folder (/imageviewer/timeline_upload, pictures / films / sound only),
+// then picked from there like any other.
+const UPLOADABLE = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".exr", ".avif",
+    ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac"]);
+
+/** Copy files chosen with the browser's own file dialog into ComfyUI's input folder. */
+async function _upload(files, onProgress) {
+    const out = [];
+    let i = 0;
+    for (const f of files) {
+        i++;
+        if (onProgress) onProgress(`Copying ${f.name} (${i} of ${files.length})\u2026`);
+        const form = new FormData();
+        form.append("file", f, f.name);
+        const res = await api.fetchApi("/imageviewer/timeline_upload", { method: "POST", body: form });
+        if (!res.ok) throw new Error(`${f.name}: ${(await res.text().catch(() => "")) || "HTTP " + res.status}`);
+        const got = await res.json();
+        const ext = (String(got.name || f.name).match(/\.[^.]+$/) || [""])[0].toLowerCase();
+        out.push({ name: got.name || f.name, path: got.path, ext, kind: "" });
+    }
+    return out;
+}
+
+/** The dialog's frame: shade, box, head with its title and ✕. */
+function _frame(host, cls, title) {
+    const doc = host.ownerDocument;
+    const el = (tag, c, text) => {
+        const n = doc.createElement(tag);
+        if (c) n.className = c;
+        if (text !== undefined) n.textContent = text;
+        return n;
+    };
+    host.querySelectorAll(":scope > .rd-shade." + cls).forEach((n) => n.remove());
+    const shade = el("div", "rd-shade file-dlg " + cls);
+    const box = el("div", "rd-box pick-box");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", title);
+    const head = el("div", "rd-head");
+    const x = el("button", "rd-x", "\u2715");
+    x.title = "Close (Esc)";
+    head.append(el("span", "rd-title", title), x);
+    box.append(head);
+    shade.append(box);
+    return { doc, win: doc.defaultView || window, el, shade, box, x };
+}
 
 /**
- * Open the file picker over `host`: the file browser's listing (the same route,
- * so the same folders and the same refusals) as a question with an answer. It
- * replaces every place a path used to be typed into a browser prompt().
+ * Open the file picker over `host`: the shared folder browser (imageViewer_fileBrowse.js,
+ * the file browser's route, so the same folders and the same refusals) as a question
+ * with an answer. It replaces every place a path used to be typed into a browser prompt().
  *
  *   spec.id        what is being picked, to remember the folder by ("scene", "stage", "clip")
  *   spec.title     "Open scene", "Add clips", …
  *   spec.kind      for the shortcuts: where files of this kind are kept (export_rules.places)
  *   spec.exts      [".json"] - the files offered; everything else in a folder is left out
  *   spec.multiple  more than one may be picked
+ *   spec.folder    true: the folder shown is what is picked
+ *   spec.upload    true / false: offer "From this computer…" (the browser's own file
+ *                  dialog; copied into ComfyUI's input). Default: when every ext is a
+ *                  picture, film or sound.
  *   spec.go        the button's word: "Open" or "Add"
  *   spec.note      a line under the list (what picking does)
  *   spec.onPick    async (files) => ({ ok, message }) - files are the listing's { name, path, kind, ext }
@@ -295,180 +466,191 @@ const _size = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 102
  * Returns { close }.
  */
 export async function openFilePicker(host, spec) {
-    const doc = host.ownerDocument;
-    const win = doc.defaultView || window;
-    const el = (tag, cls, text) => {
-        const n = doc.createElement(tag);
-        if (cls) n.className = cls;
-        if (text !== undefined) n.textContent = text;
-        return n;
-    };
-    const exts = new Set((spec.exts || []).map((e) => String(e).toLowerCase()));
+    const { doc, win, el, shade, box, x } = _frame(host, "pick-dlg", spec.title || "Pick a file");
     const context = spec.context === undefined ? canvasContext() : spec.context;
-    host.querySelectorAll(":scope > .rd-shade.pick-dlg").forEach((n) => n.remove());
-
-    const shade = el("div", "rd-shade pick-dlg");
-    const box = el("div", "rd-box pick-box");
-    box.setAttribute("role", "dialog");
-    box.setAttribute("aria-label", spec.title || "Pick a file");
-    const head = el("div", "rd-head");
-    const x = el("button", "rd-x", "✕");
-    x.title = "Close (Esc)";
-    head.append(el("span", "rd-title", spec.title || "Pick a file"), x);
-    const jump = el("select", "rd-in pick-jump");
-    jump.title = "Where files of this kind are kept, and the folders the viewer may open";
-    const up = el("button", "rd-btn", "↑");
-    up.title = "The folder above";
-    const path = el("input", "rd-in pick-path");
-    path.spellcheck = false;
-    path.title = "The folder shown. Type or paste one and press Enter.";
-    const bar = el("div", "pick-bar");
-    bar.append(jump, up, path);
-    const list = el("div", "pick-list");
-    list.tabIndex = 0;
+    const exts = (spec.exts || []).map((e) => String(e).toLowerCase());
     const message = el("div", "rd-message");
-    const cancel = el("button", "rd-btn", "Cancel");
-    const go = el("button", "rd-btn rd-go", spec.go || "Open");
-    const foot = el("div", "rd-row export-foot");
-    foot.append(cancel, go);
-    box.append(head, bar, list);
-    if (spec.note) box.append(el("div", "rd-hint pick-note", spec.note));
-    box.append(message, foot);
-    shade.append(box);
-    host.append(shade);
-
+    const sayError = (t) => { message.textContent = t; message.classList.toggle("error", !!t); };
     let busy = false;
-    let here = { path: "", parent: null, dirs: [], files: [] };
-    let picked = new Set();
-    let asked = 0;
     const close = () => { if (!busy || spec.background) shade.remove(); };
-    // `spec.folder`: the folder shown is what is picked (the files are there to look at).
-    const chosen = () => (spec.folder ? [{ path: here.path }] : here.files.filter((f) => picked.has(f.path)));
-    const paint = () => {
-        for (const row of list.querySelectorAll(".pick-row.file")) row.classList.toggle("sel", picked.has(row.dataset.path));
-        go.disabled = busy || (spec.folder ? !here.path : picked.size === 0);
-    };
-    const pick = async () => {
-        const files = chosen();
+    const go = el("button", "rd-btn rd-go", spec.go || (spec.folder ? "This folder" : "Open"));
+    const fb = folderBrowser(doc, {
+        exts, multiple: spec.multiple, id: spec.id, newFolder: !!spec.folder,
+        files: spec.folder ? "show" : "pick",
+        onChange: () => { go.disabled = busy || (spec.folder ? !fb.here().path : fb.picked().length === 0); },
+        onActivate: () => pick(),
+        onError: sayError,
+    });
+    const chosen = () => (spec.folder ? [{ path: fb.here().path }] : fb.picked());
+    const finish = async (files) => {
         if (busy || !files.length) return;
         busy = true;
-        go.disabled = cancel.disabled = true;
-        message.classList.remove("error");
-        message.textContent = "";
+        go.disabled = cancel.disabled = local.disabled = true;
+        sayError("");
         let result = null;
         try { result = await spec.onPick(files); }
         catch (e) { result = { ok: false, message: String((e && e.message) || e) }; }
         busy = false;
-        cancel.disabled = false;
+        cancel.disabled = local.disabled = false;
         if (result && result.ok) { shade.remove(); return; }
-        message.textContent = (result && result.message) || "Nothing was picked.";
-        message.classList.add("error");
-        paint();
+        sayError((result && result.message) || "Nothing was picked.");
+        go.disabled = false;
     };
-    const show = (data) => {
-        here = { path: data.path || "", parent: data.parent || null, dirs: data.dirs || [],
-                 files: (data.files || []).filter((f) => !exts.size || exts.has(String(f.ext || "").toLowerCase())) };
-        picked = new Set();
-        path.value = here.path;
-        up.disabled = !here.parent;
-        path.scrollLeft = path.scrollWidth;          // the end of a long path is the part that tells
-        const rows = [];
-        for (const d of here.dirs) {
-            const row = el("div", "pick-row dir");
-            row.append(el("span", "pick-name", "▸ " + d.name));
-            row.addEventListener("click", () => open(d.path));
-            rows.push(row);
-        }
-        for (const f of here.files) {
-            const row = el("div", "pick-row file");
-            row.dataset.path = f.path;
-            row.title = f.path;
-            const when = f.mtime ? new Date(f.mtime * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "";
-            row.append(el("span", "pick-name", f.name), el("span", "pick-meta", when), el("span", "pick-meta", _size(f.size || 0)));
-            row.addEventListener("click", (e) => {
-                if (spec.multiple && (e.ctrlKey || e.metaKey || e.shiftKey)) {
-                    if (picked.has(f.path)) picked.delete(f.path); else picked.add(f.path);
-                } else picked = new Set([f.path]);
-                paint();
-            });
-            row.addEventListener("dblclick", () => { picked = new Set([f.path]); paint(); pick(); });
-            rows.push(row);
-        }
-        if (!rows.length) {
-            rows.push(el("div", "pick-empty", exts.size
-                ? `Nothing here that can be picked (${[...exts].join(", ")}).` : "This folder is empty."));
-        } else if (data.truncated) {
-            rows.push(el("div", "pick-empty", "A long folder: not everything in it is listed."));
-        }
-        list.replaceChildren(...rows);
-        list.scrollTop = 0;
-        if (data.roots && !jump._filled) fillJump(data.roots);
-        paint();
-    };
-    let places = [];
-    const fillJump = (roots) => {
-        jump._filled = true;
-        const seen = new Set();
-        const opts = [Object.assign(el("option"), { value: "", textContent: "Go to…" })];
-        for (const one of [...places, ...roots]) {
-            const key = String(one.path).replace(/\\/g, "/").toLowerCase();
-            if (seen.has(key)) continue;
-            seen.add(key);
-            opts.push(Object.assign(el("option"), { value: one.path, textContent: one.label }));
-        }
-        jump.replaceChildren(...opts);
-    };
-    /** List a folder. Returns whether it could be shown. */
-    const open = async (dir, quiet = false) => {
-        const mine = ++asked;
-        let data = null, status = 0;
-        try {
-            const res = await api.fetchApi("/imageviewer/browse?path=" + encodeURIComponent(dir || ""));
-            status = res.status;
-            data = await res.json();
-        } catch (_) { /* said below */ }
-        if (mine !== asked || !shade.isConnected) return false;
-        if (!data || data.error) {
-            if (!quiet) {
-                message.textContent = (data && data.error) || `The folder could not be listed (${status || "no answer"}).`;
-                message.classList.add("error");
-                path.value = here.path;
-            }
-            if (data && data.roots && !jump._filled) fillJump(data.roots);
-            return false;
-        }
-        message.textContent = "";
-        message.classList.remove("error");
-        show(data);
-        if (spec.id) _remember(spec.id, here.path);
-        return true;
-    };
+    const pick = () => finish(chosen());
 
-    jump.addEventListener("change", () => { const to = jump.value; jump.value = ""; if (to) open(to); });
-    up.onclick = () => { if (here.parent) open(here.parent); };
+    // From this computer: the browser's own file dialog (Safari and Chrome alike).
+    const uploadable = !spec.folder && (spec.upload !== undefined ? !!spec.upload
+        : exts.length > 0 && exts.every((e) => UPLOADABLE.has(e)));
+    const local = el("button", "rd-btn pick-local", "From this computer\u2026");
+    local.type = "button";
+    local.title = "Pick files on this computer with its own file dialog; they are copied into ComfyUI's input folder";
+    const input = el("input");
+    input.type = "file";
+    input.multiple = !!spec.multiple;
+    if (exts.length) input.accept = exts.join(",");
+    input.style.display = "none";
+    local.onclick = () => input.click();
+    input.addEventListener("change", async () => {
+        const files = [...(input.files || [])];
+        input.value = "";
+        if (!files.length) return;
+        busy = true;
+        local.disabled = go.disabled = true;
+        let got = null;
+        try { got = await _upload(files, (t) => { message.classList.remove("error"); message.textContent = t; }); }
+        catch (e) { busy = false; local.disabled = false; sayError("Not copied: " + String((e && e.message) || e)); return; }
+        busy = false;
+        await finish(got);
+    });
+
+    const cancel = el("button", "rd-btn", "Cancel");
+    const foot = el("div", "rd-row export-foot");
+    if (uploadable) foot.append(local, input, el("span", "rd-fill"));
+    foot.append(cancel, go);
+    box.append(fb.root);
+    if (spec.note) box.append(el("div", "rd-hint pick-note", spec.note));
+    box.append(message, foot);
+    host.append(shade);
+
     // Nothing typed here is a hotkey - neither the viewer's nor ComfyUI's.
     box.addEventListener("keydown", (e) => {
         e.stopPropagation();
         if (e.key === "Escape") { e.preventDefault(); close(); }
-        else if (e.key === "Enter" && e.target === path) { e.preventDefault(); open(path.value.trim()); }
-        else if (e.key === "Enter") { e.preventDefault(); pick(); }
+        else if (e.key === "Enter" && !e.defaultPrevented && e.target.tagName !== "BUTTON") { e.preventDefault(); pick(); }
     });
     shade.addEventListener("pointerdown", (e) => { if (e.target === shade) close(); });
     x.onclick = cancel.onclick = close;
     go.onclick = pick;
     go.disabled = true;
 
-    // Where it opens: the folder used last time, else where this kind is kept.
-    places = spec.kind ? await exportPlaces(spec.kind, context) : [];
-    const starts = [spec.start || "", spec.id ? _remembered(spec.id) : "", ...places.map((pl) => pl.path), ""];
-    let shown = false;
-    for (const start of starts.filter((s, i) => s || i === starts.length - 1)) {
-        if (await open(start, true)) { shown = true; break; }
-    }
-    if (!shown && shade.isConnected) {
-        message.textContent = "No folder could be listed.";
-        message.classList.add("error");
-    }
-    win.requestAnimationFrame(() => list.focus());
+    // Where it opens: where it was asked to, the folder used last time, else where this kind is kept.
+    const places = spec.kind ? await exportPlaces(spec.kind, context) : [];
+    fb.jumpTo(places);
+    await fb.start([spec.start || "", rememberedFolder(spec.id), ...places.map((pl) => pl.path)]);
+    win.requestAnimationFrame(() => fb.focus());
     return { close };
+}
+
+/**
+ * Save as: the shared folder browser, a name, and Save - the folder is chosen
+ * there, inside what the viewer may open, and a new folder can be made. Used by
+ * every working document that is saved under a name of the user's (a comp, a
+ * picture in layers, a cut).
+ *
+ *   spec.title     "Save comp as"
+ *   spec.id        remembers the folder by this name
+ *   spec.kind      for the Go to shortcuts (export_rules.places)
+ *   spec.name      the name it starts with; spec.suffix shown after it (".comp.json")
+ *   spec.start     the folder it opens in (the file's own, say)
+ *   spec.exts      the files of its kind, shown dimmed (a click takes the name)
+ *   spec.rows      (make) => [elements]: rows of its own (a format)
+ *   spec.note      a line under the rows
+ *   spec.onSave    async ({ folder, name, overwrite }) => ({ ok, exists, path, message })
+ *                  `exists`: the file is there - the dialog asks whether to overwrite.
+ *
+ * Returns a promise of the saved path, or null when closed.
+ */
+export async function openSaveAsDialog(host, spec) {
+    const { doc, win, el, shade, box, x } = _frame(host, "saveas-dlg", spec.title || "Save as");
+    const context = spec.context === undefined ? canvasContext() : spec.context;
+    const select = (pairs, value) => {
+        const s = el("select", "rd-in");
+        for (const [v, label] of pairs) s.append(Object.assign(el("option"), { value: String(v), textContent: label }));
+        if (pairs.some(([v]) => String(v) === String(value))) s.value = String(value);
+        return s;
+    };
+    const row = (label, ...kids) => {
+        const r = el("div", "rd-row");
+        r.append(el("span", "rd-label", label), ...kids);
+        return r;
+    };
+    const message = el("div", "rd-message");
+    const sayError = (t) => { message.textContent = t; message.classList.toggle("error", !!t); };
+    const name = el("input", "rd-in rd-text saveas-name");
+    name.value = spec.name || "";
+    name.spellcheck = false;
+    const strip = (n) => (spec.suffix && n.toLowerCase().endsWith(spec.suffix.toLowerCase()) ? n.slice(0, -spec.suffix.length)
+        : n.replace(/\.[^.]+$/, ""));
+    const fb = folderBrowser(doc, {
+        exts: spec.exts || [], id: spec.id, newFolder: true, files: "show",
+        onChange: () => { go.disabled = busy || !fb.here().path; over.style.display = "none"; },
+        onFileClick: (f) => { name.value = strip(f.name); name.focus(); },
+        onError: sayError,
+    });
+    const nameRow = row("Name", name);
+    if (spec.suffix) nameRow.append(el("span", "rd-sub saveas-suffix", spec.suffix));
+    const cancel = el("button", "rd-btn", "Cancel");
+    const over = el("button", "rd-btn saveas-over", "Overwrite");
+    over.style.display = "none";
+    const go = el("button", "rd-btn rd-go saveas-go", "Save");
+    const foot = el("div", "rd-row export-foot");
+    foot.append(cancel, over, go);
+    box.append(fb.root, nameRow);
+    for (const extra of (spec.rows ? spec.rows({ el, select, row }) : [])) box.append(extra);
+    if (spec.note) box.append(el("div", "rd-hint export-note", spec.note));
+    box.append(message, foot);
+    host.append(shade);
+
+    let busy = false;
+    let done = null;
+    const finished = new Promise((r) => { done = r; });
+    const close = () => { if (busy) return; shade.remove(); done(null); };
+    const send = async (overwrite) => {
+        const folder = fb.here().path;
+        if (busy || !folder) return;
+        busy = true;
+        go.disabled = over.disabled = cancel.disabled = true;
+        over.style.display = "none";
+        message.classList.remove("error");
+        message.textContent = "Saving\u2026";
+        let result = null;
+        try { result = await spec.onSave({ folder, name: name.value.trim(), overwrite }); }
+        catch (e) { result = { ok: false, message: String((e && e.message) || e) }; }
+        busy = false;
+        go.disabled = over.disabled = cancel.disabled = false;
+        if (result && result.ok) { shade.remove(); done(result.path || folder); return; }
+        if (result && result.exists) {
+            message.classList.remove("error");
+            message.textContent = `${String(result.path || "").split(/[\\/]/).pop() || "That file"} is there already. Overwrite it?`;
+            over.style.display = "";
+            return;
+        }
+        sayError("Not saved: " + String((result && result.message) || "no answer").replace(/^not saved:\s*/i, ""));
+    };
+    name.addEventListener("input", () => { over.style.display = "none"; });
+    box.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") { e.preventDefault(); close(); }
+        else if (e.key === "Enter" && !e.defaultPrevented && e.target === name) { e.preventDefault(); send(false); }
+    });
+    shade.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (e.target === shade) close(); });
+    x.onclick = cancel.onclick = close;
+    go.onclick = () => send(false);
+    over.onclick = () => send(true);
+
+    const places = spec.kind ? await exportPlaces(spec.kind, context) : [];
+    fb.jumpTo(places);
+    await fb.start([spec.start || "", rememberedFolder(spec.id), ...places.map((pl) => pl.path)]);
+    win.requestAnimationFrame(() => { name.focus(); name.select(); });
+    return finished;
 }

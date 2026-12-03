@@ -12,7 +12,7 @@ import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
 import * as R from "./imageViewer_rigData.js";
 import * as M from "./imageViewer_rigMotion.js";
-import { notice, openExportDialog } from "./imageViewer_exportUI.js";
+import { notice, openExportDialog, shownWhere } from "./imageViewer_exportUI.js";
 
 /** The installer's command line, as rig_routes.install_command spells it (cmd.exe / POSIX, and PowerShell). */
 export function installCommand(python, script, root, only, windows) {
@@ -111,7 +111,7 @@ export const PrevizRigToolsMixin = {
                                                                           live: !!(keep && keep.checked) });
                 if (!out.ok) return { ok: false, message: out.message };
                 notice("success", { abc: "Alembic exported", usd: "USD exported" }[fmt] || "FBX exported",
-                       out.relative ? "output/" + out.relative : out.path);
+                       out.relative ? shownWhere(out.relative) : out.path);
                 return { ok: true };
             },
         });
