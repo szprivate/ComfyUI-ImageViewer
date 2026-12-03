@@ -13,9 +13,10 @@
 // It renders the same numbers as the CPU in float32 (the CPU works in float64 between steps): the browser test
 // compares the two within 1e-4.
 import * as C from "./imageViewer_compModel.js";
+import * as FL from "./imageViewer_compFlare.js";
 
 /** Nodes worked as shaders. */
-export const GPU_TYPES = new Set(["constant", "merge", "grade", "premult", "unpremult", "transform", "reformat", "crop", "blur", "output"]);
+export const GPU_TYPES = new Set(["constant", "merge", "grade", "premult", "unpremult", "transform", "reformat", "crop", "blur", "physflare", "output"]);
 
 const VS = `#version 300 es
 in vec2 p;
@@ -107,6 +108,55 @@ void main() {
     vec4 r;
     for (int k = 0; k < 4; k++) r[k] = f(op, Av[k], Bv[k], Av.a, Bv.a);
     o = Bv + (r - Bv) * t;
+}`,
+    // PhysicalFlare (imageViewer_compFlare.js's flareImage): the ghosts of G (a row each: its box, then per channel
+    // [sA, aperture's middle x y, sE] [front element's middle x y, v, rA] [rE] - the middles in pixels, so float32
+    // keeps a ghost far from the frame's middle exact) and the starburst table T, added to S.
+    flare: `uniform sampler2D S; uniform ivec2 sS; uniform int hasS; uniform sampler2D G; uniform int nG;
+uniform sampler2D T; uniform int hasT; uniform vec2 ctr; uniform float soft; uniform int blades; uniform float rot; uniform float rnd;
+uniform vec2 sbP; uniform vec4 sbBox; uniform vec3 sbV; uniform float sbF[9];
+float edgeAt(float a) {
+    if (blades < 3 || rnd >= 1.0) return 1.0;
+    float n = float(blades), seg = 6.283185307179586 / n, x = a - rot + 1.5707963267948966;
+    x = x - seg * trunc(x / seg);
+    if (x < 0.0) x += seg;
+    float pe = cos(3.141592653589793 / n) / cos(x - 3.141592653589793 / n);
+    return pe + (1.0 - pe) * rnd;
+}
+float at(int i, int j) { return (i < 0 || j < 0 || i >= ${FL.SB_N} || j >= ${FL.SB_N}) ? 0.0 : texelFetch(T, ivec2(i, j), 0).r; }
+float sb(float u, float v) {
+    float x = u + ${FL.SB_N / 2}.0, y = v + ${FL.SB_N / 2}.0, x0 = floor(x), y0 = floor(y);
+    if (x0 < -1.0 || y0 < -1.0 || x0 >= ${FL.SB_N}.0 || y0 >= ${FL.SB_N}.0) return 0.0;
+    float fx = x - x0, fy = y - y0; int i = int(x0), j = int(y0);
+    return at(i, j) * ((1.0 - fx) * (1.0 - fy)) + at(i + 1, j) * (fx * (1.0 - fy)) + at(i, j + 1) * ((1.0 - fx) * fy) + at(i + 1, j + 1) * (fx * fy);
+}
+void main() {
+    vec2 P = gl_FragCoord.xy;
+    vec3 acc = vec3(0.0);
+    for (int g = 0; g < nG; g++) {
+        vec4 b = texelFetch(G, ivec2(0, g), 0);
+        if (P.x < b.x || P.x > b.z || P.y < b.y || P.y > b.w) continue;
+        for (int k = 0; k < 3; k++) {
+            vec4 t0 = texelFetch(G, ivec2(1 + 3 * k, g), 0), t1 = texelFetch(G, ivec2(2 + 3 * k, g), 0);
+            float ax = t0.x * (P.x - t0.y), ay = t0.x * (P.y - t0.z);
+            float dA = (sqrt(ax * ax + ay * ay) / edgeAt(atan(ay, ax)) - 1.0) * t1.w;
+            float covA = clamp(0.5 - dA / soft, 0.0, 1.0);
+            if (covA <= 0.0) continue;
+            float rE = texelFetch(G, ivec2(3 + 3 * k, g), 0).x;
+            float ex = t0.w * (P.x - t1.x), ey = t0.w * (P.y - t1.y);
+            float dE = (sqrt(ex * ex + ey * ey) - 1.0) * rE;
+            acc[k] += t1.z * covA * clamp(0.5 - dE / soft, 0.0, 1.0);
+        }
+    }
+    if (hasT == 1 && P.x > sbBox.x && P.x < sbBox.z && P.y > sbBox.y && P.y < sbBox.w) {
+        float sx = P.x - sbP.x, sy = P.y - sbP.y;
+        for (int k = 0; k < 3; k++) {
+            float f0 = sbF[3 * k], f1 = sbF[3 * k + 1], f2 = sbF[3 * k + 2];
+            acc[k] += sbV[k] * ((sb(sx * f0, sy * f0) + sb(sx * f1, sy * f1) + sb(sx * f2, sy * f2)) / 3.0);
+        }
+    }
+    if (hasS == 1) { vec4 s = px(S, sS, here()); o = vec4(s.rgb + acc, s.a); }
+    else o = vec4(acc, clamp(0.2126 * acc.r + 0.7152 * acc.g + 0.0722 * acc.b, 0.0, 1.0));
 }`,
     // The mask stage: in + (result - in) x mix x the mask's channel (inverted when asked).
     mask: `uniform sampler2D S; uniform ivec2 sS; uniform int sDy; uniform sampler2D R; uniform ivec2 rS;
@@ -201,6 +251,7 @@ export function createCompGpu(doc = document) {
         let unit = 0;
         const tex = (name, tx) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx.t); gl.uniform1i(pr.u(name), unit); unit++; };
         set({ tex, i: (k, v) => gl.uniform1i(pr.u(k), v), f: (k, v) => gl.uniform1f(pr.u(k), v), i2: (k, x, y) => gl.uniform2i(pr.u(k), x, y),
+            f2: (k, x, y) => gl.uniform2f(pr.u(k), x, y), f3: (k, v) => gl.uniform3f(pr.u(k), v[0], v[1], v[2]),
             f4: (k, v) => gl.uniform4f(pr.u(k), v[0], v[1], v[2], v[3]), fv: (k, v) => gl.uniform1fv(pr.u(k), v) });
         gl.bindVertexArray(vao);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -353,6 +404,40 @@ export function createCompGpu(doc = document) {
                     u.tex("B", Bt); u.i2("bS", Bt.w, Bt.h); u.tex("A", At); u.i2("aS", At.w, At.h); u.i("aDy", dyOf(Bt.h, At));
                     u.tex("M", Mt || At); u.i2("mS", (Mt || At).w, (Mt || At).h); u.i("mDy", dyOf(Bt.h, Mt || At)); u.i("hasM", Mt ? 1 : 0);
                     u.i("op", OP_INDEX[n.operation || "over"] ?? 0); u.f("mixv", P(n, "mix"));
+                });
+            }
+            case "physflare": {
+                const p = {};
+                for (const k of Object.keys(C.NODE_TYPES.physflare.params)) p[k] = P(n, k);
+                // A 3D light: the CPU's (it needs the scene's lights and camera).
+                if (p.light === "3D light") return cpu(n.id);
+                const s = n.inputs[0] ? ev(n.inputs[0]) : null;
+                const fw = s ? s.w : w, fh = s ? s.h : h;
+                const at = p.light === "brightest"
+                    ? (n.inputs[0] ? FL.brightestPoint(C.renderNode(comp, n.inputs[0], frame, ctx), p.threshold) : null)
+                    : C.flareLightAt(p, null, fw, fh, scale, null);
+                if (!at) return s || blankTex(fw, fh);
+                const su = FL.flareSetup(p, fw, fh, scale, at);
+                const nG = su.ghosts.length, gd = new Float32Array(10 * Math.max(1, nG) * 4);
+                su.ghosts.forEach((g, i) => {
+                    const o = i * 40;
+                    gd.set(g.box, o);
+                    g.ch.forEach((c, k) => { gd.set([c.sA, su.cx - c.oAx / c.sA, su.cy - c.oAy / c.sA, c.sE, su.cx - c.oEx / c.sE, su.cy - c.oEy / c.sE, c.v, c.rA, c.rE], o + 4 + 12 * k); });
+                });
+                const G = upload({ w: 10, h: Math.max(1, nG), data: gd });
+                let T = null;
+                if (su.sb) {
+                    const td = new Float32Array(FL.SB_N * FL.SB_N * 4);
+                    for (let i = 0; i < FL.SB_N * FL.SB_N; i++) td[i * 4] = su.sb.table[i];
+                    T = upload({ w: FL.SB_N, h: FL.SB_N, data: td });
+                }
+                return pass("flare", fw, fh, A, (u) => {
+                    u.tex("S", s || G); u.i2("sS", s ? s.w : 1, s ? s.h : 1); u.i("hasS", s ? 1 : 0);
+                    u.tex("G", G); u.i("nG", nG); u.tex("T", T || G); u.i("hasT", T ? 1 : 0);
+                    u.f2("ctr", su.cx, su.cy); u.f("soft", su.soft); u.i("blades", su.blades); u.f("rot", su.rot); u.f("rnd", su.round);
+                    if (su.sb) {
+                        u.f2("sbP", su.sb.x, su.sb.y); u.f4("sbBox", su.sb.box); u.f3("sbV", su.sb.v); u.fv("sbF", Float32Array.from(su.sb.f.flat()));
+                    }
                 });
             }
             default: return cpu(n.id);

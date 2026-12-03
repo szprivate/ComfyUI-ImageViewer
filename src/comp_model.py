@@ -39,6 +39,7 @@ def _sibling(name):
 
 G3 = _sibling("comp_3d")
 RL = _sibling("comp_relight")
+FL = _sibling("comp_flare")
 DP = _sibling("comp_deep")
 try:
     from . import comp_paint as PT
@@ -456,6 +457,24 @@ NODE_TYPES = {
         "dirt_reach": {"kind": "num", "def": 0.3, "min": 0.01, "key": True},
         "seed": {"kind": "int", "def": 1},
         "write": {"kind": "target", "def": "rgba"},
+    }},
+    "physflare": {"inputs": ["src", "light", "camera"], "params": {
+        "lens": {"kind": "enum", "def": FL.FLARE_LENS_NAMES[0], "choices": FL.FLARE_LENS_NAMES},
+        "light": {"kind": "enum", "def": "position", "choices": FL.FLARE_LIGHTS},
+        "position": {"kind": "vec2", "def": None, "key": True},
+        "threshold": {"kind": "num", "def": 0.9, "min": 0, "max": 1, "key": True},
+        "intensity": {"kind": "num", "def": 1, "min": 0, "key": True},
+        "tint": {"kind": "color", "def": [1, 1, 1, 1], "key": True},
+        "fstop": {"kind": "num", "def": 4, "min": 1, "max": 32, "key": True},
+        "blades": {"kind": "int", "def": 6, "min": 0, "max": 16},
+        "roundness": {"kind": "num", "def": 0.2, "min": 0, "max": 1, "key": True},
+        "aperture_rotation": {"kind": "num", "def": 0, "key": True},
+        "coating": {"kind": "enum", "def": "single layer", "choices": FL.FLARE_COATINGS},
+        "chroma": {"kind": "num", "def": 1, "min": 0, "max": 10, "key": True},
+        "ghost_intensity": {"kind": "num", "def": 1, "min": 0, "key": True},
+        "softness": {"kind": "num", "def": 1.5, "min": 0, "max": 50, "key": True},
+        "starburst_intensity": {"kind": "num", "def": 1, "min": 0, "key": True},
+        "starburst_size": {"kind": "num", "def": 0.25, "min": 0, "max": 4, "key": True},
     }},
     "camera3d": {"inputs": ["scene"], "params": {
         "from_scene": {"kind": "text", "def": ""},
@@ -2587,6 +2606,20 @@ def _poly_edge(n, rot, a):
     return math.cos(math.pi / n) / np.cos(x - math.pi / n)
 
 
+def flare_light_at(p, src, w, h, scale, light3d):
+    """PhysicalFlare's light in pixels of its picture, or None (the page's flareLightAt)."""
+    if p.get("light") == "brightest":
+        return FL.brightest_point(src, p["threshold"]) if src is not None else None
+    if p.get("light") == "3D light":
+        L = light3d() if light3d else None
+        if not L:
+            return None
+        x, y, d = G3.project(L["cam"], L["world"][3], L["world"][7], L["world"][11])
+        return [x, y] if d > 0 else None
+    pos = p.get("position") or [w / scale / 3, h / scale / 3]
+    return [pos[0] * scale, pos[1] * scale]
+
+
 def flare_image(src, dirt, p, W, H, scale):
     D = math.hypot(W, H) * p["size"]
     pos = p.get("position") or [W / scale / 2, H / scale / 2]
@@ -3032,7 +3065,7 @@ _TWO_IN = {"merge", "copy", "channelmerge"}
 # Nodes with a mask input (the last) and a mix on top of what they do (the page's MASKABLE / maskMix).
 MASKABLE = ["grade", "colorcorrect", "ocio_colorspace", "ocio_display", "glow", "lensflare", "blur",
             "shuffle", "copy", "erode", "laplacian", "channelmerge", "channelmath", "premult", "unpremult", "lumakeyer",
-            "chromakeyer", "keyer", "motionblur", "depthblur", "defocus", "zdefocus", "relight"] + list(_X.EXTRA_MASKABLE)
+            "chromakeyer", "keyer", "motionblur", "depthblur", "defocus", "zdefocus", "relight", "physflare"] + list(_X.EXTRA_MASKABLE)
 OWN_MIX = {t for t in MASKABLE if "mix" in NODE_TYPES[t]["params"]}
 for _mt in MASKABLE:
     _md = NODE_TYPES[_mt]
@@ -3342,6 +3375,18 @@ def render_node(comp, nid, frame, source=None, scale=1.0, memo=None, ocio=None, 
             w, h = (own if own else (src.shape[1], src.shape[0]) if src is not None else (W, H))
             dirt = conform(run(ins[1], f, d1), w, h) if len(ins) > 1 and ins[1] else None
             return flare_image(src, dirt, p, w, h, scale)
+        if t == "physflare":
+            p = P(n, f, NODE_TYPES["physflare"]["params"])
+            src = run(ins[0], f, d1) if ins and ins[0] else None
+            w, h = (src.shape[1], src.shape[0]) if src is not None else (W, H)
+
+            def light3d():
+                ls = lights_of(ins[1] if len(ins) > 1 else None, f, d1)
+                return {"world": ls[0]["world"], "cam": camera_of(ins[2] if len(ins) > 2 else None, f, w, h, False)} if ls else None
+            at = flare_light_at(p, src, w, h, scale, light3d)
+            if at is None:
+                return src if src is not None else blank(w, h)
+            return FL.flare_image(src, FL.flare_setup(p, w, h, scale, at), w, h)
         if t == "colorcorrect":
             return color_correct_image(run(ins[0], f, d1), P(n, f, NODE_TYPES["colorcorrect"]["params"]))
         if t == "grade":

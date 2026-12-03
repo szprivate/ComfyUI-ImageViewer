@@ -1704,6 +1704,9 @@ export function createCompEditor(host, opts = {}) {
             { param: "ghost_dir", at: at("ghost_dir", mid), set: (xy) => [r1(xy[0]), r1(xy[1])], small: true,
               title: "Where the ghosts run to (the frame's middle when it sits there)" },
         ];
+        // PhysicalFlare: the light, while it is a point on the picture (empty: a third in from the top left, as renderNode).
+        if (n.type === "physflare") return (C.paramAt(n, "light", st.frame) || "position") === "position"
+            ? [{ param: "position", at: at("position", [F.width / 3, F.height / 3]), set: (xy) => [r1(xy[0]), r1(xy[1])], title: "The light" }] : [];
         if (n.type === "zdefocus") return [{ param: "focal_point", at: at("focal_point", mid), set: (xy) => [r1(xy[0]), r1(xy[1])],
             title: "The focal point: drag it onto what should be sharp (the focus plane follows the depth under it)",
             patch: (xy) => { const pt = [r1(xy[0]), r1(xy[1])], z = depthUnder(n, pt); return z === null ? { focal_point: pt } : { focal_point: pt, focus: z }; } }];

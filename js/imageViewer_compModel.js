@@ -33,6 +33,7 @@ import * as LT from "./imageViewer_compLight.js";
 import * as CH from "./imageViewer_compChannels.js";
 import * as G3 from "./imageViewer_comp3d.js";
 import * as RL from "./imageViewer_compRelight.js";
+import * as FL from "./imageViewer_compFlare.js";
 import { sceneCameraSamples, focalFor, eulerOf } from "./imageViewer_compCamImport.js";
 import * as DP from "./imageViewer_compDeep.js";
 import * as PT from "./imageViewer_compPaint.js";
@@ -164,6 +165,27 @@ export const NODE_TYPES = {
         dirt_reach: { kind: "num", def: 0.3, min: 0.01, key: true, step: 0.01, help: "How far the light reaches the dirt" },
         seed: { kind: "int", def: 1, help: "Another seed, other ghosts and dust" },
         write: { kind: "target", def: "rgba", label: "channel", help: "What it writes into: rgba (its whole picture, as before), one channel, or a layer (its r g b a); the rest of what comes in passes" },
+    } },
+    // A lens flare worked out from a lens (imageViewer_compFlare.js): ghosts of the light reflected between the
+    // lens's surfaces, and the aperture's diffraction starburst. The light: a point on the picture, the middle of
+    // what is brightest, or a Light node wired into "light" seen through the camera wired into "camera".
+    physflare: { label: "PhysicalFlare", cat: "Draw", inputs: ["src", "light", "camera"], params: {
+        lens: { kind: "enum", def: FL.FLARE_LENS_NAMES[0], choices: FL.FLARE_LENS_NAMES, help: "The lens the flare is worked out from: where its ghosts fall, how big and what colour depend on its glass and curves" },
+        light: { kind: "enum", def: "position", choices: FL.FLARE_LIGHTS, help: "position: the point below (drag it on the picture, key it or link it to a track); brightest: follows the middle of the brightest part of the picture; 3D light: the first Light wired into light, seen through the Camera wired into camera" },
+        position: { kind: "vec2", def: null, key: true, step: 1, only: (n) => (n.light || "position") === "position", help: "The light, pixels of the comp (empty: up left of the middle). It may be outside the frame" },
+        threshold: { kind: "num", def: 0.9, min: 0, max: 1, key: true, step: 0.01, only: (n) => n.light === "brightest", help: "Brightest: pixels at least this share of the brightest one make the light" },
+        intensity: { kind: "num", def: 1, min: 0, key: true, step: 0.05, help: "How bright the light is: everything scales with it" },
+        tint: { kind: "color", def: [1, 1, 1, 1], key: true },
+        fstop: { kind: "num", def: 4, min: 1, max: 32, key: true, step: 0.1, label: "f-stop", help: "The aperture: higher makes smaller ghosts and a longer starburst (never wider than the lens opens)" },
+        blades: { kind: "int", def: 6, min: 0, max: 16, help: "The aperture's blades: the ghosts' and the starburst's shape (under 3: round)" },
+        roundness: { kind: "num", def: 0.2, min: 0, max: 1, key: true, step: 0.05, help: "Curved blades: 0 a polygon, 1 a circle" },
+        aperture_rotation: { kind: "num", def: 0, key: true, step: 1, label: "rotation", help: "The aperture's turn, degrees" },
+        coating: { kind: "enum", def: "single layer", choices: FL.FLARE_COATINGS, help: "single layer: each surface coated (tinted, dimmer ghosts); uncoated: bare glass (brighter, whiter ghosts)" },
+        chroma: { kind: "num", def: 1, min: 0, max: 10, key: true, step: 0.1, help: "The glass's dispersion times this: the ghosts' colour fringes (0: none)" },
+        ghost_intensity: { kind: "num", def: 1, min: 0, key: true, step: 0.05, label: "ghosts" },
+        softness: { kind: "num", def: 1.5, min: 0, max: 50, key: true, step: 0.25, help: "The ghosts' edges, pixels of the comp" },
+        starburst_intensity: { kind: "num", def: 1, min: 0, key: true, step: 0.05, label: "starburst" },
+        starburst_size: { kind: "num", def: 0.25, min: 0, max: 4, key: true, step: 0.01, label: "starburst size", help: "Share of the frame's diagonal at f/8" },
     } },
     blur: { label: "Blur", cat: "Filter", inputs: ["src"], params: {
         size: { kind: "num", def: 10, min: 0, max: 500, key: true, step: 0.5, help: "In pixels of the comp" },
@@ -526,7 +548,7 @@ export const NODE_TYPES = {
  */
 export const MASKABLE = new Set(["grade", "colorcorrect", "ocio_colorspace", "ocio_display", "glow", "lensflare", "blur",
     "shuffle", "copy", "erode", "laplacian", "channelmerge", "channelmath", "premult", "unpremult", "lumakeyer", "chromakeyer",
-    "keyer", "motionblur", "depthblur", "defocus", "zdefocus", "relight"]);
+    "keyer", "motionblur", "depthblur", "defocus", "zdefocus", "relight", "physflare"]);
 /** MASKABLE nodes whose own arithmetic already takes `mix` (the mask stage then does not apply it twice). */
 export const OWN_MIX = new Set([...MASKABLE].filter((t) => NODE_TYPES[t].params.mix));
 for (const t of MASKABLE) maskable(t);
@@ -543,7 +565,7 @@ function maskable(t) {
 /** The index of a MASKABLE node's mask input (-1 for the rest). */
 export function maskIndex(type) { return MASKABLE.has(type) ? NODE_TYPES[type].inputs.length - 1 : -1; }
 export const TYPE_ORDER = ["read", "constant", "roto", "paint", "merge", "copy", "transform", "reformat", "crop", "cornerpin", "tracker", "planartracker", "stmap", "vectorwarp", "lensdistortion", "gridwarp", "grade", "colorcorrect", "ocio_colorspace", "ocio_display", "keyer", "lumakeyer", "chromakeyer", "blur", "glow", "erode", "laplacian",
-    "motionblur", "depthblur", "defocus", "zdefocus", "lensflare", "shuffle", "addchannels", "removechannels", "channelmerge", "channelmath", "premult", "unpremult", "retime", "vectors", "metadata", "write",
+    "motionblur", "depthblur", "defocus", "zdefocus", "lensflare", "physflare", "shuffle", "addchannels", "removechannels", "channelmerge", "channelmath", "premult", "unpremult", "retime", "vectors", "metadata", "write",
     "camera3d", "card3d", "geo3d", "project3d", "scene3d", "pointcloud", "render3d",
     "deepread", "deepfromimage", "deepmerge", "deepholdout", "deepcrop", "deepflatten",
     "oneview", "joinviews", "anaglyph", "sidebyside", "output",
@@ -1289,7 +1311,7 @@ export function nodeKeyFrames(node) {
 // ── the stack the Layers panel shows ─────────────────────────────────────────
 
 const CHAIN = new Set(["transform", "paint", "reformat", "cornerpin", "tracker", "planartracker", "stmap", "vectorwarp", "lensdistortion", "gridwarp", "glow", "lensflare", "grade", "colorcorrect", "ocio_colorspace", "ocio_display", "lumakeyer", "chromakeyer", "erode", "laplacian", "channelmerge", "channelmath", "blur", "crop", "shuffle", "addchannels", "removechannels", "premult", "unpremult", "retime", "keyer", "vectors",
-    "motionblur", "depthblur", "defocus", "zdefocus", "copy", ...EX.EXTRA_CHAIN]);
+    "motionblur", "depthblur", "defocus", "zdefocus", "physflare", "copy", ...EX.EXTRA_CHAIN]);
 
 /**
  * The comp as layers, top first: [{ kind: "layer" | "background" | "group", merge?, chain: [ids top-down],
@@ -2193,6 +2215,22 @@ export function resultKey(comp, id, frame, ctx) {
 /** The comp's own layers in a cache key (a node writing into a new layer makes what they say): "" for none. */
 export function layersSig(comp) { return comp && comp.layers && Object.keys(comp.layers).length ? "@L" + hashString(JSON.stringify(comp.layers)) : ""; }
 
+/**
+ * PhysicalFlare's light in pixels of its w x h picture, or null (no light: a 3D light behind the camera, none wired,
+ * nothing bright): `p.light` position (comp pixels x scale; empty: a third of the way in from the top left), brightest
+ * (the picture's), 3D light (`light3d()` -> {world, cam} projected).
+ */
+export function flareLightAt(p, src, w, h, scale, light3d) {
+    if (p.light === "brightest") return src ? FL.brightestPoint(src, p.threshold) : null;
+    if (p.light === "3D light") {
+        const L = light3d && light3d();
+        if (!L) return null;
+        const q = G3.project(L.cam, L.world[3], L.world[7], L.world[11]);
+        return q[2] > 0 ? [q[0], q[1]] : null;
+    }
+    const pos = p.position || [w / scale / 3, h / scale / 3];
+    return [pos[0] * scale, pos[1] * scale];
+}
 export function renderNode(comp, id, frame, ctx) {
     // Groups, Dots, backdrops and notes: the flat comp (imageViewer_compGraph.js); a group or a Dot shows what it passes on.
     comp = G.flattenComp(comp); id = G.resolveId(comp, id);
@@ -2513,6 +2551,18 @@ export function renderNode(comp, id, frame, ctx) {
             const src = n.inputs[0] ? run(n.inputs[0], f, d1) : null, own = ownSize(n, f);
             const w = own ? own[0] : src ? src.w : W, h = own ? own[1] : src ? src.h : H;
             return LT.flareImage(src, n.inputs[1] ? conform(run(n.inputs[1], f, d1), w, h) : null, p, w, h, scale);
+        }
+        case "physflare": {
+            const p = {};
+            for (const k of Object.keys(NODE_TYPES.physflare.params)) p[k] = paramAt(n, k, f);
+            const src = n.inputs[0] ? run(n.inputs[0], f, d1) : null;
+            const w = src ? src.w : W, h = src ? src.h : H;
+            const at = flareLightAt(p, src, w, h, scale, () => {
+                const ls = lightsOf(n.inputs[1], f, d1);
+                return ls.length ? { world: ls[0].world, cam: cameraOf(n.inputs[2], f, w, h, false) } : null;
+            });
+            if (!at) return src || blank(w, h);
+            return FL.flareImage(src, FL.flareSetup(p, w, h, scale, at), w, h);
         }
         case "ocio_colorspace": case "ocio_display": {
             const p = {};
