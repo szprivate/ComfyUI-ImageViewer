@@ -6,7 +6,7 @@
 // tests/test_viewer_restore_browser.py puts a saved viewer state in localStorage, then opens this page.
 window.agentYViewerBridge = { version: 1, tags: async () => [] };
 window.__userDataDelay = Number(new URLSearchParams(location.search).get("delay") || 0);
-window.__fetchApi = async () => ({ ok: false, status: 404, json: async () => ({}) });
+window.__fetchApi = window.__fetchApi || (async () => ({ ok: false, status: 404, json: async () => ({}) }));   // a test may bring its own
 let v; try { v = await import("/extensions/viewer/imageViewer.js"); } catch (e) { document.title = "IMPORT " + e.message; throw e; }
 const panel = v.mountStandaloneViewer(document.body);
 window.__panel = panel;

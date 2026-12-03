@@ -204,5 +204,87 @@ class ViewerRestoreTests(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
 
+    # ── The copy in ComfyUI's user folder (GET / POST /imageviewer/viewer_state, imageViewer_stateFile.js) ──
+
+    FILE_API = """window.__fetchApi = (path, opts) => fetch('/__state' + (path.includes('viewer_state') ? '' : '/other'), opts);"""
+
+    def file_page(self, file_state):
+        """A page whose ComfyUI answers the state route from `self.file` (None = no file yet, 204)."""
+        self.file = None if file_state is None else json.dumps(file_state)
+        self.posts = 0
+        pg = self.browser.new_page(viewport={"width": 1400, "height": 900})
+        self.addCleanup(pg.close)
+        self.errors = []
+        pg.on("pageerror", lambda e: self.errors.append(str(e)))
+
+        def handle(route):
+            req = route.request
+            if req.url.endswith("/__state/other"):
+                return route.fulfill(status=404, body="{}")
+            if req.method == "POST":
+                self.file = req.post_data
+                self.posts += 1
+                return route.fulfill(status=200, content_type="application/json", body='{"ok": true}')
+            if self.file is None:
+                return route.fulfill(status=204, body="")
+            return route.fulfill(status=200, content_type="application/json", body=self.file)
+        pg.route("**/__state**", handle)
+        pg.add_init_script(self.FILE_API)
+        return pg
+
+    def test_a_new_origin_gets_the_history_from_the_user_folder(self):
+        # A launcher started ComfyUI on another port: this origin's browser storage is empty.
+        pg = self.file_page(SAVED)
+        self.assert_restored_from_file(self.open_viewer(pg))
+        self.assertEqual(self.errors, [])
+
+    def assert_restored_from_file(self, st):
+        self.assertEqual(st["tabs"], [VIEWER])
+        self.assertEqual(st["history"], {"all": 2})
+        self.assertEqual(st["groups"], ["Look dev", "agentY"])
+
+    def test_the_browser_copy_is_moved_into_the_file_and_kept_up_to_date(self):
+        pg = self.file_page(None)
+        pg.goto(f"http://127.0.0.1:{self.port}/seed")
+        pg.evaluate("([k, v]) => localStorage.setItem(k, v)", [KEY, json.dumps(SAVED)])
+        self.assert_restored(self.open_viewer(pg))
+        pg.wait_for_timeout(1500)    # the file is written at most once a second
+        self.assertIsNotNone(self.file, "the browser's copy was not written into the user folder")
+        kept = json.loads(self.file)
+        self.assertEqual(len(kept["history"]["all"]), 2)
+        # New work reaches the file too, debounced: a burst of saves is one write.
+        before = self.posts
+        pg.evaluate("""() => { const P = window.__panel; P.historyGroupOrder = ['agentY', 'Look dev'];
+                               for (let i = 0; i < 5; i++) P.persistViewerState(); }""")
+        pg.wait_for_timeout(1500)
+        self.assertEqual(self.posts, before + 1)
+        self.assertEqual(json.loads(self.file)["historyGroupOrder"], ["agentY", "Look dev"])
+        # ...and a start on yet another origin (storage cleared) brings it back.
+        pg.evaluate("() => localStorage.clear()")
+        st = self.open_viewer(pg)
+        self.assertEqual(st["history"], {"all": 2})
+        self.assertEqual(pg.evaluate("() => window.__panel.historyGroupOrder"), ["agentY", "Look dev"])
+        self.assertEqual(self.errors, [])
+
+    def test_the_newer_copy_wins(self):
+        newer = dict(SAVED, savedAt=10, historyGroupOrder=["agentY", "Look dev"])
+        pg = self.file_page(dict(SAVED, savedAt=20, historyGroupOrder=["Look dev", "agentY"]))
+        pg.goto(f"http://127.0.0.1:{self.port}/seed")
+        pg.evaluate("([k, v]) => localStorage.setItem(k, v)", [KEY, json.dumps(newer)])
+        self.open_viewer(pg)
+        self.assertEqual(pg.evaluate("() => window.__panel._restoredFrom"), "file")
+        self.assertEqual(pg.evaluate("() => window.__panel.historyGroupOrder"), ["Look dev", "agentY"])
+
+    def test_a_file_that_could_not_be_read_is_never_overwritten(self):
+        pg = self.file_page(SAVED)
+        pg.unroute("**/__state**")
+        pg.route("**/__state**", lambda route: route.fulfill(status=500, body="{}")
+                 if route.request.method == "GET" else (setattr(self, "posts", self.posts + 1), route.fulfill(status=200, body="{}"))[1])
+        self.open_viewer(pg)
+        pg.evaluate("() => window.__panel.persistViewerState()")
+        pg.wait_for_timeout(1500)
+        self.assertEqual(self.posts, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
