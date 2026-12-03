@@ -1,7 +1,7 @@
 // The framing masks' arithmetic (js/imageViewer_frameMasks.js). Run: node --test tests/test_frame_masks.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseRatio, maskRect, maskOf, cleanState, FRAME_MASKS, DEFAULT_STATE } from "../js/imageViewer_frameMasks.js";
+import { parseRatio, maskRect, maskOf, cleanState, FRAME_MASKS, DEFAULT_STATE, frameMaskSvg } from "../js/imageViewer_frameMasks.js";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} != ${b}`);
 
@@ -46,4 +46,31 @@ test("the state: presets, custom ratios, opacity held", () => {
     assert.equal(st.label, true);
     assert.deepEqual(cleanState("junk"), DEFAULT_STATE);
     for (const k of ["4:3", "16:9", "21:9", "9:16", "1:1", "4:5", "1.85:1", "2.39:1"]) assert.ok(FRAME_MASKS.some((m) => m.label === k), k);
+});
+
+// A stand-in document: enough of createElementNS for frameMaskSvg.
+const fakeDoc = {
+    createElementNS: (ns, tag) => ({
+        tag, attrs: {}, kids: [], textContent: "",
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        append(...k) { this.kids.push(...k); },
+    }),
+};
+
+test("the Comp viewer's mask is SVG over the format box: shade with a hole, line and label", () => {
+    const st = { ...DEFAULT_STATE, on: true, key: "2.39", opacity: 0.5 };
+    const g = frameMaskSvg(fakeDoc, st, 0, 100, 1920, 1080, 2);
+    assert.equal(g.tag, "g");
+    const [shade, line, label] = g.kids;
+    assert.equal(shade.attrs["fill-rule"], "evenodd");
+    assert.match(shade.attrs.fill, /0\.5\)$/);
+    const h = 1920 / 2.39, y = 100 + (1080 - h) / 2;
+    near(Number(line.attrs.y), y, "the hole sits in the box, moved down by its y");
+    near(Number(line.attrs.height), h, "the hole's height");
+    assert.equal(line.attrs["vector-effect"], "non-scaling-stroke");
+    assert.equal(label.textContent, "2.39:1");
+    near(Number(label.attrs["font-size"]), 5, "the label keeps its size on screen at zoom 2");
+    // Off, or line and label switched off.
+    assert.equal(frameMaskSvg(fakeDoc, { ...st, on: false }, 0, 0, 100, 100), null);
+    assert.equal(frameMaskSvg(fakeDoc, { ...st, line: false, label: false }, 0, 0, 100, 100).kids.length, 1);
 });
