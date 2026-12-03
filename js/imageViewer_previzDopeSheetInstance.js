@@ -18,22 +18,35 @@ const PAD = 7;          // px inside each lane's ends, so a key on the last fram
 const DRAG_SLOP = 3;
 const EASES = [["smooth", "Smooth"], ["linear", "Linear"], ["hold", "Hold (stepped)"]];
 
-/** The objects on a sheet: the selection in scene order, or - with `all` - every animated one. */
+/**
+ * The objects on a sheet: the selection in scene order, or - with `all` - every animated one.
+ *
+ * `v` is the viewer for the 3D space, or an object of the same shape for another space (the Comp's,
+ * imageViewer_compAnim.js), which also says what an object's rows are (`_dsPropsOf(item)` -> [[prop, label]])
+ * and its name (`_dsNameOf`): the same sheet, so both handle and look alike (Sebastian 2026-12-03).
+ */
 export function dsItems(v, all) {
     const scene = v.previzScene && v.previzScene();
     if (!scene) return [];
     const items = scene.items || [];
-    if (all) return items.filter((it) => S.keyframeFrames(it).length);
+    if (all) return items.filter((it) => (v._dsPropsOf ? dsKeysOf(v, [it]).length : S.keyframeFrames(it).length));
     return items.filter((it) => v.previzIsSelected(it.id));
 }
 
+/** Every key of these objects on a sheet of `v` (its own properties when it names them). */
+export function dsKeysOf(v, items) {
+    if (v && v._dsPropsOf) return A.keysOf(items, (it) => v._dsPropsOf(it).map(([p]) => p));
+    return A.keysOf(items);
+}
+
 /** The rows, top to bottom; each knows which keys a diamond of it stands for. `folded` is the sheet's own. */
-export function dsRows(items, folded) {
-    const rows = [{ kind: "summary", label: "Summary", keys: A.keysOf(items) }];
+export function dsRows(items, folded, v = null) {
+    const rows = [{ kind: "summary", label: "Summary", keys: dsKeysOf(v, items) }];
     for (const it of items) {
-        rows.push({ kind: "item", item: it, label: it.name, keys: A.keysOf([it]), folded: folded.has(it.id) });
+        const name = v && v._dsNameOf ? v._dsNameOf(it) : it.name;
+        rows.push({ kind: "item", item: it, label: name, keys: dsKeysOf(v, [it]), folded: folded.has(it.id) });
         if (folded.has(it.id)) continue;
-        for (const [prop, label] of PROPS) {
+        for (const [prop, label] of (v && v._dsPropsOf ? v._dsPropsOf(it) : PROPS)) {
             if (!S.isAnimated(it, prop)) continue;
             rows.push({ kind: "prop", item: it, prop, label, keys: A.keysOf([it], [prop]) });
         }
@@ -171,12 +184,12 @@ export function createDopeSheetInstance(v, host, st, saved) {
         ui.wrap.style.display = none ? "none" : "";
         ui.empty.style.display = none ? "block" : "none";
         if (none) {
-            ui.empty.textContent = st._dsAll ? "Nothing in the scene is animated yet."
-                : "Select something in the scene (or press All) to see its keys.";
+            ui.empty.textContent = st._dsAll ? (v._dsEmptyAll || "Nothing in the scene is animated yet.")
+                : (v._dsEmpty || "Select something in the scene (or press All) to see its keys.");
             ui.info.textContent = "";
             return;
         }
-        const rows = dsRows(items, folded());
+        const rows = dsRows(items, folded(), v);
         st._dsRowsNow = rows;
         const sel = selSet();
         const g = geom();
@@ -224,7 +237,7 @@ export function createDopeSheetInstance(v, host, st, saved) {
                 fold.dataset.fold = row.item.id;
                 name.append(fold);
                 name.dataset.item = row.item.id;
-                name.title = `${row.item.name}: click to select it in the scene`;
+                name.title = `${row.label}: click to select it`;
             }
             name.append(doc.createTextNode(row.label));
             const lane = doc.createElement("div");

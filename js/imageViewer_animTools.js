@@ -23,11 +23,15 @@ export function parseKeyId(s) {
     return { id, prop, f: Number(f) };
 }
 
-/** Every key of these items (optionally only some properties), as {id, prop, f}. */
+/**
+ * Every key of these items (optionally only some properties), as {id, prop, f}. `props` is a list, or a
+ * function item -> list for items whose properties are their own (a Comp node's parameters).
+ */
 export function keysOf(items, props = S.TRACKS) {
     const out = [];
     for (const it of items || []) {
-        for (const prop of props) for (const k of S.track(it, prop)) out.push({ id: it.id, prop, f: k.f });
+        const list = typeof props === "function" ? props(it) || [] : props;
+        for (const prop of list) for (const k of S.track(it, prop)) out.push({ id: it.id, prop, f: k.f });
     }
     return out;
 }
@@ -207,16 +211,26 @@ export function copyKeys(items, sel) {
  * the copy is of ONE object and `targets` names others, onto each of those
  * (properties they cannot have are skipped). Returns the pasted keys.
  */
-export function pasteKeys(items, clip, frame, targets = null) {
+export function pasteKeys(items, clip, frame, targets = null, { canKey = null } = {}) {
     const byId = new Map((items || []).map((it) => [it.id, it]));
     const ids = [...new Set((clip || []).map((c) => c.id))];
     const out = [];
     const put = (item, c) => {
-        if (!item || !S.TRACKS.includes(c.prop)) return;
-        if (c.prop === "fov" && item.kind !== "camera") return;
+        if (!item) return;
         const f = Math.round(frame + c.key.f);
-        S.setKeyframe(item, c.prop, f, c.key.v, c.key.ease);
+        if (canKey) {
+            // Items whose properties are their own (a Comp node): the key goes straight into its track.
+            if (!canKey(item, c.prop)) return;
+            const list = S.track(item, c.prop).filter((x) => x.f !== f);
+            list.push({ f, v: _clone(c.key.v), ease: c.key.ease || "smooth" });
+            S.setTrack(item, c.prop, list);
+        } else {
+            if (!S.TRACKS.includes(c.prop)) return;
+            if (c.prop === "fov" && item.kind !== "camera") return;
+            S.setKeyframe(item, c.prop, f, c.key.v, c.key.ease);
+        }
         const k = S.track(item, c.prop).find((x) => x.f === f);
+        if (!k) return;
         if (c.key.ti !== undefined) k.ti = _clone(c.key.ti); else delete k.ti;
         if (c.key.to !== undefined) k.to = _clone(c.key.to); else delete k.to;
         out.push({ id: item.id, prop: c.prop, f });

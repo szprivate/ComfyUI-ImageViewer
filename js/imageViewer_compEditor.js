@@ -30,7 +30,7 @@ import * as CK from "./imageViewer_compColor.js";
 import * as Mo from "./imageViewer_mgModel.js";
 import { MG_CSS } from "./imageViewer_mgEditor.js";
 import { paintIcon } from "./imageViewer_paintIcons.js";
-import { createCompCurves } from "./imageViewer_compCurves.js";
+import { createCompAnim } from "./imageViewer_compAnim.js";
 import * as J from "./imageViewer_compJack.js";
 import { createCompGpu } from "./imageViewer_compGpu.js";
 import * as KL from "./imageViewer_keyLanes.js";
@@ -786,25 +786,47 @@ export function createCompEditor(host, opts = {}) {
     // The Layers panel is a timeline: a bar of actions over a scroller that is never replaced (drags hold its pointer).
     const lbarEl = el(doc, "div", "cp-lbar"), lscroll = el(doc, "div", "cp-lrows");
     layers.append(lbarEl, lscroll);
-    const curvesEl = el(doc, "div", "cp-curves-part");
-    const parts = { graph, props, layers, curves: curvesEl };
-    // The Curve Editor: the selected nodes' keys (imageViewer_compCurves.js); every change one undo step here.
-    let curvesUI = null, curvesPushed = false;
-    function curves() {
-        if (curvesUI) return curvesUI;
-        curvesUI = createCompCurves(curvesEl, {
+    // The Curve Editor and the Dope Sheet are the 3D space's own (imageViewer_compAnim.js, Sebastian 2026-12-03):
+    // the same editors over the comp's nodes; every change is one undo step here.
+    const curvesEl = el(doc, "div", "cp-anim-part cp-curves-part");
+    const dopeEl = el(doc, "div", "cp-anim-part cp-dope-part");
+    const parts = { graph, props, layers, curves: curvesEl, dope: dopeEl };
+    const NUMERIC = (v) => typeof v === "number" || (Array.isArray(v) && v.length > 0 && v.length <= 4 && v.every((x) => typeof x === "number"));
+    let animUI = null, animPushed = false;
+    function anim() {
+        if (animUI) return animUI;
+        animUI = createCompAnim(o.viewer || null, {
             nodes: () => (st.comp ? [primary(), ...st.sel.map(node)].filter((n, i, a) => n && a.indexOf(n) === i) : []),
-            specOf: (n, p) => (C.NODE_TYPES[n.type] && C.NODE_TYPES[n.type].params[p]) || null,
+            allNodes: () => (st.comp ? gc().nodes || [] : []),
+            select: (ids, add) => select(ids, { add }),
+            paramsOf: (n) => {
+                const t = n && C.NODE_TYPES[n.type];
+                if (!t) return [];
+                const out = Object.entries(t.params).filter(([p, d]) => d && d.key && NUMERIC(n[p] !== undefined ? n[p] : d.def));
+                for (const [p, d] of C.EX.wfParams(n)) if (d && d.key && NUMERIC(n[p] !== undefined ? n[p] : d.def)) out.push([p, d]);
+                return out;
+            },
             valueAt: (n, p, f) => C.paramAt(n, p, f),
             range: () => ({ min: 0, max: Math.max(1, (st.comp ? st.comp.format.frames : 2) - 1) }),
             frame: () => st.frame,
-            begin: () => { if (liveBak.size) liveRestore(); st.hist.push(st.comp); curvesPushed = true; },
-            changed: () => { queueRender(); renderOverlay(); curvesUI.draw(); },
-            end: () => { if (curvesPushed) { st.dirty = true; curvesPushed = false; refresh(["bar", "props", "stage", "graph", "curves"]); } },
             seek: (f) => setFrame(f),
+            begin: () => { if (liveBak.size) liveRestore(); st.hist.push(st.comp); animPushed = true; },
+            live: () => { queueRender(); renderOverlay(); },
+            end: (changed) => {
+                if (!animPushed) return;
+                animPushed = false;
+                if (!changed) { st.hist.past.pop(); return; }
+                st.dirty = true;
+                refresh(["bar", "props", "stage", "graph", "layers"]);
+            },
+            win: () => win(),
         });
-        return curvesUI;
+        animUI.curves(curvesEl);
+        animUI.dope(dopeEl);
+        return animUI;
     }
+    const animShown = () => curvesEl.isConnected || dopeEl.isConnected;
+    const animDraw = () => { if (animShown()) anim().draw(); };
 
     const btn = (label, title, fn, cls = "") => { const b = el(doc, "button", "mg-btn " + cls, label); b.title = title; b.onclick = fn; return b; };
     /** A button of the viewer bar: an icon, and words after it when given. */
@@ -950,7 +972,7 @@ export function createCompEditor(host, opts = {}) {
         }
         if (which.includes("layers")) renderLayers();
         if (which.includes("stage")) { queueRender(); renderOverlay(); }
-        if (curvesEl.isConnected && (which.includes("curves") || which.includes("props"))) curves().draw();
+        if (which.includes("curves") || which.includes("props")) animDraw();
         if (o.onKeys) o.onKeys();
     }
 
@@ -4646,7 +4668,7 @@ export function createCompEditor(host, opts = {}) {
         renderOverlay();
         // A view of its own may show keyed nodes the selection has not: the playhead moves their numbers too.
         if (propsViews.size || (primary() && (Object.keys(primary().tracks || {}).length || primary().type === "roto" || primary().type === "paint"))) renderProps();
-        if (curvesEl.isConnected && st.sel.length) curves().draw();
+        animDraw();
         ltPlayhead();
     }
 
@@ -4750,8 +4772,9 @@ export function createCompEditor(host, opts = {}) {
         refresh: () => refresh(),
         /** The viewer's framing mask changed: draw it again, and light the bar's button. */
         frameMaskChanged: () => { drawFmBtn(); renderOverlay(); },
-        relayout() { layoutCanvas(); if (!st.graph.fitted) frameAll(); if (curvesEl.isConnected) curves().draw(); },
-        curves: () => curves(),
+        relayout() { layoutCanvas(); if (!st.graph.fitted) frameAll(); animDraw(); },
+        /** The Curve Editor / Dope Sheet host (imageViewer_compAnim.js). */
+        anim: () => anim(),
         moved,
         setRoto,
         node: (id) => node(id) || G.flatNode(st.comp, id),
@@ -4765,6 +4788,7 @@ export function createCompEditor(host, opts = {}) {
          *  comp's own - with the focus in the graph, Layers, Properties or the picture. True when it was. */
         handleKey(e) {
             const path = e.composedPath ? e.composedPath() : [];
+            if ((path.includes(curvesEl) || path.includes(dopeEl)) && anim().keyDown(e)) return true;
             const part = [graph, layers, props, root].find((p) => path.includes(p));
             if (!part) return false;
             return keyDown(e, part);

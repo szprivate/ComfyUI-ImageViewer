@@ -127,8 +127,10 @@ const DOCK_PANELS = {
     compGraph: { prop: "compGraphPanel", label: "Node Graph", minW: 320, minH: 160, defaultRail: "bottom", size: 2 },
     // Layers is a timeline (bars and keys over time), so it lives under the picture, a tab beside the Node graph.
     compLayers: { prop: "compLayersPanel", label: "Layers", minW: 320, minH: 120, defaultRail: "bottom", size: 1, tabWith: "compGraph" },
-    // The Curve Editor: the selected comp nodes' keys (imageViewer_compCurves.js), off at first, under the picture.
+    // The Curve Editor and Dope Sheet: the selected comp nodes' keys, off at first, under the picture. They are the
+    // 3D space's own editors over the comp's nodes (imageViewer_compAnim.js).
     compCurves: { prop: "compCurvesPanel", label: "Curve Editor", minW: 320, minH: 140, defaultRail: "bottom", size: 1, tabWith: "compGraph" },
+    compDope: { prop: "compDopePanel", label: "Dope Sheet", minW: 320, minH: 120, defaultRail: "bottom", size: 1, tabWith: "compGraph" },
     // Paint (imageViewer_paintPanel.js / imageViewer_paintEditor.js): a picture is a TAB (the editor covers the main
     // canvas); these are its other parts, up only with a Paint tab.
     paintLayers: { prop: "paintLayersPanel", label: "Layers", minW: 220, minH: 180, defaultRail: "right", size: 2 },
@@ -189,7 +191,8 @@ const DEFAULT_RAILS = () => ({
                                     { id: "motionTimeline", size: 1, hidden: true },
                                     { id: "compGraph", size: 1, hidden: true, tab: "comp", behind: false },
                                     { id: "compLayers", size: 1, hidden: true, tab: "comp", behind: true },
-                                    { id: "compCurves", size: 1, hidden: true, tab: "comp", behind: true }] },
+                                    { id: "compCurves", size: 1, hidden: true, tab: "comp", behind: true },
+                                    { id: "compDope", size: 1, hidden: true, tab: "comp", behind: true }] },
 });
 
 export const DockMixin = {
@@ -970,7 +973,7 @@ export const DockMixin = {
             if (this.paramRefreshCurves) this.paramRefreshCurves();
         } else if (id === "motionProps" || id === "motionTimeline") {
             if (this._mgOn && this._mgSeat) this._mgSeat(this._mgState().tabs[this.activeTab]);
-        } else if (id === "compGraph" || id === "compLayers" || id === "compCurves") {
+        } else if (id === "compGraph" || id === "compLayers" || id === "compCurves" || id === "compDope") {
             if (this.compPanelShown) this.compPanelShown();
         } else if (id.startsWith("paint")) {
             if (this._paintOn && this._paintSeat) this._paintSeat(this._paintActive());

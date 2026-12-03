@@ -843,7 +843,8 @@ class ViewerPanel extends HTMLElement {
         // (A comp node's settings are not a panel of their own: on a comp tab they take the Parameters panel over.)
         for (const [id, prop, cls] of [['compGraph', 'compGraphPanel', 'comp-graph-panel'],
                                        ['compLayers', 'compLayersPanel', 'comp-layers-panel'],
-                                       ['compCurves', 'compCurvesPanel', 'comp-curves-panel']]) {
+                                       ['compCurves', 'compCurvesPanel', 'comp-curves-panel'],
+                                       ['compDope', 'compDopePanel', 'comp-dope-panel']]) {
             let cp = sr.getElementById(`${id}-panel`);
             if (!cp && this.curvesPanel && this.curvesPanel.parentNode) {
                 const doc = this.curvesPanel.ownerDocument;

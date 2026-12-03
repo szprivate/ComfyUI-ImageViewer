@@ -62,7 +62,7 @@ The **Tab** list shows each node's key beside its name. <kbd>?</kbd> opens the l
 
 Copies keep the connections and expression links among themselves; groups and backdrops (with what lies on them) are copied whole, an Output never. What was copied can be pasted into another comp or into a group.
 
-The selected nodes' parameters appear in the **Parameters** panel, one section per node, and their handles are drawn over the picture (transform jack, crop box, flare position). **Layers** and the **Curve Editor** sit behind the graph as tabs. The graph can also be shown in ComfyUI's bottom panel (**Comp** tab).
+The selected nodes' parameters appear in the **Parameters** panel, one section per node, and their handles are drawn over the picture (transform jack, crop box, flare position). **Layers**, the **Curve Editor** and the **Dope Sheet** sit behind the graph as tabs. The Curve Editor and Dope Sheet are the same editors as in the 3D space, with the same clicks, keys and tools: Shift+click and box selection, dragging several keys at once, zoom and pan, Simplify, Retime, buffer curves, and Pre / Post infinity (constant, linear, cycle, cycle with offset, oscillate), which the render follows too. The graph can also be shown in ComfyUI's bottom panel (**Comp** tab).
 
 ## Layers
 
