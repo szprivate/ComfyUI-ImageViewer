@@ -18,6 +18,7 @@ and a render of its Output by the export rule.
                                                           a transform baked for the preview: float32 LUT, gzip;
                                                           X-Lut-Size, X-Lut-Shaper (comp_ocio.bake)
     GET  /imageviewer/comp_lut?file=&comp=                 a LUT node's file read the same way (comp_files.load_lut)
+    GET / POST / DELETE /imageviewer/comp_cache?key=&frame=  the Cache nodes' frames on disk (comp_cache.py)
     GET  /imageviewer/comp_cdl?file=&comp=                 a .cc / .cdl / .ccc -> {slope, offset, power, saturation, id}
     POST /imageviewer/comp_cdl {comp, file, values, id?, overwrite?}  writes one (409 {exists} unless overwrite)
     POST /imageviewer/comp_ai {path, comp, node, frame, workflow?, graph?, tune?}
@@ -1534,6 +1535,10 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
 
     async def get_formats(request):
         return web.json_response(comp_io.formats(), headers={"Cache-Control": "no-cache"})
+
+    # The Cache nodes' frames on disk (comp_cache.py).
+    from . import comp_cache
+    comp_cache.register(add, web, path_access)
 
     for prefix in ("/imageviewer", "/api/imageviewer"):
         add("GET", f"{prefix}/comp_formats", get_formats)

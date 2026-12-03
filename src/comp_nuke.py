@@ -29,7 +29,7 @@ from . import comp_model as M
 
 NATIVE = {"read", "constant", "merge", "transform", "reformat", "crop", "grade", "blur", "shuffle", "copy", "premult",
           "unpremult", "retime", "channelmath", "channelmerge", "ocio_colorspace", "ocio_display", "erode", "output",
-          "write", "metadata"}
+          "write", "metadata", "cache"}
 NUKE_VERSION = "13.0 v1"
 _CH = {"r": "red", "g": "green", "b": "blue", "a": "alpha"}
 _SHUF = {"r": "red", "g": "green", "b": "blue", "a": "alpha", "0": "black", "1": "white"}
@@ -446,6 +446,9 @@ def _native(n, t, ins, pos, label, write, out, A, W, H, F, y_, note, info_of, nk
         return out.add("FilterErode", label, [("inputs", "1"), ("channels", "alpha" if n.get("channels") == "alpha" else "rgba"),
                                               ("size", A.knob(n, "size", lambda v: -(v or 0))), ("filter", "box")] + dis,
                        [src()], pos)
+    if t == "cache":
+        # The viewer's own preview cache: passes its input on.
+        return out.add("NoOp", label, [("inputs", "1")] + dis, [src()], pos, label="cache")
     if t == "metadata":
         note("Metadata: written as a NoOp (its keys are the comp's own; the EXRs its Writes make carry them)")
         return out.add("NoOp", label, [("inputs", "1")] + dis, [src()], pos, label="metadata")

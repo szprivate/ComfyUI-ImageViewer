@@ -22,6 +22,7 @@ import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
 import { renderSettingsPage } from "./imageViewer_settingsPage.js";
 import { SHADING_MODES } from "./imageViewer_shadingModes.js";
+import { setHoldBudgetMB } from "./imageViewer_compCache.js";
 import { THEME, THEME_SCOPE_ID, THEME_PRESET_ID, PRESETS, COMFY, COMFY_NAME, matchPreset, makeThemeMixin,
          readComfyColours } from "./imageViewer_theme.js";
 
@@ -33,6 +34,7 @@ export const PREF = {
     folders:        P + "Folders.Allowed",
     paintWorkflows: P + "Paint.Workflows",
     ocioConfig:     P + "Comp.OcioConfig",
+    compCacheMB:    P + "Comp.CacheMemory",
     browserStart:   P + "Browser.StartFolder",
     browserFold:    P + "Browser.FoldSequences",
     browserKinds:   P + "Browser.Kinds",
@@ -206,6 +208,14 @@ function defs() {
                      "or one of OpenColorIO's built-in configs. Kept on the ComfyUI machine in ~/.comfyui_image_viewer/ocio_config.txt.",
             type: () => renderOcioConfigEditor(),
             defaultValue: "", sortOrder: 850,
+        },
+        {
+            id: PREF.compCacheMB, category: sec("Comp", "CacheMemory"),
+            name: "Cache node memory (MB)",
+            tooltip: "How much memory the Cache nodes of every comp tab may keep frames in, together. " +
+                     "When it is full the frames used longest ago go first. A Cache node set to disk keeps its frames on the ComfyUI machine as well.",
+            type: "number", defaultValue: 2048, attrs: { min: 256, max: 65536, step: 256 }, sortOrder: 849,
+            onChange: (v) => setHoldBudgetMB(v),
         },
         // ── File browser ──
         {

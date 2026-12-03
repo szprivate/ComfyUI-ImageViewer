@@ -403,14 +403,14 @@ class CompBrowserTests(unittest.TestCase):
         xs = pg.evaluate(f"() => {self.ED}.comp().nodes.slice(0, 2).map((n) => n.x)")
         self.assertEqual(xs[0], xs[1]); self.assertEqual(xs[0] % 15, 0)
         pg.evaluate(f"() => {self.ED}.undo ? {self.ED}.undo() : null")
-        # The switches: G hides the grid, S stops snapping; kept for the next comp.
+        # The switches: Shift+G hides the grid, S stops snapping; kept for the next comp.
         corner = graph.evaluate("(g) => { const r = g.getBoundingClientRect(); return [r.right - 30, r.top + 40]; }")
         pg.mouse.click(*corner)
-        pg.keyboard.press("g"); pg.keyboard.press("s")
+        pg.keyboard.press("Shift+G"); pg.keyboard.press("s")
         st = graph.evaluate("(g) => ({ grid: g.dataset.grid, snap: g.querySelector('.cp-snap-btn').classList.contains('on') })")
         self.assertEqual(st, {"grid": "off", "snap": False})
         self.assertEqual(pg.evaluate("() => JSON.parse(localStorage.getItem('imageviewer.comp.grid'))"), {"show": False, "snap": False})
-        pg.keyboard.press("g"); pg.keyboard.press("s")
+        pg.keyboard.press("Shift+G"); pg.keyboard.press("s")
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
             pg.screenshot(path=os.path.join(SHOTS, "comp-grid.png"))
@@ -597,6 +597,67 @@ class CompBrowserTests(unittest.TestCase):
         self.assertNotEqual(self.pixel(pg, 0.5, 0.5), px10, "the picture follows the change")
         kept2 = pg.evaluate(f"() => [...{ED}.cachedFrames()]")
         self.assertNotIn(20, kept2, "frames made before the change are no longer counted")
+        self.assertEqual(self.errors, [])
+
+    def test_a_cache_node_keeps_its_frames_so_the_footage_is_not_read_again(self):
+        os.environ["IMAGE_VIEWER_COMP_CACHE"] = os.path.join(self.tmp, "comp_cache")
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        pixels = []
+        pg.on("request", lambda r: pixels.append(r.url) if "/comp_pixels" in r.url else None)
+        pg.evaluate(f"""(file) => {{ const e = {ED}; e.setFormat({{ frames: 12 }}); const c = e.comp();
+            const read = e.addNode('read', {{ file }}); const g = e.addNode('grade'); g.inputs = [read.id, null];
+            const k = e.addNode('cache'); k.inputs = [g.id]; k.store = 'disk';
+            c.nodes.find((n) => n.type === 'output').inputs = [k.id]; e.refresh(); }}""", self.png)
+        pg.wait_for_timeout(500)
+        kid = pg.evaluate(f"() => {ED}.comp().nodes.find((n) => n.type === 'cache').id")
+        made = pg.evaluate(f"(id) => {ED}.cacheFill(id)", kid)
+        self.assertGreaterEqual(made, 10, made)
+        st = pg.evaluate(f"(id) => {{ const s = {ED}.cacheState(id); return {{ n: s.frames.size, of: s.of }}; }}", kid)
+        self.assertEqual(st, {"n": 12, "of": 12})
+        self.assertEqual(sorted(pg.evaluate(f"() => [...{ED}.heldFrames()]")), list(range(12)))
+        pg.evaluate(f"(id) => {ED}.select([id])", kid)
+        pg.wait_for_timeout(200)
+        info = pg.evaluate("() => { const l = __panel.shadowRoot.querySelector('[data-cache-info]'); return l ? l.textContent : null; }")
+        self.assertIn("Kept: 12 of 12 frames", info or "")
+        pg.wait_for_timeout(150)
+        self.assertGreater(pg.evaluate("() => __panel.container.querySelectorAll('#timeline-cache i.held').length"), 0,
+                           "the frames the Cache node keeps are marked on the timeline")
+        if os.environ.get("COMP_SHOTS"):
+            os.makedirs(os.environ["COMP_SHOTS"], exist_ok=True)
+            pg.evaluate(f"(id) => {ED}.select([id])", kid)
+            pg.wait_for_timeout(300)
+            pg.screenshot(path=os.path.join(os.environ["COMP_SHOTS"], "comp-cache-node.png"))
+        # Every frame now comes from the Cache node: no footage asked for (not even from the page's own store of it).
+        pg.evaluate("""() => { window.__reads = 0; const f = __panel._cpLoadSource;
+            __panel._cpLoadSource = function (...a) { window.__reads++; return f.apply(this, a); }; }""")
+        pixels.clear()
+        before = self.pixel(pg, 0.25, 0.5)
+        for f in (3, 7, 11, 0):
+            pg.evaluate("(f) => __panel.setFrame(f)", f)
+            pg.wait_for_timeout(120)
+        self.assertEqual(pixels, [])
+        self.assertEqual(pg.evaluate("() => window.__reads"), 0)
+        self.assertEqual(self.pixel(pg, 0.25, 0.5), before)
+        # The disk: forgotten in memory, the frames come back from there - still no footage.
+        pg.wait_for_function(f"(id) => {{ const s = {ED}.cacheState(id); return s.disk && s.disk.size === 12; }}", arg=kid, timeout=10000)
+        pg.evaluate(f"() => {ED}.clearCache()")
+        pg.evaluate("() => __panel.setFrame(5)")
+        pg.wait_for_timeout(400)
+        self.assertEqual(pixels, [])
+        self.assertEqual(pg.evaluate("() => window.__reads"), 0)
+        self.assertEqual(pg.evaluate(f"(id) => {ED}.cacheState(id).frames.has(5)", kid), True)
+        # A change above it: a new set of frames (only the one on screen made again so far).
+        pg.evaluate(f"() => {{ const e = {ED}; e.comp().nodes.find((n) => n.type === 'grade').gain = 2; e.refresh(); }}")
+        pg.wait_for_timeout(400)
+        self.assertLessEqual(pg.evaluate(f"(id) => {ED}.cacheState(id).frames.size", kid), 1)
+        self.assertGreater(pg.evaluate("() => window.__reads"), 0, "the footage is read again")
+        self.assertLessEqual(len(pg.evaluate(f"() => [...{ED}.heldFrames()]")), 1)
+        # Clear: memory and disk.
+        pg.evaluate(f"(id) => {ED}.cacheClear(id)", kid)
+        pg.wait_for_timeout(300)
+        self.assertEqual(pg.evaluate(f"(id) => {{ const s = {ED}.cacheState(id); return [s.frames.size, s.disk ? s.disk.size : -1]; }}", kid), [0, 0])
         self.assertEqual(self.errors, [])
 
     def test_while_a_value_moves_the_picture_is_smaller_and_then_its_own_size(self):
@@ -1239,6 +1300,75 @@ class CompBrowserTests(unittest.TestCase):
         pg.mouse.move(wire[0] - 40, wire[1] - 4); pg.mouse.down(); pg.mouse.move(wire[0] + 40, wire[1] + 4, steps=8); pg.mouse.up()
         pg.keyboard.up("y")
         self.assertIsNone(pg.evaluate(f"() => {ED}.node('{ids['blur']}').inputs[0]"))
+        pg.evaluate("() => __panel.dockCloseInstance('compGraph@2')")
+        self.assertEqual(self.errors, [])
+
+    def test_single_key_node_hotkeys_drop_nodes_wired_under_the_selection(self):
+        # Sebastian 2026-12-03: M a Merge, C a Color Correct, G a Grade ... with the focus in the graph.
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        ids = self._chain_comp(pg)
+        g = pg.locator(".cp-graph").first
+        g.click(position={"x": 5, "y": 60})
+        count = lambda t: pg.evaluate(f"() => {ED}.comp().nodes.filter((n) => n.type === '{t}').length")
+        pg.evaluate(f"() => {ED}.select(['{ids['blur']}'])")
+        before = count("grade")
+        pg.keyboard.press("g")
+        self.assertEqual(count("grade"), before + 1, "G drops a Grade")
+        sel = pg.evaluate(f"() => {ED}.selected()")
+        self.assertEqual(sel["type"], "grade")
+        self.assertEqual(sel["inputs"][0], ids["blur"], "wired under the selected node")
+        self.assertEqual(pg.evaluate(f"() => {ED}.node('{ids['merge']}').inputs[1]"), sel["id"], "and what read it reads the new node")
+        # The new node is selected, so the next key chains on it.
+        pg.keyboard.press("c")
+        cc = pg.evaluate(f"() => {ED}.selected()")
+        self.assertEqual(cc["type"], "colorcorrect")
+        self.assertEqual(cc["inputs"][0], sel["id"])
+        for k, t in (("m", "merge"), ("b", "blur"), ("t", "transform"), ("Shift+R", "reformat")):
+            n = count(t)
+            pg.keyboard.press(k)
+            self.assertEqual(count(t), n + 1, k)
+        # Shift+G is the grid now, Shift+B the backdrop; neither drops a Grade or a Blur.
+        grid = pg.evaluate(f"() => {ED}.state.grid.show")
+        n = count("grade")
+        pg.keyboard.press("Shift+G")
+        self.assertNotEqual(pg.evaluate(f"() => {ED}.state.grid.show"), grid)
+        self.assertEqual(count("grade"), n)
+        # Typing in a field drops nothing: the node's name field in Parameters.
+        n = count("merge")
+        pg.evaluate(f"() => {{ const i = document.createElement('input'); i.id = 'cp-hk-field'; __panel.compGraphPanel.querySelector('.cp-graph').append(i); i.focus(); }}")
+        pg.keyboard.type("mmm")
+        self.assertEqual(count("merge"), n, "keys typed into a field")
+        pg.evaluate("() => __panel.compGraphPanel.querySelector('#cp-hk-field').remove()")
+        # ? lists the keys; a click on a row drops that node; Esc closes it.
+        g.click(position={"x": 5, "y": 60})
+        pg.keyboard.press("?")
+        rows = pg.locator(".cp-keys .cp-krow.node")
+        self.assertGreaterEqual(rows.count(), 12)
+        self.assertIn("Merge", pg.locator(".cp-keys").inner_text())
+        if SHOTS:
+            pg.locator(".cp-graph").first.screenshot(path=os.path.join(SHOTS, "comp-node-hotkeys.png"))
+        n = count("roto")
+        pg.locator('.cp-keys .cp-krow[data-type="roto"]').click()
+        self.assertEqual(count("roto"), n + 1)
+        self.assertEqual(pg.locator(".cp-keys").count(), 0, "closed after the pick")
+        pg.keyboard.press("?")
+        self.assertEqual(pg.locator(".cp-keys").count(), 1)
+        pg.keyboard.press("Escape")
+        self.assertEqual(pg.locator(".cp-keys").count(), 0)
+        # The Tab list shows each node's key.
+        pg.keyboard.press("Tab")
+        self.assertEqual(pg.locator('.cp-tabmenu .cp-tmrow[data-type="merge"] .cp-tmkey').inner_text(), "M")
+        pg.keyboard.press("Escape")
+        # A second Node Graph panel takes them too.
+        pg.evaluate("() => __panel.setPanelDocked('compGraph', true)")
+        pg.evaluate("() => __panel.dockPanelUnder('compGraph', 'compGraph')"); pg.wait_for_timeout(400)
+        g2 = pg.evaluate_handle("() => __panel._dockPanelEl('compGraph@2').querySelector('.cp-graph')")
+        g2.evaluate("(g) => g.focus()")
+        n = count("write")
+        pg.keyboard.press("w")
+        self.assertEqual(count("write"), n + 1, "W in a second graph")
         pg.evaluate("() => __panel.dockCloseInstance('compGraph@2')")
         self.assertEqual(self.errors, [])
 
@@ -2268,6 +2398,65 @@ class CompBrowserTests(unittest.TestCase):
             os.makedirs(SHOTS, exist_ok=True)
         self.assertEqual(self.errors, [])
 
+    def test_the_viewers_framing_mask_is_drawn_over_the_comp(self):
+        """The Viewer's framing mask in the Comp viewer (Sebastian 2026-12-03): its button in the Comp bar, the same
+        state as the Viewer's (ratio, opacity, Shift+G), drawn over the comp's format box under the guides."""
+        pg = self.page()
+        self.new_comp(pg)
+        pg.evaluate(f"() => {{ const e = {self.ED}; const c = e.comp().nodes.find((n) => n.id === 'Constant1'); c.color = [0.5, 0.5, 0.5, 1]; e.comp().nodes.find((n) => n.type === 'output').inputs = ['Constant1']; e.refresh(); }}")
+        pg.wait_for_timeout(400)
+        BAR = f"{self.ED}.stage.closest('.cp-root').querySelector('.mg-bar')"
+        MASK = "__panel.container.querySelector('.cp-over .cp-fmask')"
+        # Off at first: the button is there (right of the viewer's tools), unlit, and nothing over the picture.
+        self.assertEqual(pg.evaluate(f"() => [...{BAR}.children].indexOf({BAR}.querySelector('.cp-fmask-btn')) - [...{BAR}.children].indexOf({BAR}.querySelector('.cp-vtools'))"), 1)
+        self.assertFalse(pg.evaluate(f"() => {BAR}.querySelector('.cp-fmask-btn').classList.contains('on')"))
+        self.assertIsNone(pg.evaluate(f"() => {MASK}"))
+        # A click switches it on (the viewer's default ratio, 2.39:1), lit, over the format box.
+        pg.evaluate(f"() => {BAR}.querySelector('.cp-fmask-btn').click()")
+        pg.wait_for_timeout(200)
+        self.assertTrue(pg.evaluate("() => __panel._frameMask().on"))
+        self.assertTrue(pg.evaluate(f"() => {BAR}.querySelector('.cp-fmask-btn').classList.contains('on')"))
+        got = pg.evaluate(f"""() => {{ const g = {MASK}; const r = g.querySelector('.cp-fmask-line');
+            return {{ ratio: Number(g.dataset.ratio), w: Number(r.getAttribute('width')), h: Number(r.getAttribute('height')),
+                     label: g.querySelector('.cp-fmask-label').textContent, F: {self.ED}.comp().format }}; }}""")
+        self.assertAlmostEqual(got["ratio"], 2.39)
+        self.assertAlmostEqual(got["w"], got["F"]["width"], places=3)
+        self.assertAlmostEqual(got["w"] / got["h"], 2.39, places=3)
+        self.assertEqual(got["label"], "2.39:1")
+        # The picture under the bars is dimmed, the middle is not (pixels of the screen, not of the canvas).
+        shot = pg.screenshot()
+        from PIL import Image
+        import io
+        im = Image.open(io.BytesIO(shot)).convert("RGB")
+        box = pg.evaluate(f"() => {{ const r = {self.ED}.canvas.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }}")
+        pg.evaluate(f"() => {BAR}.querySelector('.cp-fmask-btn').click()")
+        pg.wait_for_timeout(200)
+        im0 = Image.open(io.BytesIO(pg.screenshot())).convert("RGB")
+        top = (int(box[0] + box[2] / 2), int(box[1] + 3))
+        mid = (int(box[0] + box[2] / 2), int(box[1] + box[3] / 2))
+        self.assertLess(sum(im.getpixel(top)), sum(im0.getpixel(top)), (im.getpixel(top), im0.getpixel(top)))
+        self.assertEqual(im.getpixel(mid), im0.getpixel(mid))
+        self.assertIsNone(pg.evaluate(f"() => {MASK}"))
+        # The menu is the viewer's own: a ratio picked there is drawn here at once, and kept for the Viewer.
+        pg.evaluate(f"() => {BAR}.querySelector('.cp-fmask-more').click()")
+        pg.wait_for_timeout(200)
+        self.assertTrue(pg.evaluate("() => !!__panel.container.querySelector('#frame-mask-menu')"))
+        pg.evaluate("() => __panel.container.querySelector('#frame-mask-menu .frame-mask-pick[data-mask=\"0.56\"]').click()")
+        pg.wait_for_timeout(200)
+        self.assertAlmostEqual(pg.evaluate(f"() => Number({MASK}.dataset.ratio)"), 9 / 16, places=3)
+        self.assertEqual(pg.evaluate("() => JSON.parse(localStorage.getItem('imageviewer.viewer.frameMasks')).key"), "0.56")
+        if SHOTS:
+            os.makedirs(SHOTS, exist_ok=True)
+            pg.keyboard.press("Escape")
+            pg.screenshot(path=os.path.join(SHOTS, "comp-frame-mask.png"))
+        # Shift+G over the picture: off again (the graph keeps Shift+G for its grid).
+        pg.evaluate(f"() => {self.ED}.stage.closest('.cp-root').focus()")
+        pg.keyboard.press("Shift+G")
+        pg.wait_for_timeout(200)
+        self.assertFalse(pg.evaluate("() => __panel._frameMask().on"))
+        self.assertIsNone(pg.evaluate(f"() => {MASK}"))
+        self.assertEqual(self.errors, [])
+
     def test_the_graph_in_comfyuis_bottom_panel(self):
         pg = self.page()
         self.new_comp(pg)
@@ -2421,7 +2610,7 @@ class CompBrowserTests(unittest.TestCase):
         self.assertFalse(pg.evaluate(f"() => {g}.classList.contains('in-group')"))
         # A Dot and a backdrop round the Constant; the backdrop carries it.
         pg.evaluate(f"() => {ED}.select(['Constant1'])")
-        key("b")
+        key("Shift+B")
         bd = pg.evaluate(f"() => {ED}.comp().nodes.find((n) => n.type === 'backdrop')")
         self.assertTrue(bd)
         key("f")   # the whole graph in view: the backdrop's label is above the Constant

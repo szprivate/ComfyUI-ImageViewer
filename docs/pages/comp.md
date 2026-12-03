@@ -20,6 +20,7 @@ The graph flows from top to bottom: inputs on the top edge of a node, the output
 | Action | Input |
 |---|---|
 | Add a node | <kbd>Tab</kbd>, **Add** or right-click, then type to search |
+| Drop a common node | One key, see *Single-key node hotkeys* below |
 | Connect / disconnect | Drag from an output to an input / drag an input away |
 | Pan the graph | Drag on empty graph (the middle button or <kbd>Alt</kbd>+drag work too), in every Node Graph panel |
 | Select with a box | <kbd>Shift</kbd>+drag on empty graph; hold <kbd>Ctrl</kbd> as well to add to the selection. A click on empty graph clears the selection |
@@ -32,13 +33,32 @@ The graph flows from top to bottom: inputs on the top edge of a node, the output
 | Add to / take from the selection | <kbd>Shift</kbd> or <kbd>Ctrl</kbd>+click a node (without dragging) |
 | View a node | <kbd>1</kbd>, or the eye on its right edge |
 | Disable / delete / frame all | <kbd>D</kbd> / <kbd>Del</kbd> / <kbd>F</kbd> |
-| Grid / snap | <kbd>G</kbd> / <kbd>S</kbd> |
+| Grid / snap | <kbd>Shift</kbd>+<kbd>G</kbd> / <kbd>S</kbd> |
 | Duplicate the selection | <kbd>Ctrl</kbd>+<kbd>D</kbd>, or hold <kbd>Alt</kbd> and drag a node away |
 | Copy / cut / paste | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> (lands under the pointer); <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> also keeps the inputs from nodes that were not copied |
 | Add footage | Drop History thumbnails, file browser rows or files from the desktop on the graph: a Read each |
 | Group the selection / take a group apart | <kbd>Ctrl</kbd>+<kbd>G</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> |
 | Go into a group / back up | Double-click it or <kbd>Ctrl</kbd>+<kbd>Enter</kbd> / <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> or the path at the top |
-| Backdrop round the selection / Dot | <kbd>B</kbd> / <kbd>.</kbd> |
+| Backdrop round the selection / Dot | <kbd>Shift</kbd>+<kbd>B</kbd> / <kbd>.</kbd> |
+| List every key | <kbd>?</kbd>, or the **?** button in the graph's bar |
+
+### Single-key node hotkeys
+
+With the focus in a Node Graph panel, one key drops a node. With a node selected the new one is wired in under it, taking over what read it, and becomes the selection, so keys chain (<kbd>G</kbd> then <kbd>C</kbd> then <kbd>M</kbd>). With nothing selected it lands under the pointer. Keys typed into a field are left alone.
+
+| Key | Node | Key | Node |
+|---|---|---|---|
+| <kbd>R</kbd> | Read | <kbd>W</kbd> | Write |
+| <kbd>M</kbd> | Merge | <kbd>K</kbd> | Copy |
+| <kbd>H</kbd> | Shuffle | <kbd>T</kbd> | Transform |
+| <kbd>Shift</kbd>+<kbd>R</kbd> | Reformat | <kbd>X</kbd> | Crop |
+| <kbd>C</kbd> | ColorCorrect | <kbd>G</kbd> | Grade |
+| <kbd>B</kbd> | Blur | <kbd>Z</kbd> | Defocus |
+| <kbd>O</kbd> | Roto | <kbd>P</kbd> | Paint |
+| <kbd>Shift</kbd>+<kbd>K</kbd> | Keyer | <kbd>Shift</kbd>+<kbd>T</kbd> | Tracker |
+| <kbd>Shift</kbd>+<kbd>C</kbd> | CornerPin | <kbd>L</kbd> | LensDistortion |
+
+The **Tab** list shows each node's key beside its name. <kbd>?</kbd> opens the list of keys over the graph; a click on a node there drops it too.
 
 Copies keep the connections and expression links among themselves; groups and backdrops (with what lies on them) are copied whole, an Output never. What was copied can be pasted into another comp or into a group.
 
@@ -97,7 +117,7 @@ The **⇢** row links the number to another node's with a scale and an offset (i
 | Colour | Grade, ColorCorrect (per-range HSL / RGB, hue wheels, two secondaries), CDL, LUT, HueCurves, Clamp, Log2Lin, ColorMatch, OCIOColorSpace, OCIODisplay |
 | Keying | Keyer, LumaKeyer, ChromaKeyer, DifferenceKeyer, Despill, CoreEdge, EdgeExtend, LightWrap, Erode/Dilate, Premult, Unpremult |
 | Filter and light | Blur, MotionBlur, DepthBlur, Defocus, ZDefocus (depth-channel defocus), Glow, LensFlare, PhysicalFlare (a flare worked out from a lens), Laplacian, Grain, Degrain, Regrain, Denoise, Sharpen, Median, EdgeDetect, EdgeBlur |
-| Time | Retime (nearest, mix or vector blend), Vectors (optical flow), FrameHold, FrameRange, TimeOffset, AppendClip, TimeBlur |
+| Time | Retime (nearest, mix or vector blend), Vectors (optical flow), FrameHold, FrameRange, TimeOffset, AppendClip, TimeBlur, Cache |
 | Channels | Shuffle, AddChannels, Remove |
 | 3D | Camera, Card, Geometry (cube, sphere, cylinder), Scene, SceneFile, Light, Project, PointCloud, Render, Relight |
 | Deep | DeepRead, DeepFromImage, DeepMerge, DeepHoldout, DeepCrop, DeepFlatten |
@@ -231,6 +251,20 @@ The VFX nodes are the History's **Convert Footage** passes as nodes: **VFX Alpha
 
 Every node's result is kept in memory while you work (up to about 640 MB). Changing a node remakes only what lies downstream of it, and a frame you have already seen comes back at once. Each image also knows the box its visible pixels lie in, so a small element, roto shape or blurred patch over a large plate is only worked out inside that box (about eight times faster for a small blurred element over a 1080p plate). When nothing else is happening, the next frames of the picture on screen are rendered ahead. Frames that are ready are marked on the timeline, so playback over them runs at speed. The proxy menu in the bar sets the working resolution; the render is always full size.
 
+### The Cache node
+
+Heavy footage (4K films, deep EXR sequences) is slow to preview mostly because every frame has to be read and shrunk before anything else happens. A **Cache** node (Time category) passes its input on unchanged and keeps every frame that goes through it. A frame it keeps comes back without the footage above it being read or any node above it worked out. So put one under the Reads and the slow nodes you have settled, and keep working below it.
+
+- **Cache all frames** in its Parameters makes the whole frame range through the node now (at the preview's size), with a running count and a Stop button. Otherwise it keeps frames as you look at them and as they are rendered ahead.
+- What it keeps is tied to everything above it: the settings of the nodes upstream, the preview size, the view and the colour transforms. Change something above it and it starts a new set of frames. Changes below it leave the kept frames alone.
+- **store**: *memory* keeps the frames while the page is open. *disk* also writes them to the ComfyUI machine (`~/.comfyui_image_viewer/comp_cache`, or the folder in `IMAGE_VIEWER_COMP_CACHE`, at most `IMAGE_VIEWER_COMP_CACHE_GB` gigabytes, 10 by default, the sets used longest ago going first), so they come back after a reload and the node can hold more than memory.
+- **precision**: *half* stores half floats, half the memory, at most a 1/2048 step off. *float* keeps the numbers exactly.
+- **Clear** forgets the node's frames, in memory and on disk. A file changed on disk under the same name is not noticed, so clear the node after replacing footage.
+- The memory all Cache nodes share is set in **Settings › Comp › Cache node memory** (2 GB by default). The frames used longest ago go first.
+- The timeline marks frames the Cache nodes above the picture keep in blue, under the green marks of frames that are fully ready. The bar along the bottom of the node shows its kept frames: light in memory, darker on disk.
+
+The Cache node only speeds up the preview. A render reads its footage and works out every node itself.
+
 The **GPU** button in the bar (on by default) works the per-pixel nodes on the graphics card: Constant, Merge, Grade, Premult, Unpremult, Transform, Reformat, Crop, Blur, and the mask and mix of any node. Other nodes and footage are still prepared on the CPU and passed in. When you zoom in so that only part of the picture is on screen, only that part is worked out (the region of interest), and panning beyond it works out the new part. A comp that carries extra channels, or has views, stays on the CPU. The info line under the picture shows which path made the frame.
 
 ## Paint
@@ -260,6 +294,8 @@ The **Viewer** menu in the bar holds the tools for looking at the picture. None 
 | Guides | The format's box (anything outside it is overscan), action safe (93 %) and title safe (90 %), and the centre |
 
 The sampler and the scopes read the preview at its proxy size.
+
+The **framing mask** button right of **Viewer** dims the picture outside an aspect ratio (2.39:1, 16:9, 9:16 or one of your own), over the format's box. It is the picture viewer's mask: the same ratio, opacity, edge line and label, set in the menu under its ▾ or a right-click. <kbd>Shift</kbd>+<kbd>G</kbd> on the picture switches it (on the graph that key is the grid).
 
 Beside **Viewer** are the two controls that say what the picture is looked at in:
 
