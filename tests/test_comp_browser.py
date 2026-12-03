@@ -1689,6 +1689,71 @@ class CompBrowserTests(unittest.TestCase):
             pg.screenshot(path=os.path.join(SHOTS, "comp-lensflare.png"))
         self.assertEqual(self.errors, [])
 
+    def test_a_physical_flare_on_the_gpu_makes_the_cpus_numbers(self):
+        pg = self.page()
+        res = pg.evaluate("""async () => {
+            const C = await import('/extensions/viewer/imageViewer_compModel.js');
+            const G = await import('/extensions/viewer/imageViewer_compGpu.js');
+            const gpu = G.createCompGpu(document);
+            if (!gpu) return { none: true };
+            const W = 160, H = 90, d = new Float32Array(W * H * 4);
+            for (let i = 0; i < W * H; i++) { d[i * 4] = 0.1; d[i * 4 + 1] = 0.2; d[i * 4 + 2] = 0.3; d[i * 4 + 3] = 1; }
+            for (let y = 20; y < 24; y++) for (let x = 110; x < 115; x++) { const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = 8; }
+            const P1 = { w: W, h: H, data: d };
+            const N = (id, type, inputs, kw = {}) => ({ id, type, inputs, x: 0, y: 0, ...kw });
+            const mk = (nodes) => C.normalizeComp({ comp: 1, format: { width: W, height: H, fps: 24, frames: 10 }, nodes, output: 'O' }).comp;
+            const R = N('R1', 'read', [], { file: 'a.png' });
+            const out = [];
+            for (const kw of [{ position: [40, 25] }, { position: [-20, 70], lens: 'wide 24mm f/2.8', coating: 'uncoated', blades: 5, roundness: 0 },
+                              { light: 'brightest', lens: 'zoom 24-70mm at 50mm f/2.8', fstop: 8 }, { position: [120, 60], lens: 'tele 135mm f/2.8', mix: 0.5 }]) {
+                const comp = mk([R, N('F', 'physflare', ['R1', null, null, null], kw), N('O', 'output', ['F'])]);
+                const cpu = C.renderNode(comp, 'O', 0, { scale: 1, source: () => P1 });
+                const g = gpu.render(comp, 'O', 0, { scale: 1, source: () => P1 });
+                if (!g) { out.push({ skipped: true }); continue; }
+                let dd = 0, lit = 0;
+                for (let i = 0; i < cpu.data.length; i++) { dd = Math.max(dd, Math.abs(cpu.data[i] - g.data[i]) / Math.max(1, Math.abs(cpu.data[i]))); if ((i & 3) < 3 && cpu.data[i] > d[i] + 0.01) lit++; }
+                out.push({ d: dd, lit, n: cpu.data.length });
+            }
+            return { out };
+        }""")
+        if res.get("none"):
+            self.skipTest("no WebGL2 float targets")
+        for i, r in enumerate(res["out"]):
+            self.assertNotIn("skipped", r, i)
+            # float32 and the card's own trigonometry: a ghost's polygon edge may sit a hundredth of a pixel apart
+            self.assertLess(r["d"], 1e-2, (i, r))
+            self.assertGreater(r["lit"], 200, (i, r))
+
+    def test_a_physical_flare_is_drawn_and_its_light_dragged(self):
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        before = self.pixel(pg, 0.5, 0.5)
+        pg.evaluate(f"() => {{ const e = {ED}; e.select(['Constant1']); e.addNode('physflare', {{ position: [1300, 300], intensity: 2 }}); }}")
+        pg.wait_for_timeout(1500)
+        self.assertIn("physflare", pg.evaluate(f"() => {ED}.comp().nodes.map((n) => n.type)"))
+        at_light = self.pixel(pg, 1300 / 1920, 300 / 1080)
+        self.assertGreater(sum(at_light[:3]), sum(before[:3]) + 100, (at_light, before))
+        h = pg.locator(".cp-over circle.cp-handle[data-param=position]")
+        self.assertEqual(h.count(), 1)
+        b = h.bounding_box()
+        cx, cy = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+        k = pg.evaluate(f"() => {ED}.state.zoom.s")
+        pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx - 60, cy + 30, steps=4); pg.mouse.up()
+        pos = pg.evaluate(f"() => {ED}.comp().nodes.find((n) => n.type === 'physflare').position")
+        self.assertAlmostEqual(pos[0], 1300 - 60 / k, delta=1.5)
+        self.assertAlmostEqual(pos[1], 300 + 30 / k, delta=1.5)
+        # The rows: the light's own row goes when the light is the brightest part.
+        P = "__panel.compPropsPanel"
+        labels = lambda: pg.evaluate(f"() => Array.from({P}.querySelectorAll('.mg-prop label')).map((l) => l.textContent)")
+        pg.evaluate(f"() => {ED}.select([{ED}.comp().nodes.find((n) => n.type === 'physflare').id])")
+        self.assertIn("lens", labels())
+        self.assertIn("position", labels())
+        if SHOTS:
+            pg.wait_for_timeout(500)
+            pg.screenshot(path=os.path.join(SHOTS, "comp-physflare.png"))
+        self.assertEqual(self.errors, [])
+
     def test_handles_on_the_picture_and_numbers_dragged_by_their_label(self):
         pg = self.page()
         self.new_comp(pg)

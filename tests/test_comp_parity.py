@@ -271,6 +271,28 @@ def cases():
     c.extend(new_node_cases(sources))
     c.extend(paint_cases(sources))
     c.extend(relight_cases(sources))
+    c.extend(flare_cases(sources))
+    return c
+
+
+def flare_cases(sources):
+    """PhysicalFlare: every lens, a point inside and outside the frame, the brightest part, a 3D light through a
+    camera (and one behind it), no picture, uncoated, round and bladed apertures, no dispersion, mask and mix, a
+    proxy scale."""
+    N = node
+    c = []
+    big = 61
+    one = lambda fl, extra=(), **kw: (dict({"comp": comp([read(1), read(2), *extra, fl, out(fl["id"])], w=big, h=37)}, **kw), sources)
+    for lens in M.FL.FLARE_LENS_NAMES:
+        c.append(one(N("physflare", 1, ["Read1"], lens=lens, position=[14, 9], fstop=2.8, softness=1)))
+    c.append(one(N("physflare", 1, ["Read1"], position=[-30, 50], coating="uncoated", blades=0, chroma=0, starburst_size=0.6)))
+    c.append(one(N("physflare", 1, [None], position=[44, 25], blades=5, roundness=0, aperture_rotation=17, tint=[1, 0.7, 0.4, 1])))
+    c.append(one(N("physflare", 1, ["Read1"], light="brightest", threshold=0.8, ghost_intensity=3)))
+    cam = N("camera3d", 1, [], translate=[0.1, 0.05, 3], rotate=[1, -4, 0], focal=35)
+    c.append(one(N("physflare", 1, ["Read1", "light3d1", "camera3d1"], light="3D light", fstop=8), [N("light3d", 1, [], translate=[-0.6, 0.4, 0]), cam]))
+    c.append(one(N("physflare", 1, ["Read1", "light3d1", "camera3d1"], light="3D light"), [N("light3d", 1, [], translate=[0, 0, 9]), cam]))
+    c.append(one(N("physflare", 1, ["Read1", None, None, "Read2"], position=[20, 12], mix=0.6, mask_channel="g")))
+    c.append(one(N("physflare", 1, ["Read1"], position=[14, 9], softness=3), scale=0.5))
     return c
 
 
@@ -807,6 +829,26 @@ class CompParity(unittest.TestCase):
                 if pd.get("choices") is not None:
                     self.assertEqual(j["choices"], pd["choices"], f"{t}.{p}")
         self.assertEqual(sorted(self.js["table"]), sorted(M.NODE_TYPES))
+
+    def test_the_flare_lenses_agree_and_are_lenses(self):
+        """PhysicalFlare's made-up prescriptions are the same on both sides, the stop stands in air, no surface
+        but the stop has air on both sides, and each focuses (a positive focal length, the film behind the lens)."""
+        js = json.loads(subprocess.run(["node", "--input-type=module", "-e",
+                                        "import * as F from './js/imageViewer_compFlare.js'; console.log(JSON.stringify(F.FLARE_LENSES))"],
+                                       check=True, cwd=ROOT, capture_output=True, text=True).stdout)
+        self.assertEqual(js, M.FL.FLARE_LENSES)
+        for name, L in M.FL.FLARE_LENSES.items():
+            s = L["s"]
+            for k, row in enumerate(s):
+                before = s[k - 1][2] if k else 1
+                if k == L["stop"]:
+                    self.assertEqual((row[0], before, row[2]), (0, 1, 1), name)
+                else:
+                    self.assertFalse(before == 1 and row[2] == 1, f"{name}: surface {k} has air on both sides")
+            b = M.FL.build_lens(name)
+            self.assertGreater(b["efl"], 0, name)
+            self.assertGreater(b["bfd"], 0, name)
+            self.assertAlmostEqual(b["Bd"], L["focal"], places=6, msg=name)
 
     def test_the_python_api_names_nodes_as_the_page_does(self):
         import types
