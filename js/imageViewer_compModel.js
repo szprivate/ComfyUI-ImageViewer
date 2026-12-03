@@ -1982,7 +1982,7 @@ export { OC, CH, PT, O, EX };
  * what comes in passes. Left out: the channel nodes (they say channel by channel what goes where), nodes that
  * pass pixels on unchanged or only route them, 3D, deep, views and trackers.
  */
-export const NO_WRITE = new Set(["shuffle", "addchannels", "removechannels", "copy", "channelmerge", "output", "write", "metadata",
+export const NO_WRITE = new Set(["shuffle", "addchannels", "removechannels", "copy", "channelmerge", "output", "write", "metadata", "cache",
     "dot", "group", "group_input", "group_output", "backdrop", "sticky", "oneview", "joinviews", "anaglyph", "sidebyside",
     "tracker", "planartracker", ...GEO3D, ...DEEP]);
 export const WRITE_PARAM = { kind: "target", def: "rgba", label: "output", help: "Where the result goes: rgba (the whole picture), one channel, or a layer; the rest of what comes in passes" };
@@ -2128,11 +2128,62 @@ export function cacheKeep(cache, key, value, maxBytes, maxCount) {
     }
 }
 
-const sourceSigOf = (comp, nid, f, ctx, view) => sourceNeeds(comp, nid, f, view).map(({ node: s, frame: sf, deep, scene, engine }) =>
-    engine ? `E${s.id}:${ctx.engine3d ? ctx.engine3d.sig : "0"}`
+const sourceSigOf = (comp, nid, f, ctx, view) => sourceNeeds(comp, nid, f, view, heldBy(comp, ctx)).map(({ node: s, frame: sf, deep, scene, engine, held }) =>
+    held ? `H${s.id}@${sf}` : engine ? `E${s.id}:${ctx.engine3d ? ctx.engine3d.sig : "0"}`
         : `${srcKey(s, sf)}:${tokenOf(scene ? (ctx.sceneSource ? ctx.sceneSource(s, sf) : null)
             : deep ? (ctx.deepSource ? ctx.deepSource(s, sf) : null) : ctx.source ? ctx.source(s, sf) : null)}`).join(",");
 const lutSigOf = (comp, frame, ctx) => ocioNeeds(comp, frame).map((x) => x.key + (ctx.ocio && ctx.ocio(x.spec) ? "+" : "-")).join(",");
+// ── the Cache node (imageViewer_compCache.js): what it passes is kept per frame in `ctx.hold` ──
+/** The nodes upstream of `id` (itself not), in a flat comp. */
+function upstreamIds(comp, id) {
+    const out = new Set(), walk = (nid, d) => {
+        if (!nid || d > 256 || out.has(nid)) return;
+        const n = nodeById(comp, nid);
+        if (!n) return;
+        out.add(nid);
+        for (const s of n.inputs || []) walk(s, d + 1);
+        if (n.type === "paint" && Array.isArray(n.strokes)) for (const st of n.strokes) if (st && typeof st.link === "string") walk(st.link, d + 1);
+    };
+    for (const s of (nodeById(comp, id) || { inputs: [] }).inputs) walk(s, 1);
+    return out;
+}
+/**
+ * Where Cache node `id` keeps frame `frame`: {key, base, f}. `base` is the node's frames as what comes into
+ * it is now (the settings of everything upstream, the scale, the view, the OCIO transforms upstream had
+ * arrived, the comp's layers) - not its own settings (memory or disk keeps the frames) and nothing below it.
+ */
+export function holdKey(comp, id, frame, ctx, view) {
+    comp = G.flattenComp(comp); id = G.resolveId(comp, id);
+    const v = view === undefined ? ctx.view || firstView(comp) : view;
+    // Worked out once per render (a ctx lives for one): every key of a render asks it again.
+    const memo = ctx.__holdKeys || (ctx.__holdKeys = new Map()), mk = `${id}@${frame}@${v || ""}`;
+    if (memo.has(mk)) return memo.get(mk);
+    const n = nodeById(comp, id);
+    if (!n) return null;
+    const ups = upstreamIds(comp, id);
+    const sub = { ...comp, nodes: (comp.nodes || []).filter((m) => ups.has(m.id)) };
+    const lut = ups.size ? lutSigOf(sub, frame, ctx) : "";
+    const base = "c" + hashString(`${ctx.scale || 1}@${v || ""}@${n.inputs[0] ? upstreamHash(comp, n.inputs[0]) : "-"}@${lut}${layersSig(comp)}`);
+    const out = { key: `${base}#${frame}`, base, f: frame };
+    memo.set(mk, out);
+    return out;
+}
+/** sourceNeeds' `held`: a Cache node whose frame `ctx.hold` keeps (its footage is not needed then), or null. */
+export function heldBy(comp, ctx) {
+    if (!ctx || !ctx.hold) return null;
+    return (n, f, v) => { const k = holdKey(comp, n.id, f, ctx, v); return !!k && ctx.hold.has(k.key); };
+}
+/** Whether Cache node `id`'s frame was made from everything it needs (footage there, no trace still to come). */
+function holdable(comp, id, f, ctx, view) {
+    for (const { node: s, frame: sf, deep, scene, engine, held } of sourceNeeds(comp, id, f, view, heldBy(comp, ctx))) {
+        if (held) continue;
+        if (engine) { if (!ctx.engine3d) return false; continue; }
+        const got = scene ? (ctx.sceneSource ? ctx.sceneSource(s, sf) : null) : deep ? (ctx.deepSource ? ctx.deepSource(s, sf) : null)
+            : ctx.source ? ctx.source(s, sf) : null;
+        if (!got) return false;
+    }
+    return true;
+}
 /** The key renderNode keeps node `id`'s result at `frame` under in `ctx.cache` (another renderer - the GPU - keeps
  *  its pictures under the same key, so the two share one cache). */
 export function resultKey(comp, id, frame, ctx) {
@@ -2166,6 +2217,18 @@ export function renderNode(comp, id, frame, ctx) {
         const mk = `${nid}@${f}`;
         if (memo.has(mk)) return memo.get(mk);
         const n = viewNode(nodeById(comp, nid), view);
+        // A Cache node: its frame from `ctx.hold` when kept there (nothing above it is worked or read).
+        let hk = null;
+        if (n && !n.disable && n.type === "cache" && ctx.hold && !ctx.sceneOnly) {
+            hk = holdKey(comp, nid, f, ctx, view);
+            const kept = hk && ctx.hold.has(hk.key) ? ctx.hold.get(hk.key) : null;
+            if (kept) {
+                if (ctx.holdHits) ctx.holdHits.push(nid);
+                memo.set(mk, kept.img); xmemo.set(mk, kept.ex);
+                return kept.img;
+            }
+        }
+        const traces0 = ctx.traces ? ctx.traces.length : 0;
         let ck = null;
         if (n && !n.disable && ctx.cache && (ctx.cacheIds ? ctx.cacheIds.has(nid) : ctx.cacheAll ? true : HEAVY.has(n.type))) {
             if (!keys.has(nid)) keys.set(nid, upstreamHash(comp, nid, hashes));
@@ -2200,6 +2263,9 @@ export function renderNode(comp, id, frame, ctx) {
         memo.set(mk, img);
         xmemo.set(mk, ex);
         if (ck) cacheKeep(ctx.cache, ck, { img, ex }, ctx.cacheBytes, ctx.cacheMax);
+        // Kept by the Cache node only when made from everything it needs, at the picture's own size (not while moving).
+        if (hk && ctx.holdPut !== false && !img.roi && (ctx.traces ? ctx.traces.length : 0) === traces0 && holdable(comp, nid, f, ctx, view)
+            && ctx.hold.put(hk.key, hk.base, f, { img, ex }, (n.precision || "half") !== "float") && ctx.onHold) ctx.onHold(nid, hk, n);
         return img;
     };
     // A MASKABLE node's result held back by its mix and its mask's channel (where it is 0 the input shows).
@@ -2827,8 +2893,9 @@ export function sourcesOf(comp, id) {
     return out;
 }
 
-/** Every Read and comp frame `id` reads to be drawn at `frame`: [{node, frame}], each once. */
-export function sourceNeeds(comp, id, frame, view = null) {
+/** Every Read and comp frame `id` reads to be drawn at `frame`: [{node, frame}], each once. `held(node, f, view)`:
+ *  a Cache node it says keeps that frame is listed as {node, frame, held: true} and nothing above it is. */
+export function sourceNeeds(comp, id, frame, view = null, held = null) {
     comp = G.flattenComp(comp); id = G.resolveId(comp, id);
     const out = [], seen = new Set();
     const vs = viewsOf(comp);
@@ -2839,6 +2906,8 @@ export function sourceNeeds(comp, id, frame, view = null) {
         const n = viewNode(nodeById(comp, nid), v);
         if (!n) return;
         if (n.disable) { if (n.inputs.length) walk(n.inputs[0], f, depth + 1, v); return; }
+        // A Cache node keeping this frame (`held`, heldBy): nothing above it is needed.
+        if (n.type === "cache" && held && held(n, f, v)) { out.push({ node: n, frame: f, view: v, held: true }); return; }
         if (n.type === "read") { out.push({ node: n, frame: f, view: v }); return; }
         if (n.type === "deepread") { out.push({ node: n, frame: f, view: v, deep: true }); return; }
         // A SceneFile's scene (and the models in it) is loaded before the draw, as a Read's pixels are.

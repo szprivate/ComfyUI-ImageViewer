@@ -96,7 +96,7 @@ _VFX_SIZED = {"reframe", "upscale"}
 
 # The names the page shows (and the Python API uses) for these nodes.
 EXTRA_LABELS = {"differencekeyer": "DifferenceKeyer", "despill": "Despill", "edgeextend": "EdgeExtend", "lightwrap": "LightWrap", "coreedge": "CoreEdge",
-                "framehold": "FrameHold", "framerange": "FrameRange", "timeoffset": "TimeOffset", "appendclip": "AppendClip", "timeblur": "TimeBlur",
+                "framehold": "FrameHold", "framerange": "FrameRange", "timeoffset": "TimeOffset", "cache": "Cache", "appendclip": "AppendClip", "timeblur": "TimeBlur",
                 "cdl": "CDL", "lut": "LUT", "huecurves": "HueCurves", "clamp": "Clamp", "loglin": "Log2Lin",
                 "colormatch": "ColorMatch", "grain": "Grain", "degrain": "Degrain", "regrain": "Regrain", "denoise": "Denoise", "sharpen": "Sharpen", "median": "Median",
                 "edgedetect": "EdgeDetect", "edgeblur": "EdgeBlur", "ai_matte": "AI Matte", "ai_depth": "AI Depth", "ai_normals": "AI Normals",
@@ -134,6 +134,9 @@ EXTRA_TYPES = {
     "framerange": {"inputs": ["src"], "params": {"first": _n("int", 0), "last": _n("int", 47),
                                                  "outside": _n("enum", "hold", choices=["hold", "black"])}},
     "timeoffset": {"inputs": ["src"], "params": {"offset": _n("int", 0)}},
+    # A Cache node passes its input on; the page keeps what it passes per frame (preview only).
+    "cache": {"inputs": ["src"], "params": {"store": _n("enum", "memory", choices=["memory", "disk"]),
+                                            "precision": _n("enum", "half", choices=["half", "float"])}},
     "appendclip": {"inputs": ["A", "B"], "params": {"a_first": _n("int", 0), "a_last": _n("int", 23), "b_first": _n("int", 0),
                                                     "dissolve": _n("int", 0, mn=0)}},
     "timeblur": {"inputs": ["src"], "params": {"shutter": _n("num", 0.5, False, 0, 8), "samples": _n("int", 5, mn=1, mx=32),
@@ -963,6 +966,8 @@ def make(n, f, api):
         return light_wrap_image(s, other(1, s), dict(p, width=p["width"] * scale, diffuse=p["diffuse"] * scale))
     if t == "coreedge":
         return core_edge_image(src(), dict(p, size=p["size"] * scale, softness=p["softness"] * scale))
+    if t == "cache":
+        return api.run(ins[0], f), api.ex_of(ins[0], f)
     if t in ("framehold", "timeoffset"):
         g = hold_frame(n, f) if t == "framehold" else f - int(n.get("offset") or 0)
         return api.run(ins[0], g), api.ex_of(ins[0], g)

@@ -395,7 +395,7 @@ def _own_host(host):
     return name.rstrip(".") in own
 
 
-def same_origin(request):
+def same_origin(request, ctype_wanted="application/json"):
     """(allowed, reason) for a request that writes a file the user keeps (a
     timeline): it must come from ComfyUI's own page, or from no browser page at
     all (agentY's host posts without an Origin).
@@ -404,6 +404,8 @@ def same_origin(request):
     Origin, when sent, must be that host. The body must be declared JSON: a
     cross-site form or ``fetch(no-cors)`` can only send text/plain, form or
     multipart without a CORS preflight, so this also keeps other sites out.
+    ``ctype_wanted`` names another type that needs a preflight as well
+    (application/octet-stream), or None for a request with no body (DELETE).
     """
     if not _own_host(request.host):
         return False, "Refused: the page was not opened by this machine's address or name."
@@ -412,9 +414,11 @@ def same_origin(request):
         parts = urlsplit(origin)
         if origin == "null" or not parts.netloc or parts.netloc.lower() != (request.host or "").lower():
             return False, "Refused: the request did not come from ComfyUI's own page."
+    if ctype_wanted is None:
+        return True, ""
     ctype = (request.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
-    if ctype != "application/json":
-        return False, "Refused: the request must be sent as application/json."
+    if ctype != ctype_wanted:
+        return False, f"Refused: the request must be sent as {ctype_wanted}."
     return True, ""
 
 

@@ -26,6 +26,8 @@ import { decodeDeep } from "./imageViewer_compDeep.js";
 import { cameraKeys, sceneCameraSamples, sceneCameras } from "./imageViewer_compCamImport.js";
 import { showInstallLog } from "./imageViewer_installLog.js";
 import { Comp3DEngine, isModelFile, modelScene } from "./imageViewer_comp3dEngine.js";
+import { setHoldBudgetMB } from "./imageViewer_compCache.js";
+import { PREF, pref } from "./imageViewer_settings.js";
 
 export const COMP_PREFIX = "comp:";
 /** The dock panels of a comp tab, and the editor part each one holds. */
@@ -616,6 +618,8 @@ export const CompPanelMixin = {
         stage.className = "comp-stage";
         rec.el.append(stage);
         const bounds = () => this.getTimelineBounds();
+        // The Cache nodes' memory (Settings › Comp), shared by every comp tab.
+        setHoldBudgetMB(pref(PREF.compCacheMB));
         rec.editor = createCompEditor(stage, {
             transport: {
                 toggle: () => { this.isPlaying ? this.stop() : this.play(); },
@@ -638,6 +642,8 @@ export const CompPanelMixin = {
             onView: () => { if (this._cpRoto && this._cpRoto.rec === rec) this.updateToolOverlay(); },
             loadSource: (node, frame, how) => this._cpLoadSource(rec, node, frame, how),
             loadDeep: (node, frame) => this._cpLoadDeep(rec, node, frame),
+            // The Cache nodes set to disk keep their frames on the ComfyUI machine (src/comp_cache.py).
+            cacheDisk: this._cpCacheDisk(),
             importCamera: (kind, node) => this._cpImportCamera(rec, kind, node),
             // The 3D nodes drawn by the 3D space's renderer (imageViewer_comp3dEngine.js), one per comp tab.
             engine3d: () => rec.engine || null,
@@ -1252,6 +1258,29 @@ export const CompPanelMixin = {
         if (!run) return;
         run.stopped = true;
         for (const fn of run.stops) { try { fn(); } catch (_) { /* gone */ } }
+    },
+
+    /** The Cache nodes' disk: GET / POST / DELETE /imageviewer/comp_cache (`base` names one node's frames as its inputs are). */
+    _cpCacheDisk() {
+        const url = (q) => `/imageviewer/comp_cache?${new URLSearchParams(q)}`;
+        return {
+            list: async (base) => {
+                const res = await api.fetchApi(url({ key: base }));
+                if (!res.ok) return [];
+                const j = await res.json();
+                return Array.isArray(j.frames) ? j.frames : [];
+            },
+            get: async (base, f) => {
+                const res = await api.fetchApi(url({ key: base, frame: String(f) }));
+                return res.ok ? res.arrayBuffer() : null;
+            },
+            put: async (base, f, bytes) => {
+                const res = await api.fetchApi(url({ key: base, frame: String(f) }), {
+                    method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: bytes });
+                if (!res.ok) throw new Error(`the disk cache refused the frame (${res.status})`);
+            },
+            clear: async (base) => { await api.fetchApi(url({ key: base }), { method: "DELETE" }); },
+        };
     },
 
     async _cpLoadSource(rec, node, frame, how = {}) {

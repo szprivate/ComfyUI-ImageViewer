@@ -37,6 +37,7 @@ import * as KL from "./imageViewer_keyLanes.js";
 import { createPaintTool, PAINT_TOOL_CSS } from "./imageViewer_compPaintTool.js";
 import { createViewTools, VIEW_TOOLS_CSS } from "./imageViewer_compViewTools.js";
 import * as WUI from "./imageViewer_compWarpUI.js";
+import { holdStore, packEntry, unpackEntry } from "./imageViewer_compCache.js";
 const G = C.G, E = C.E;
 // What Ctrl+C took: one for the page, so nodes go from one comp (or group) into another. `n` counts the pastes.
 const clipboard = { frag: null, n: 0 };
@@ -268,7 +269,7 @@ line.cp-shuf2-wire{stroke-width:2;stroke:#9a9aa2;stroke-linecap:round}line.cp-sh
 line.cp-shuf2-wire.temp{stroke-dasharray:4 3}
 .cp-shuf-extra{padding:4px 6px!important}.cp-shuf-btns{display:flex;gap:4px;align-items:center;justify-content:flex-end;margin:6px 6px 2px}.cp-shuf-hint{flex:1;font-size:10px;color:#8a8a92;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cp-layerdlg .cp-field label{width:64px}.cp-layerdlg input.cp-layer-ch{flex:0 0 auto;width:48px}.cp-layerdlg .cp-layer-presets{flex-wrap:wrap;gap:4px}.cp-layerdlg .cp-layer-preset{padding:1px 7px}
-.mg-prop textarea.cp-text{flex:1;min-width:0;resize:vertical;font:inherit;background:#1b1b1b;color:inherit;border:1px solid #3a3a3a;border-radius:3px;padding:3px 5px}.mg-empty.cp-warn{color:#e0a64a;opacity:.9}.cp-wbadge{position:absolute;left:-7px;top:-7px;width:14px;height:14px;border-radius:7px;background:#e0a64a;color:#111;font:700 10px/14px sans-serif;text-align:center;cursor:help}.cp-pane > .mg-empty.cp-ai{padding:6px 4px}.mg-prop.cp-btnrow{flex-wrap:wrap;gap:4px}
+.mg-prop textarea.cp-text{flex:1;min-width:0;resize:vertical;font:inherit;background:#1b1b1b;color:inherit;border:1px solid #3a3a3a;border-radius:3px;padding:3px 5px}.mg-empty.cp-warn{color:#e0a64a;opacity:.9}.cp-wbadge{position:absolute;left:-7px;top:-7px;width:14px;height:14px;border-radius:7px;background:#e0a64a;color:#111;font:700 10px/14px sans-serif;text-align:center;cursor:help}.cp-pane > .mg-empty.cp-ai{padding:6px 4px}.mg-prop.cp-btnrow{flex-wrap:wrap;gap:4px}.cp-cachebar{position:absolute;left:3px;right:3px;bottom:1px;height:3px;border-radius:2px;background-color:rgba(0,0,0,.28);pointer-events:none}.cp-pane > .mg-empty.cp-cacheinfo{padding:4px 4px 2px}
 .mg-prop input.cp-mixed::placeholder{color:#c9a24a;opacity:1}.mg-prop.cp-mixedrow label{color:#c9a24a}.cp-multi{color:#9aa}
 .cp-stage.drawing,.cp-stage.picking{cursor:crosshair}
 .cp-cctabs,.cp-ccrange{display:flex;flex-wrap:wrap;gap:3px;margin:6px 0 4px}
@@ -425,6 +426,192 @@ export function createCompEditor(host, opts = {}) {
     const frameKeys = new Map();
     let ahead = null;           // the frames being rendered ahead while nothing else happens
     const AHEAD = 48;
+    // ── the Cache node (imageViewer_compCache.js): the page's one store is `ctx.hold` of the renders here; a
+    // frame it keeps needs nothing above the node, so its footage is not even read. A node set to disk also
+    // writes its frames to the ComfyUI machine (o.cacheDisk: list / get / put / clear) and reads them back. ──
+    const frameStore = o.hold === false ? null : holdStore;
+    const holdCtx = (scale, view) => ({ hold: frameStore, scale, view: view === undefined ? eyeNow() : view, ocio: lutOf });
+    /** What a draw of `id` at f reads: its footage, less what a Cache node above it keeps ({held: true} entries). */
+    const needsOf = (id, f, scale, view) => {
+        const v = view === undefined ? eyeNow() : view;
+        return C.sourceNeeds(st.comp, id, f, v, frameStore ? C.heldBy(st.comp, holdCtx(scale, v)) : null);
+    };
+    const diskKnown = new Map();   // base -> Set of the frames the disk has (asked once per base)
+    const diskAsk = new Map();
+    function diskList(base) {
+        if (diskKnown.has(base)) return Promise.resolve(diskKnown.get(base));
+        if (!diskAsk.has(base)) {
+            diskAsk.set(base, (async () => {
+                let fr = [];
+                try { fr = (await o.cacheDisk.list(base)) || []; } catch (_) { /* none */ }
+                diskKnown.set(base, new Set(fr));
+                diskAsk.delete(base);
+                return diskKnown.get(base);
+            })());
+        }
+        return diskAsk.get(base);
+    }
+    /** Frames of disk Cache nodes that `id` at f would read, brought from the disk into the store first. */
+    async function fromDisk(id, f, scale, view) {
+        if (!frameStore || !o.cacheDisk || !st.comp) return 0;
+        const hc = holdCtx(scale, view);
+        let got = 0;
+        for (let pass = 0; pass < 2; pass++) {
+            const want = [], unknown = new Set();
+            C.sourceNeeds(st.comp, id, f, hc.view, (n, g, v) => {
+                const k = C.holdKey(st.comp, n.id, g, hc, v);
+                if (!k) return false;
+                if (frameStore.has(k.key)) return true;
+                if ((n.store || "memory") !== "disk") return false;
+                const fr = diskKnown.get(k.base);
+                if (!fr) { unknown.add(k.base); return false; }
+                if (fr.has(k.f)) { want.push(k); return true; }
+                return false;
+            });
+            for (const k of want) {
+                const buf = await o.cacheDisk.get(k.base, k.f).catch(() => null);
+                const e = buf && unpackEntry(buf, k.base, k.f);
+                if (e && st.comp) { frameStore.adopt(k.key, e); got++; } else { const fr = diskKnown.get(k.base); if (fr) fr.delete(k.f); }
+            }
+            if (!unknown.size) break;
+            await Promise.all([...unknown].map(diskList));
+        }
+        return got;
+    }
+    // Frames written to the disk one after the other (at most DISK_QUEUE waiting; more are left out).
+    let diskChain = Promise.resolve(), diskWaiting = 0;
+    const DISK_QUEUE = 32;
+    /** renderNode's `onHold`: a frame a Cache node just kept (to the disk too when it is set to disk). */
+    function onHold(nid, hk, n) {
+        cacheChanged();
+        if (!o.cacheDisk || (n.store || "memory") !== "disk" || diskWaiting >= DISK_QUEUE) return;
+        const e = frameStore.raw(hk.key);
+        if (!e) return;
+        const bytes = packEntry(e);
+        diskWaiting++;
+        diskChain = diskChain.then(() => o.cacheDisk.put(hk.base, hk.f, bytes)).then(() => {
+            let fr = diskKnown.get(hk.base);
+            if (!fr) diskKnown.set(hk.base, (fr = new Set()));
+            fr.add(hk.f);
+        }).catch(() => {}).finally(() => { diskWaiting--; cacheChanged(); });
+    }
+    /** Cache node `cid` as it is now: {base, frames (memory), disk (Set or null while asked), bytes, of}. */
+    function cacheState(cid) {
+        const n = st.comp && G.flatNode(st.comp, cid);
+        if (!n || !frameStore) return null;
+        const k = C.holdKey(st.comp, cid, st.frame, holdCtx(scaleNow()));
+        if (!k) return null;
+        const disk = (n.store || "memory") === "disk" && o.cacheDisk ? diskKnown.get(k.base) || null : null;
+        if ((n.store || "memory") === "disk" && o.cacheDisk && !disk) diskList(k.base).then(cacheChanged);
+        return { base: k.base, frames: frameStore.frames(k.base), disk, bytes: frameStore.bytesOf(k.base), of: st.comp.format.frames, store: n.store || "memory" };
+    }
+    const fills = new Map();   // Cache node id -> {stop, done, of}: "Cache all frames" running
+    /** Every frame of Cache node `cid` made and kept, one after the other (Stop ends it). */
+    async function cacheFill(cid) {
+        if (!frameStore || !st.comp || fills.has(cid)) return 0;
+        const F = st.comp.format.frames, scale = scaleNow(), view = eyeNow();
+        const job = { stop: false, done: 0, of: F };
+        fills.set(cid, job);
+        aheadStop();
+        renderProps();
+        let made = 0;
+        try {
+            for (let f = 0; f < F && !job.stop && st.comp; f++) {
+                const k = C.holdKey(st.comp, cid, f, holdCtx(scale, view), view);
+                if (k && !frameStore.has(k.key)) await fromDisk(cid, f, scale, view);
+                if (k && !frameStore.has(k.key)) {
+                    const pics = new Map();
+                    try {
+                        await needLuts(C.ocioNeeds(st.comp, f).map((x) => x.spec));
+                        await loadNeeds(needsOf(cid, f, scale, view), pics, scale);
+                    } catch (_) { /* made without */ }
+                    if (job.stop || !st.comp) break;
+                    C.renderNode(st.comp, cid, f, { ...sourcesCtx(pics), view, scale, matte, ocio: lutOf, hold: frameStore, onHold, traces: [] });
+                    made++;
+                }
+                job.done = f + 1;
+                cacheChanged();
+                // A breath between frames, so the page stays live (and Stop can be pressed).
+                await new Promise((r) => win().setTimeout(r, 0));
+            }
+        } finally {
+            fills.delete(cid);
+            renderProps();
+            cacheChanged();
+        }
+        return made;
+    }
+    function cacheClear(cid) {
+        const cs = cacheState(cid);
+        if (!cs) return;
+        frameStore.clear(cs.base);
+        if (cs.store === "disk" && o.cacheDisk) {
+            diskKnown.set(cs.base, new Set());
+            o.cacheDisk.clear(cs.base).catch(() => {}).finally(cacheChanged);
+        }
+        cacheChanged();
+        queueRender();
+    }
+    /** The runs of frames of `has` as a CSS gradient over `of` frames (the Cache node's bar in the graph). */
+    function runsGradient(of, has, colour) {
+        if (!(of > 0)) return "none";
+        const stops = [];
+        for (let f = 0; f < of; f++) {
+            if (!has(f)) continue;
+            let e = f;
+            while (e + 1 < of && has(e + 1)) e++;
+            const a = (f / of * 100).toFixed(3), b = ((e + 1) / of * 100).toFixed(3);
+            stops.push(`transparent ${a}%`, `${colour} ${a}%`, `${colour} ${b}%`, `transparent ${b}%`);
+            f = e;
+        }
+        return stops.length ? `linear-gradient(90deg, ${stops.join(", ")})` : "none";
+    }
+    /** The Cache nodes' info lines and bars, again (at most once a frame). */
+    let cachePaintQueued = false;
+    function cacheChanged() {
+        if (o.onCache) o.onCache();
+        if (cachePaintQueued) return;
+        cachePaintQueued = true;
+        win().requestAnimationFrame(() => { cachePaintQueued = false; paintCaches(); });
+    }
+    function paintCaches() {
+        if (!st.comp) return;
+        // The graph is in the editor's root; Parameters may be a panel of its own (props, or a pinned one).
+        const hosts = [...new Set([root, graph, props, propsHost])];
+        const all = (sel) => hosts.flatMap((h) => [...h.querySelectorAll(sel)]);
+        for (const bar of all("[data-cache-bar]")) {
+            const cs = cacheState(bar.dataset.cacheBar);
+            bar.style.backgroundImage = cs ? runsGradient(cs.of, (f) => cs.frames.has(f) || (cs.disk && cs.disk.has(f)), "#4aa3ff") : "none";
+            const memOnly = cs ? runsGradient(cs.of, (f) => cs.frames.has(f), "#7fd3ff") : "none";
+            bar.style.backgroundImage = memOnly !== "none" && bar.style.backgroundImage !== "none" ? `${memOnly}, ${bar.style.backgroundImage}` : bar.style.backgroundImage;
+        }
+        for (const line of all("[data-cache-info]")) {
+            const cid = line.dataset.cacheInfo, cs = cacheState(cid), job = fills.get(cid);
+            if (!cs) { line.textContent = ""; continue; }
+            const mb = (b) => (b >= 1024 * 1024 * 1024 ? `${(b / 1024 / 1024 / 1024).toFixed(1)} GB` : b >= 1024 * 1024 ? `${Math.round(b / 1024 / 1024)} MB` : `${Math.ceil(b / 1024)} KB`);
+            const disk = cs.store !== "disk" ? "" : !o.cacheDisk ? " Disk: not here." : cs.disk ? ` On disk: ${cs.disk.size}.` : " On disk: asking…";
+            line.textContent = (job ? `Caching… frame ${job.done} of ${job.of}. ` : "")
+                + `Kept: ${cs.frames.size} of ${cs.of} frames (${mb(cs.bytes)}) in memory.${disk}`
+                + ` All Cache nodes: ${mb(frameStore.bytes)} of ${mb(frameStore.budget)}.`;
+        }
+    }
+    const holdOff = frameStore ? frameStore.onChange(() => cacheChanged()) : null;
+    /** The frames of the picture on screen that need no footage: every Cache node above it keeps them. */
+    function heldFrames() {
+        const out = new Set();
+        if (!st.comp || !frameStore) return out;
+        const id = viewedId(), view = eyeNow(), hc = holdCtx(scaleNow(), view);
+        const needs = C.sourceNeeds(st.comp, id, st.frame, view, () => true);
+        const cs = needs.filter((x) => x.held);
+        if (!cs.length || cs.length !== needs.filter((x) => !x.engine).length) return out;
+        let common = null;
+        for (const { node: n, frame: g, view: v } of cs) {
+            const k = C.holdKey(st.comp, n.id, g, hc, v);
+            const fr = k ? frameStore.frames(k.base) : new Set();
+            common = common ? new Set([...common].filter((f) => fr.has(f))) : fr;
+        }
+        return common || out;
+    }
     // The GPU preview (imageViewer_compGpu.js): on by default where WebGL2 with float targets is there (localStorage
     // imageviewer.comp.gpu "off" turns it off); a failure turns it off for the session and says so in the info line.
     let gpu = null, gpuTried = false, gpuWhy = "", lastRoi = null;
@@ -490,7 +677,9 @@ export function createCompEditor(host, opts = {}) {
      */
     function picture(id, f, scale, pics, roi, aheadOnly, noTrace) {
         const ctx = { ...sourcesCtx(pics), scale, cache: heavy, matte, ocio: lutOf, noTrace: !!(aheadOnly || noTrace),
-            cacheBytes: CACHE_BYTES, keysUsed: new Map(), ...(aheadOnly ? { cacheIds: new Set([id]) } : { cacheAll: true }) };
+            cacheBytes: CACHE_BYTES, keysUsed: new Map(), ...(aheadOnly ? { cacheIds: new Set([id]) } : { cacheAll: true }),
+            // A Cache node keeps what it passes, only at the picture's own size (not the smaller one while moving).
+            hold: frameStore, onHold, holdPut: !!aheadOnly || !noTrace, holdHits: [] };
         const key = C.resultKey(st.comp, id, f, ctx);
         if (heavy.has(key)) { const kept = heavy.get(key); heavy.delete(key); heavy.set(key, kept); const im = kept.img; im.ch = kept.ex; ctx.keysUsed.set(`${id}@${f}`, key); return { img: im, ctx, how: "kept" }; }
         // The GPU does not make views (a view's own settings, its Reads): a comp with views is drawn on the CPU.
@@ -1140,7 +1329,8 @@ export function createCompEditor(host, opts = {}) {
         engine3d: o.engine3d ? o.engine3d() : null });
     /** The pixels `needs` names (C.sourceNeeds) into `pics`: Reads by srcKey, DeepReads' deep pictures by "deep:" + it,
      *  SceneFiles' scenes by "scene:" + id (their models loaded into the 3D renderer); `engine` waits for that renderer. */
-    const loadNeeds = (needs, pics, scale) => Promise.all(needs.map(async ({ node: n, frame: nf, deep, scene, engine }) => {
+    const loadNeeds = (needs, pics, scale) => Promise.all(needs.map(async ({ node: n, frame: nf, deep, scene, engine, held }) => {
+        if (held) return;   // a Cache node keeps this frame: nothing above it is read
         if (engine) { if (o.engine3dReady) await o.engine3dReady().catch(() => null); return; }
         if (scene) {
             if (pics.has("scene:" + n.id)) return;
@@ -1176,11 +1366,17 @@ export function createCompEditor(host, opts = {}) {
         const base = scaleNow();
         const pics = new Map();
         const tAsk = performance.now();
+        let needs = [];
         try {
-            const bId0 = viewTools.bNeeded(id);
-            await loadNeeds(C.sourceNeeds(st.comp, id, f, eyeNow()).concat(bId0 ? C.sourceNeeds(st.comp, bId0, f, eyeNow()) : []), pics, base);
+            // The LUTs first: a Cache node's key says which had arrived. Then its frames from the disk, then
+            // only the footage no Cache node keeps.
             const ds = displaySpec();
             await needLuts(C.ocioNeeds(st.comp, f).map((x) => x.spec).concat(ds ? [ds] : []));
+            const bId0 = viewTools.bNeeded(id);
+            await fromDisk(id, f, base);
+            if (bId0) await fromDisk(bId0, f, base);
+            needs = needsOf(id, f, base).concat(bId0 ? needsOf(bId0, f, base) : []);
+            await loadNeeds(needs, pics, base);
         } catch (_) { /* drawn without */ }
         if (!st.comp) return;
         // A newer picture was asked for while this one loaded (the timeline dragged, a value typed): it is drawn
@@ -1188,7 +1384,9 @@ export function createCompEditor(host, opts = {}) {
         if (gen < drawnGen || (gen !== renderGen && performance.now() - lastShown < SHOW_EVERY_MS)) return;
         lastShown = performance.now(); drawnGen = gen;
         // Moving: the last picture was drawn a moment ago, and a picture at its own size costs too much.
-        const moving = lastShown - lastDrawEnd < PROXY_AFTER_MS && fullCost >= PROXY_BUDGET_MS;
+        // A frame Cache nodes keep whole (no footage to read) is cheap at its own size: never made smaller.
+        const fullyHeld = needs.length > 0 && needs.every((x) => x.held || x.engine);
+        const moving = !fullyHeld && lastShown - lastDrawEnd < PROXY_AFTER_MS && fullCost >= PROXY_BUDGET_MS;
         const shrinkBy = !moving ? 1 : fullCost > 4 * PROXY_BUDGET_MS ? 4 : 2;
         const scale = shrinkBy > 1 && Math.min(viewFmt().width, viewFmt().height) * base / shrinkBy >= 96 ? base / shrinkBy : base;
         lastProxy = base / scale;
@@ -1223,7 +1421,8 @@ export function createCompEditor(host, opts = {}) {
         const layerOf = (p) => (layers.includes(st.layer) && C.CH.layersOf(Object.keys(p.ch || {})).includes(st.layer) ? C.CH.layerPicture(p, p.ch, st.layer) : p);
         // Compared with B (the viewer tools): B drawn with the same sources, then laid beside / over / against A.
         const bId = viewTools.bNeeded(id);
-        const imgB = bId ? C.renderNode(st.comp, bId, f, { ...sourcesCtx(pics), scale, cache: heavy, matte, ocio: lutOf, cacheAll: true, cacheBytes: CACHE_BYTES }) : null;
+        const imgB = bId ? C.renderNode(st.comp, bId, f, { ...sourcesCtx(pics), scale, cache: heavy, matte, ocio: lutOf, cacheAll: true, cacheBytes: CACHE_BYTES,
+            hold: frameStore, onHold, holdPut: scale === base }) : null;
         const shownImg = viewTools.compose(layerOf(img), imgB ? layerOf(imgB) : null);
         C.viewEncode(shownImg, data.data, { gain: Math.pow(2, st.ev), channel: st.channel,
             color: dl ? (r, g, b) => C.OC.lutColor(dl, r, g, b) : null, curve: displayCurve(ds) });
@@ -1306,7 +1505,9 @@ export function createCompEditor(host, opts = {}) {
             if (cachedFrames().has(f)) continue;
             const pics = new Map();
             try {
-                await loadNeeds(C.sourceNeeds(st.comp, id, f, eyeNow()), pics, scale);
+                await needLuts(C.ocioNeeds(st.comp, f).map((x) => x.spec));
+                await fromDisk(id, f, scale);
+                await loadNeeds(needsOf(id, f, scale), pics, scale);
             } catch (_) { /* made without */ }
             if (job.stop || job.gen !== renderGen || !st.comp) return;
             const { ctx: actx } = picture(id, f, scale, pics, null, true);
@@ -1762,7 +1963,8 @@ export function createCompEditor(host, opts = {}) {
             if (n.type === "group") { const gb = el(doc, "span", "cp-gbadge", "⧉"); box.append(gb); box.title = "A group: double-click (or Ctrl+Enter) to go inside"; }
             const sub = n.type === "read" ? C.sourceName(n) : n.type === "merge" ? (n.operation || "over") : n.type === "roto" ? `${((n.roto && n.roto.layers) || []).length} shape(s)`
                 : n.type === "group" ? `${(n.nodes || []).filter((x) => !G.PASSING.has(x.type) && !G.GRAPH_ONLY.has(x.type)).length} node(s)`
-                    : n.type === "group_input" ? `input ${(n.index ?? 0) + 1}` : n.type === "group_output" ? "the group's picture" : "";
+                    : n.type === "group_input" ? `input ${(n.index ?? 0) + 1}` : n.type === "group_output" ? "the group's picture"
+                        : n.type === "cache" ? `${n.store || "memory"}${(n.precision || "half") === "float" ? " · float" : ""}` : "";
             if (sub && sub !== (n.name || n.id)) box.append(el(doc, "span", "cp-sub", sub));
             const ins = C.inputsOf(n);
             ins.forEach((label, i) => {
@@ -1785,6 +1987,11 @@ export function createCompEditor(host, opts = {}) {
             if (fid(n.id) === viewTools.b()) { const bt = el(doc, "span", "cp-btag", "B"); bt.title = "Compared with the picture on show (the Viewer menu; 2 on a selected node)"; box.append(bt); }
             if (n.expr && Object.keys(n.expr).length) { const x = el(doc, "span", "cp-xbadge", "="); box.append(x); }
             if (warn3d[n.id]) { const w = el(doc, "span", "cp-wbadge", "!"); w.title = warn3d[n.id]; box.append(w); }
+            if (n.type === "cache") {
+                const bar = el(doc, "div", "cp-cachebar"); bar.dataset.cacheBar = fid(n.id);
+                bar.title = "The frames this Cache node keeps (light: in memory; darker: on disk)";
+                box.append(bar);
+            }
             world.append(box);
             n.inputs.forEach((src, i) => {
                 const s = src && node(src);
@@ -3594,6 +3801,18 @@ export function createCompEditor(host, opts = {}) {
         const fl = G.flattenComp(st.comp), f = C.nodeById(fl, fid(n.id)) || C.nodeById(fl, n.id);
         return C.aiKey(fl, f || n);
     }
+    function cacheSection(n) {
+        const id = fid(n.id), job = fills.get(id);
+        const help = el(doc, "div", "mg-empty", "Passes its input on and keeps each frame it passes, so those frames come back without the footage above it being read or anything above it worked. A change above it starts a new set of frames; one below it keeps them.");
+        const line = el(doc, "div", "mg-empty cp-cacheinfo"); line.dataset.cacheInfo = id;
+        const row = el(doc, "div", "mg-prop cp-btnrow");
+        row.append(el(doc, "span", "mg-sw", ""), el(doc, "label", "", "frames"));
+        if (job) row.append(btn("Stop", "Stop caching (the frames made so far stay)", () => { job.stop = true; }));
+        else row.append(btn("Cache all frames", "Make every frame of the comp through this node now and keep it (at the preview's size)", () => cacheFill(id)));
+        row.append(btn("Clear", "Forget the frames this node keeps (in memory, and on disk when it keeps them there)", () => cacheClear(id)));
+        pane.append(help, line, row);
+        cacheChanged();
+    }
     function aiSection(n) {
         const r = n.results || {}, fr = r.frames || {}, made = Object.keys(fr).filter((k) => fr[k]).map(Number).sort((a, b) => a - b);
         const key = aiKeyOf(n), here = C.EX.aiResultFrame(n, st.frame);
@@ -3874,6 +4093,7 @@ export function createCompEditor(host, opts = {}) {
         if (WUI.draws(n.type)) WUI.section(wctx(), n);
         if (n.type === "cdl") cdlSection(n, t.params);
         if (n.type === "grain" || n.type === "degrain" || n.type === "regrain") grainSection(n);
+        if (n.type === "cache") cacheSection(n);
         if (C.EX.AI_KINDS[n.type]) aiSection(n);
         if (C.EX.VFX_KINDS[n.type]) vfxSection(n);
         if (n.type === "camera3d" && o.importCamera) {
@@ -4403,8 +4623,15 @@ export function createCompEditor(host, opts = {}) {
             }
             return [...out].sort((a, b) => a - b);
         },
-        /** Forget every kept result (a source changed on disk). */
-        clearCache: () => { heavy.clear(); heavy.__bytes = 0; frameKeys.clear(); if (o.onCache) o.onCache(); },
+        /** Forget every kept result (a source changed on disk), the Cache nodes' frames in memory too. */
+        clearCache: () => { heavy.clear(); heavy.__bytes = 0; frameKeys.clear(); if (frameStore) frameStore.clear(); if (o.onCache) o.onCache(); },
+        /** The frames of the picture on screen that Cache nodes above it keep whole (the timeline's other marks). */
+        heldFrames,
+        /** Cache node `id`: every frame made and kept now (resolves with the frames made); its frames forgotten; its state. */
+        cacheFill: (id) => cacheFill(id),
+        cacheStop: (id) => { const j = fills.get(id); if (j) j.stop = true; },
+        cacheClear: (id) => cacheClear(id),
+        cacheState: (id) => cacheState(id),
         /** Render ahead now (the tests; normally after a pause). Resolves with the frames made. */
         renderAhead: () => { if (ahead) { clearTimeout(ahead.t); ahead.stop = true; } const job = { stop: false, gen: renderGen, t: 0 }; ahead = job; return aheadRun(job); },
         setDisplay: (v) => { st.display = v || ""; renderBar(); queueRender(); },
@@ -4572,6 +4799,6 @@ export function createCompEditor(host, opts = {}) {
         setProxyBudget: (ms) => { PROXY_BUDGET_MS = Number(ms) || 0; },
         lastRender: () => ({ ms: lastMs, scale: lastScale, width: canvas.width, height: canvas.height, phases: lastPhases, draws: drawCount }),
         canvas,
-        dispose() { if (st.room && o.room3dClose) o.room3dClose(); st.room = false; if (ro) ro.disconnect(); closeMenus(); infos.clear(); letGo(); },
+        dispose() { if (holdOff) holdOff(); for (const j of fills.values()) j.stop = true; if (st.room && o.room3dClose) o.room3dClose(); st.room = false; if (ro) ro.disconnect(); closeMenus(); infos.clear(); letGo(); },
     };
 }

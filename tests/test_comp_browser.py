@@ -599,6 +599,67 @@ class CompBrowserTests(unittest.TestCase):
         self.assertNotIn(20, kept2, "frames made before the change are no longer counted")
         self.assertEqual(self.errors, [])
 
+    def test_a_cache_node_keeps_its_frames_so_the_footage_is_not_read_again(self):
+        os.environ["IMAGE_VIEWER_COMP_CACHE"] = os.path.join(self.tmp, "comp_cache")
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        pixels = []
+        pg.on("request", lambda r: pixels.append(r.url) if "/comp_pixels" in r.url else None)
+        pg.evaluate(f"""(file) => {{ const e = {ED}; e.setFormat({{ frames: 12 }}); const c = e.comp();
+            const read = e.addNode('read', {{ file }}); const g = e.addNode('grade'); g.inputs = [read.id, null];
+            const k = e.addNode('cache'); k.inputs = [g.id]; k.store = 'disk';
+            c.nodes.find((n) => n.type === 'output').inputs = [k.id]; e.refresh(); }}""", self.png)
+        pg.wait_for_timeout(500)
+        kid = pg.evaluate(f"() => {ED}.comp().nodes.find((n) => n.type === 'cache').id")
+        made = pg.evaluate(f"(id) => {ED}.cacheFill(id)", kid)
+        self.assertGreaterEqual(made, 10, made)
+        st = pg.evaluate(f"(id) => {{ const s = {ED}.cacheState(id); return {{ n: s.frames.size, of: s.of }}; }}", kid)
+        self.assertEqual(st, {"n": 12, "of": 12})
+        self.assertEqual(sorted(pg.evaluate(f"() => [...{ED}.heldFrames()]")), list(range(12)))
+        pg.evaluate(f"(id) => {ED}.select([id])", kid)
+        pg.wait_for_timeout(200)
+        info = pg.evaluate("() => { const l = __panel.shadowRoot.querySelector('[data-cache-info]'); return l ? l.textContent : null; }")
+        self.assertIn("Kept: 12 of 12 frames", info or "")
+        pg.wait_for_timeout(150)
+        self.assertGreater(pg.evaluate("() => __panel.container.querySelectorAll('#timeline-cache i.held').length"), 0,
+                           "the frames the Cache node keeps are marked on the timeline")
+        if os.environ.get("COMP_SHOTS"):
+            os.makedirs(os.environ["COMP_SHOTS"], exist_ok=True)
+            pg.evaluate(f"(id) => {ED}.select([id])", kid)
+            pg.wait_for_timeout(300)
+            pg.screenshot(path=os.path.join(os.environ["COMP_SHOTS"], "comp-cache-node.png"))
+        # Every frame now comes from the Cache node: no footage asked for (not even from the page's own store of it).
+        pg.evaluate("""() => { window.__reads = 0; const f = __panel._cpLoadSource;
+            __panel._cpLoadSource = function (...a) { window.__reads++; return f.apply(this, a); }; }""")
+        pixels.clear()
+        before = self.pixel(pg, 0.25, 0.5)
+        for f in (3, 7, 11, 0):
+            pg.evaluate("(f) => __panel.setFrame(f)", f)
+            pg.wait_for_timeout(120)
+        self.assertEqual(pixels, [])
+        self.assertEqual(pg.evaluate("() => window.__reads"), 0)
+        self.assertEqual(self.pixel(pg, 0.25, 0.5), before)
+        # The disk: forgotten in memory, the frames come back from there - still no footage.
+        pg.wait_for_function(f"(id) => {{ const s = {ED}.cacheState(id); return s.disk && s.disk.size === 12; }}", arg=kid, timeout=10000)
+        pg.evaluate(f"() => {ED}.clearCache()")
+        pg.evaluate("() => __panel.setFrame(5)")
+        pg.wait_for_timeout(400)
+        self.assertEqual(pixels, [])
+        self.assertEqual(pg.evaluate("() => window.__reads"), 0)
+        self.assertEqual(pg.evaluate(f"(id) => {ED}.cacheState(id).frames.has(5)", kid), True)
+        # A change above it: a new set of frames (only the one on screen made again so far).
+        pg.evaluate(f"() => {{ const e = {ED}; e.comp().nodes.find((n) => n.type === 'grade').gain = 2; e.refresh(); }}")
+        pg.wait_for_timeout(400)
+        self.assertLessEqual(pg.evaluate(f"(id) => {ED}.cacheState(id).frames.size", kid), 1)
+        self.assertGreater(pg.evaluate("() => window.__reads"), 0, "the footage is read again")
+        self.assertLessEqual(len(pg.evaluate(f"() => [...{ED}.heldFrames()]")), 1)
+        # Clear: memory and disk.
+        pg.evaluate(f"(id) => {ED}.cacheClear(id)", kid)
+        pg.wait_for_timeout(300)
+        self.assertEqual(pg.evaluate(f"(id) => {{ const s = {ED}.cacheState(id); return [s.frames.size, s.disk ? s.disk.size : -1]; }}", kid), [0, 0])
+        self.assertEqual(self.errors, [])
+
     def test_while_a_value_moves_the_picture_is_smaller_and_then_its_own_size(self):
         pg = self.page()
         self.new_comp(pg)
