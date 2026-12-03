@@ -185,7 +185,7 @@ const CSS = `
 .cp-keys{position:absolute;z-index:30;right:8px;top:34px;background:#26262c;border:1px solid #44444c;border-radius:3px;padding:6px 8px 8px;box-shadow:0 4px 14px #0008;display:flex;gap:16px;max-height:calc(100% - 44px);overflow:auto;font-size:11px}
 .cp-keys h4{margin:0 0 4px;color:#8a8a92;font-size:10px;font-weight:normal;text-transform:uppercase;letter-spacing:.04em}
 .cp-keys .cp-kx{position:absolute;right:4px;top:2px;cursor:pointer;color:#8a8a92;padding:0 4px}
-.cp-keys .cp-krow{display:flex;gap:10px;justify-content:space-between;padding:1px 4px;white-space:nowrap}
+.cp-keys .cp-krow{display:flex;gap:8px;padding:1px 4px;white-space:nowrap}
 .cp-keys .cp-krow.node{cursor:pointer}.cp-keys .cp-krow.node:hover{background:#3a2a1c}
 .cp-keys kbd{font:inherit;color:#ff9a5a;min-width:44px;display:inline-block}
 .cp-tmhead{padding:5px 6px 1px;color:#8a8a92;font-size:10px;text-transform:uppercase;letter-spacing:.04em;cursor:default}
