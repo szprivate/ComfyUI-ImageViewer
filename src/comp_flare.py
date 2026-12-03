@@ -20,9 +20,12 @@ COAT_N = 1.38
 GHOST_GAIN = 40
 MIN_VALUE = 1e-4
 SB_GAIN = 1000
+ST_GAIN = 1
+STREAK_GLOW, STREAK_GLOW_GAIN = 5, 0.2
 SB_N = 256
 
-# Made-up lens prescriptions (the page's FLARE_LENSES, row for row): [radius, gap, index after, Abbe number, semi-aperture].
+# Made-up lens prescriptions (the page's FLARE_LENSES, row for row): [radius, gap, index after, Abbe number,
+# semi-aperture, 1 for a cylinder]; `afocal` the row whose gap makes the cylinders afocal, `streak` its colour.
 FLARE_LENSES = {
     "prime 50mm f/1.8": {"focal": 50, "fmin": 1.8, "film": 36, "stop": 5, "s": [
         [34.2, 4.4, 1.744, 44.8, 15], [112, 0.3, 1, 0, 15], [22.6, 6.2, 1.697, 55.5, 13], [61, 1.6, 1.689, 31.1, 12],
@@ -46,6 +49,44 @@ FLARE_LENSES = {
         [80, 3.5, 1, 0, 11], [0, 4, 1, 0, 9], [-120, 3, 1.62, 60.3, 9.5], [36, 4, 1.497, 81.6, 10],
         [-30, 1.2, 1.834, 37.2, 10], [-90, 2, 1, 0, 10], [60, 3.5, 1.589, 61.1, 10.5], [-45, 0.2, 1, 0, 10.5],
         [26, 4.5, 1.497, 81.6, 10.5], [-26, 1.2, 1.806, 33.3, 10.5], [70, 30, 1, 0, 10.5]]},
+    "fast 35mm f/1.4": {"focal": 35, "fmin": 1.4, "film": 36, "stop": 7, "s": [
+        [60, 2.5, 1.517, 64.2, 22], [28, 8, 1, 0, 19], [45, 6, 1.835, 42.7, 18], [400, 0.3, 1, 0, 17],
+        [24, 6.5, 1.773, 49.6, 15], [60, 1.5, 1.648, 33.8, 13], [16.5, 6.5, 1, 0, 11], [0, 6, 1, 0, 10.5],
+        [-17, 1.5, 1.755, 27.5, 10.5], [-200, 6, 1.804, 46.6, 12], [-26, 0.3, 1, 0, 12.5], [100, 5, 1.773, 49.6, 13],
+        [-55, 30, 1, 0, 13]]},
+    "ultra wide 14mm f/2.8": {"focal": 14, "fmin": 2.8, "film": 36, "stop": 8, "s": [
+        [70, 3, 1.773, 49.6, 34], [32, 12, 1, 0, 27], [55, 2.5, 1.697, 55.5, 22], [20, 10, 1, 0, 17],
+        [-80, 2, 1.62, 60.3, 15], [40, 1, 1, 0, 14], [45, 7, 1.785, 25.7, 14], [-70, 6, 1, 0, 13], [0, 3, 1, 0, 8],
+        [40, 4, 1.62, 60.3, 9], [-20, 1.2, 1.805, 25.4, 9], [-60, 0.3, 1, 0, 9.5], [80, 4, 1.497, 81.6, 10],
+        [-25, 30, 1, 0, 10.5]]},
+    "portrait 85mm f/1.4": {"focal": 85, "fmin": 1.4, "film": 36, "stop": 5, "s": [
+        [60, 7, 1.773, 49.6, 28], [400, 0.3, 1, 0, 27], [38, 8, 1.773, 49.6, 25], [90, 2, 1.648, 33.8, 23],
+        [26, 10, 1, 0, 18], [0, 8, 1, 0, 17], [-28, 2, 1.689, 31.1, 17], [-300, 9, 1.773, 49.6, 19],
+        [-38, 0.3, 1, 0, 20], [150, 6, 1.697, 55.5, 21], [-110, 40, 1, 0, 21]]},
+    "triplet 40mm f/3.5": {"focal": 40, "fmin": 3.5, "film": 36, "stop": 4, "s": [
+        [16, 4, 1.62, 60.3, 7], [-120, 3, 1, 0, 7], [-30, 1.2, 1.617, 36.6, 6], [15, 2, 1, 0, 5.5],
+        [0, 2, 1, 0, 5], [60, 3.5, 1.62, 60.3, 6], [-24, 30, 1, 0, 6]]},
+    "petzval 85mm f/2.2": {"focal": 85, "fmin": 2.2, "film": 36, "stop": 3, "s": [
+        [55, 7, 1.517, 64.2, 20], [-45, 2, 1.617, 36.6, 20], [-400, 25, 1, 0, 20], [0, 10, 1, 0, 16],
+        [60, 2, 1.617, 36.6, 15], [28, 1.5, 1, 0, 14], [30, 6, 1.517, 64.2, 14], [-90, 40, 1, 0, 14]]},
+    "cine zoom 25-250mm at 100mm f/3": {"focal": 100, "fmin": 3, "film": 36, "stop": 14, "s": [
+        [200, 2.5, 1.805, 25.4, 40], [90, 10, 1.497, 81.6, 38], [-500, 0.3, 1, 0, 38], [80, 7, 1.497, 81.6, 35],
+        [250, 0.3, 1, 0, 34], [60, 6, 1.603, 60.6, 30], [130, 8, 1, 0, 29], [200, 1.5, 1.883, 40.8, 16],
+        [28, 5, 1, 0, 14], [-60, 1.3, 1.729, 54.7, 13], [35, 4, 1.847, 23.8, 13], [300, 10, 1, 0, 13],
+        [-40, 1.5, 1.729, 54.7, 12], [-200, 4, 1, 0, 12], [0, 4, 1, 0, 11], [90, 4, 1.603, 60.6, 12],
+        [-60, 0.3, 1, 0, 12], [40, 6, 1.497, 81.6, 12], [-40, 1.5, 1.834, 37.2, 12], [120, 8, 1, 0, 12],
+        [50, 5, 1.589, 61.1, 12], [-80, 0.3, 1, 0, 12], [30, 5, 1.497, 81.6, 11], [-30, 1.5, 1.806, 33.3, 11],
+        [80, 40, 1, 0, 11]]},
+    "anamorphic 50mm 2x f/2.8": {"focal": 50, "fmin": 2.8, "film": 44, "stop": 9, "afocal": 1, "streak": [0.3, 0.55, 1], "s": [
+        [200, 3, 1.62, 60.3, 30, 1], [45, 88, 1, 0, 28, 1], [164.5, 6, 1.62, 60.3, 30, 1], [-400, 5, 1, 0, 30, 1],
+        [34.2, 4.4, 1.744, 44.8, 15], [112, 0.3, 1, 0, 15], [22.6, 6.2, 1.697, 55.5, 13], [61, 1.6, 1.689, 31.1, 12],
+        [15.3, 6, 1, 0, 10], [0, 6, 1, 0, 9], [-17.9, 1.4, 1.717, 29.5, 9.5], [120, 5.6, 1.744, 44.8, 11],
+        [-24, 0.3, 1, 0, 11.5], [89, 4, 1.697, 55.5, 12], [-71, 30, 1, 0, 12]]},
+    "anamorphic 75mm 1.33x f/2.8": {"focal": 75, "fmin": 2.8, "film": 34, "stop": 9, "afocal": 1, "streak": [1, 0.62, 0.3], "s": [
+        [300, 3, 1.62, 60.3, 30, 1], [65, 36, 1, 0, 28, 1], [142, 6, 1.62, 60.3, 30, 1], [-500, 5, 1, 0, 30, 1],
+        [72.2, 6.5, 1.497, 81.6, 26], [-282.3, 0.3, 1, 0, 26], [36.8, 7, 1.497, 81.6, 24], [-205.8, 2.5, 1.72, 34.7, 23],
+        [63.5, 14, 1, 0, 20], [0, 12, 1, 0, 16], [-153.5, 2, 1.62, 36.3, 14], [56.1, 6, 1, 0, 14],
+        [92.5, 4, 1.744, 44.8, 14], [-106.6, 60, 1, 0, 14]]},
 }
 FLARE_LENS_NAMES = list(FLARE_LENSES)
 
@@ -94,7 +135,7 @@ def ghost_path(S, a, b):
     return p
 
 
-def _trace(L, ns, path, y, u, to_film):
+def _trace(L, ns, path, y, u, to_film, C):
     zc, ya = L["z"][0], math.nan
     for k, how in path:
         y = y + u * (L["z"][k] - zc)
@@ -103,7 +144,7 @@ def _trace(L, ns, path, y, u, to_film):
             if ya != ya:
                 ya = y
             continue
-        c = 1 / L["R"][k] if L["R"][k] else 0
+        c = C[k]
         if how == 0:
             u = -2 * c * y - u
             continue
@@ -114,6 +155,10 @@ def _trace(L, ns, path, y, u, to_film):
     if to_film:
         y = y + u * (L["zs"] - zc)
     return ya, y, u
+
+
+def _curvatures(R, cyl):
+    return [1 / r if r else 0 for r in R], [1 / r if r and not cyl[k] else 0 for k, r in enumerate(R)]
 
 
 _BUILT = {}
@@ -129,22 +174,49 @@ def build_lens(name):
     n = [r[2] for r in L["s"]]
     V = [r[3] for r in L["s"]]
     h = [r[4] for r in L["s"]]
-    z = [0]
-    for k in range(1, S):
-        z.append(z[k - 1] + t[k - 1])
-    lens = {"R": R, "z": z, "h": h, "n": n, "V": V, "stop": L["stop"], "zs": z[S - 1], "S": S}
-    _, y1, u1 = _trace(lens, list(n), _direct_path(S), 1, 0, False)
+    cyl = [len(r) > 5 and r[5] == 1 for r in L["s"]]
+    anamorphic = any(cyl)
+
+    def z_of():
+        z = [0]
+        for k in range(1, S):
+            z.append(z[k - 1] + t[k - 1])
+        return z
+    nd = list(n)
+    if anamorphic:
+        last = max(k for k in range(S) if cyl[k])
+        g = L["afocal"]
+
+        def slope(gap):
+            t[g] = gap
+            cx, _ = _curvatures(R, cyl)
+            return _trace({"z": z_of(), "stop": -1}, nd, _direct_path(last + 1), 1, 0, False, cx)[2]
+        u0, u1 = slope(0), slope(1)
+        t[g] = -u0 / (u1 - u0)
+    z = z_of()
+    _, c0y = _curvatures(R, cyl)
+    lens = {"z": z, "stop": L["stop"], "zs": z[S - 1]}
+    _, y1, u1 = _trace(lens, nd, _direct_path(S), 1, 0, False, c0y)
     efl, bfd = -1 / u1, -y1 / u1
     k = L["focal"] / efl
     hs = [v * k for v in h]
     hs[0] = max(hs[0], (1.25 * L["focal"]) / (2 * L["fmin"]))
-    out = {"R": [v * k for v in R], "z": [v * k for v in z], "h": hs, "n": n, "V": V, "stop": L["stop"], "S": S,
-           "zs": (z[S - 1] + bfd) * k, "focal": L["focal"], "fmin": L["fmin"], "film": L["film"], "efl": efl, "bfd": bfd}
-    ya, _, _ = _trace(out, list(n), _direct_path(S), 1, 0, True)
-    _, yb, _ = _trace(out, list(n), _direct_path(S), 0, 1, True)
+    Rs = [v * k for v in R]
+    Cx, Cy = _curvatures(Rs, cyl)
+    out = {"R": Rs, "z": [v * k for v in z], "h": hs, "n": n, "V": V, "Cx": Cx, "Cy": Cy, "stop": L["stop"], "S": S,
+           "zs": (z[S - 1] + bfd) * k, "focal": L["focal"], "fmin": L["fmin"], "film": L["film"], "efl": efl, "bfd": bfd,
+           "anamorphic": anamorphic, "streak": L.get("streak")}
+    ya, _, _ = _trace(out, nd, _direct_path(S), 1, 0, True, Cy)
+    _, yb, _ = _trace(out, nd, _direct_path(S), 0, 1, True, Cy)
     out["Aa"], out["Bd"] = ya, yb
+    out["Bdx"] = _trace(out, nd, _direct_path(S), 0, 1, True, Cx)[1] if anamorphic else yb
+    out["sq"] = out["Bd"] / out["Bdx"] if anamorphic else 1
     _BUILT[name] = out
     return out
+
+
+def lens_has_streak(name):
+    return bool((FLARE_LENSES.get(name) or FLARE_LENSES[FLARE_LENS_NAMES[0]]).get("streak"))
 
 
 def _poly_edge(n, rot, a):
@@ -250,7 +322,8 @@ def flare_setup(p, w, h, scale, light):
         fs = 0
     fstop = max(fs or L["fmin"], L["fmin"])
     pxmm, cx, cy = L["film"] / w, w / 2, h / 2
-    tx = ((light[0] - cx) * pxmm) / L["Bd"]
+    pxx = pxmm / L["sq"] if L["anamorphic"] else pxmm
+    tx = ((light[0] - cx) * pxx) / L["Bdx"]
     ty = ((light[1] - cy) * pxmm) / L["Bd"]
     h_stop = abs(L["Aa"]) * (L["focal"] / (2 * fstop))
     h0 = L["h"][0]
@@ -265,6 +338,20 @@ def flare_setup(p, w, h, scale, light):
     ns_of = [[index_at(n, L["V"][k], nm / 1000, chroma) for k, n in enumerate(L["n"])] for nm in WAVES]
     ghosts = []
     gI = I * p["ghost_intensity"] * GHOST_GAIN
+
+    def axis(ns, path, C, px):
+        Aa, As0, _ = _trace(L, ns, path, 1, 0, True, C)
+        Ba, Bs, _ = _trace(L, ns, path, 0, 1, True, C)
+        if Aa != Aa or abs(Aa) < 1e-12:
+            return None
+        As = (-1e-9 if As0 < 0 else 1e-9) if abs(As0) < 1e-9 else As0
+        sA = ((Aa / As) * px) / h_stop
+        ob = (Ba - (Aa * Bs) / As) / h_stop
+        rA, f = 1 / abs(sA), 1
+        if rA < 1:
+            sA, f, rA = sA * rA, rA, 1
+        sE = px / (As * h0)
+        return {"As": As, "Bs": Bs, "sA": sA, "ob": ob, "rA": rA, "f": f, "sE": sE, "rE": 1 / abs(sE)}
     if gI > 0:
         for a in range(1, L["S"]):
             if a == L["stop"]:
@@ -276,29 +363,27 @@ def flare_setup(p, w, h, scale, light):
                 ch, box, top, ok = [], None, 0.0, True
                 for k in range(3):
                     ns, nm = ns_of[k], WAVES[k]
-                    Aa, As0, _ = _trace(L, ns, path, 1, 0, True)
-                    Ba, Bs, _ = _trace(L, ns, path, 0, 1, True)
-                    if Aa != Aa or abs(Aa) < 1e-12:
+                    Y = axis(ns, path, L["Cy"], pxmm)
+                    X = axis(ns, path, L["Cx"], pxx) if L["anamorphic"] else Y
+                    if Y is None or X is None:
                         ok = False
                         break
-                    As = (-1e-9 if As0 < 0 else 1e-9) if abs(As0) < 1e-9 else As0
+                    oAx, oAy = (X["ob"] * tx) * X["f"], (Y["ob"] * ty) * Y["f"]
+                    oEx, oEy = (-X["Bs"] * tx) / (X["As"] * h0), (-Y["Bs"] * ty) / (Y["As"] * h0)
 
                     def refl(s):
                         return reflectance(ns[s - 1] if s > 0 else 1, ns[s], nm, coat_tuned(s) if coated else 0)
-                    v = (((gI * refl(a)) * refl(b)) / (As * As)) * tint[k]
-                    sA = ((Aa / As) * pxmm) / h_stop
-                    ob = (Ba - (Aa * Bs) / As) / h_stop
-                    oAx, oAy = ob * tx, ob * ty
-                    rA = 1 / abs(sA)
-                    if rA < 1:
-                        sA, oAx, oAy, v, rA = sA * rA, oAx * rA, oAy * rA, v * (rA * rA), 1
-                    sE = pxmm / (As * h0)
-                    oEx, oEy = (-Bs * tx) / (As * h0), (-Bs * ty) / (As * h0)
-                    rE = 1 / abs(sE)
-                    ch.append({"sA": sA, "oAx": oAx, "oAy": oAy, "sE": sE, "oEx": oEx, "oEy": oEy, "v": v, "rA": rA, "rE": rE})
+                    v = (((gI * refl(a)) * refl(b)) / abs(X["As"] * Y["As"])) * tint[k]
+                    if L["anamorphic"]:
+                        v = v * (pxx / pxmm)
+                    v = v * (X["f"] * Y["f"])
+                    rA, rE = math.sqrt(X["rA"] * Y["rA"]), math.sqrt(X["rE"] * Y["rE"])
+                    ch.append({"sAx": X["sA"], "sAy": Y["sA"], "oAx": oAx, "oAy": oAy, "sEx": X["sE"], "sEy": Y["sE"],
+                               "oEx": oEx, "oEy": oEy, "v": v, "rA": rA, "rE": rE})
                     top = max(top, abs(v))
-                    ax, ay, ex, ey, g = cx - oAx / sA, cy - oAy / sA, cx - oEx / sE, cy - oEy / sE, soft + 1
-                    bx = [max(ax - rA, ex - rE) - g, max(ay - rA, ey - rE) - g, min(ax + rA, ex + rE) + g, min(ay + rA, ey + rE) + g]
+                    ax, ay, ex, ey, g = cx - oAx / X["sA"], cy - oAy / Y["sA"], cx - oEx / X["sE"], cy - oEy / Y["sE"], soft + 1
+                    bx = [max(ax - X["rA"], ex - X["rE"]) - g, max(ay - Y["rA"], ey - Y["rE"]) - g,
+                          min(ax + X["rA"], ex + X["rE"]) + g, min(ay + Y["rA"], ey + Y["rE"]) + g]
                     box = bx if box is None else [min(box[0], bx[0]), min(box[1], bx[1]), max(box[2], bx[2]), max(box[3], bx[3])]
                 if not ok or top < MIN_VALUE:
                     continue
@@ -311,12 +396,38 @@ def flare_setup(p, w, h, scale, light):
     if sv > 0 and p["starburst_size"] > 0:
         S = ((p["starburst_size"] * math.sqrt(w * w + h * h)) / 2) * (fstop / 8)
         f = [[((SB_N / 2) / S) * (550 / nm) for nm in ws] for ws in SB_WAVES]
+        kx = 1 / L["sq"]
         r = (S * 690) / 550 + 1
-        box = [max(0, math.floor(light[0] - r)), max(0, math.floor(light[1] - r)), min(w, math.ceil(light[0] + r)), min(h, math.ceil(light[1] + r))]
+        rx = r * L["sq"]
+        box = [max(0, math.floor(light[0] - rx)), max(0, math.floor(light[1] - r)), min(w, math.ceil(light[0] + rx)), min(h, math.ceil(light[1] + r))]
         if box[2] > box[0] and box[3] > box[1]:
-            sb = {"x": light[0], "y": light[1], "f": f, "v": [sv * tint[0], sv * tint[1], sv * tint[2]], "box": box,
+            sb = {"x": light[0], "y": light[1], "f": f, "kx": kx, "v": [sv * tint[0], sv * tint[1], sv * tint[2]], "box": box,
                   "table": starburst_table(blades, rot, rnd)}
-    return {"cx": cx, "cy": cy, "soft": soft, "blades": blades, "rot": rot, "round": rnd, "ghosts": ghosts, "sb": sb}
+    st = None
+    stv = I * (_num(p.get("streak")) or 0) * ST_GAIN if L["streak"] else 0
+    if stv > 0:
+        ln = max(1e-3, _num(p.get("streak_length")) or 0) * w
+        t = max(0.5, (_num(p.get("streak_width")) or 0) * scale * 0.5)
+        ry, rx = STREAK_GLOW * t * 4 + 1, ln * 12
+        box = [max(0, math.floor(light[0] - rx)), max(0, math.floor(light[1] - ry)), min(w, math.ceil(light[0] + rx)), min(h, math.ceil(light[1] + ry))]
+        if box[2] > box[0] and box[3] > box[1]:
+            st = {"x": light[0], "y": light[1], "len": ln, "t": t, "v": [stv * L["streak"][k] * tint[k] for k in range(3)], "box": box}
+    return {"cx": cx, "cy": cy, "soft": soft, "blades": blades, "rot": rot, "round": rnd, "ghosts": ghosts, "sb": sb, "st": st}
+
+
+def _num(v):
+    """JS's Number(v) for a setting: a number, else 0 (None, text that is no number)."""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return 0
+    return 0 if x != x else x
+
+
+def streak_at(st, dx, dy):
+    q = dy / st["t"]
+    qg = q / STREAK_GLOW
+    return np.exp(-np.abs(dx) / st["len"]) * (np.exp(-0.5 * q * q) + STREAK_GLOW_GAIN * np.exp(-0.5 * qg * qg))
 
 
 def _ghost_channel(acc, setup, k, e_min):
@@ -330,7 +441,7 @@ def _ghost_channel(acc, setup, k, e_min):
         c = g["ch"][k]
         dx = np.arange(x0, x1, dtype=np.float64)[None, :] + 0.5 - cx
         dy = np.arange(y0, y1, dtype=np.float64)[:, None] + 0.5 - cy
-        ax, ay = c["sA"] * dx + c["oAx"], c["sA"] * dy + c["oAy"]
+        ax, ay = c["sAx"] * dx + c["oAx"], c["sAy"] * dy + c["oAy"]
         r2 = ax * ax + ay * ay
         rA, rE = c["rA"], c["rE"]
         t_in = e_min * (1 - soft / (2 * rA))
@@ -344,7 +455,7 @@ def _ghost_channel(acc, setup, k, e_min):
             cov[yy, xx] = np.clip(0.5 - ((rr / _edge_arr(blades, rot, rnd, np.arctan2(a2, a1)) - 1) * rA) / soft, 0, 1)
         if not cov.any():
             continue
-        ex, ey = c["sE"] * dx + c["oEx"], c["sE"] * dy + c["oEy"]
+        ex, ey = c["sEx"] * dx + c["oEx"], c["sEy"] * dy + c["oEy"]
         e2 = ex * ex + ey * ey
         e_in = 1 - soft / (2 * rE)
         covE = (e2 <= (e_in * e_in if e_in > 0 else -1.0)).astype(np.float64)
@@ -373,8 +484,17 @@ def flare_image(src, setup, w, h):
         T = sb["table"]
         for k in range(3):
             f = sb["f"][k]
-            s = _sb_sample(T, dx * f[0], dy * f[0]) + _sb_sample(T, dx * f[1], dy * f[1]) + _sb_sample(T, dx * f[2], dy * f[2])
+            kx = sb["kx"]
+            s = _sb_sample(T, dx * f[0] * kx, dy * f[0]) + _sb_sample(T, dx * f[1] * kx, dy * f[1]) + _sb_sample(T, dx * f[2] * kx, dy * f[2])
             acc[y0:y1, x0:x1, k] += sb["v"][k] * (s / 3)
+    st = setup.get("st")
+    if st:
+        x0, y0, x1, y1 = st["box"]
+        dx = np.arange(x0, x1, dtype=np.float64)[None, :] + 0.5 - st["x"]
+        dy = np.arange(y0, y1, dtype=np.float64)[:, None] + 0.5 - st["y"]
+        s = streak_at(st, dx, dy)
+        for k in range(3):
+            acc[y0:y1, x0:x1, k] += st["v"][k] * s
     out = np.empty((h, w, 4), np.float32)
     if src is not None:
         s = np.asarray(src, np.float32)

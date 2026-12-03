@@ -475,6 +475,9 @@ NODE_TYPES = {
         "softness": {"kind": "num", "def": 1.5, "min": 0, "max": 50, "key": True},
         "starburst_intensity": {"kind": "num", "def": 1, "min": 0, "key": True},
         "starburst_size": {"kind": "num", "def": 0.25, "min": 0, "max": 4, "key": True},
+        "streak": {"kind": "num", "def": 1, "min": 0, "key": True},
+        "streak_length": {"kind": "num", "def": 0.3, "min": 0.01, "max": 4, "key": True},
+        "streak_width": {"kind": "num", "def": 2, "min": 0.25, "max": 50, "key": True},
     }},
     "camera3d": {"inputs": ["scene"], "params": {
         "from_scene": {"kind": "text", "def": ""},

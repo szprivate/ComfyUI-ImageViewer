@@ -110,11 +110,13 @@ void main() {
     o = Bv + (r - Bv) * t;
 }`,
     // PhysicalFlare (imageViewer_compFlare.js's flareImage): the ghosts of G (a row each: its box, then per channel
-    // [sA, aperture's middle x y, sE] [front element's middle x y, v, rA] [rE] - the middles in pixels, so float32
-    // keeps a ghost far from the frame's middle exact) and the starburst table T, added to S.
+    // [sA across, aperture's middle x y, sE across] [front element's middle x y, v, rA] [rE, sA up, sE up] - the
+    // middles in pixels, so float32 keeps a ghost far from the frame's middle exact), the starburst table T and an
+    // anamorphic streak, added to S.
     flare: `uniform sampler2D S; uniform ivec2 sS; uniform int hasS; uniform sampler2D G; uniform int nG;
 uniform sampler2D T; uniform int hasT; uniform vec2 ctr; uniform float soft; uniform int blades; uniform float rot; uniform float rnd;
-uniform vec2 sbP; uniform vec4 sbBox; uniform vec3 sbV; uniform float sbF[9];
+uniform vec2 sbP; uniform vec4 sbBox; uniform vec3 sbV; uniform float sbF[9]; uniform float sbKx;
+uniform int hasSt; uniform vec2 stP; uniform vec4 stBox; uniform vec3 stV; uniform float stLen; uniform float stT;
 float edgeAt(float a) {
     if (blades < 3 || rnd >= 1.0) return 1.0;
     float n = float(blades), seg = 6.283185307179586 / n, x = a - rot + 1.5707963267948966;
@@ -138,12 +140,13 @@ void main() {
         if (P.x < b.x || P.x > b.z || P.y < b.y || P.y > b.w) continue;
         for (int k = 0; k < 3; k++) {
             vec4 t0 = texelFetch(G, ivec2(1 + 3 * k, g), 0), t1 = texelFetch(G, ivec2(2 + 3 * k, g), 0);
-            float ax = t0.x * (P.x - t0.y), ay = t0.x * (P.y - t0.z);
+            vec4 t2 = texelFetch(G, ivec2(3 + 3 * k, g), 0);
+            float ax = t0.x * (P.x - t0.y), ay = t2.y * (P.y - t0.z);
             float dA = (sqrt(ax * ax + ay * ay) / edgeAt(atan(ay, ax)) - 1.0) * t1.w;
             float covA = clamp(0.5 - dA / soft, 0.0, 1.0);
             if (covA <= 0.0) continue;
-            float rE = texelFetch(G, ivec2(3 + 3 * k, g), 0).x;
-            float ex = t0.w * (P.x - t1.x), ey = t0.w * (P.y - t1.y);
+            float rE = t2.x;
+            float ex = t0.w * (P.x - t1.x), ey = t2.z * (P.y - t1.y);
             float dE = (sqrt(ex * ex + ey * ey) - 1.0) * rE;
             acc[k] += t1.z * covA * clamp(0.5 - dE / soft, 0.0, 1.0);
         }
@@ -152,8 +155,12 @@ void main() {
         float sx = P.x - sbP.x, sy = P.y - sbP.y;
         for (int k = 0; k < 3; k++) {
             float f0 = sbF[3 * k], f1 = sbF[3 * k + 1], f2 = sbF[3 * k + 2];
-            acc[k] += sbV[k] * ((sb(sx * f0, sy * f0) + sb(sx * f1, sy * f1) + sb(sx * f2, sy * f2)) / 3.0);
+            acc[k] += sbV[k] * ((sb(sx * f0 * sbKx, sy * f0) + sb(sx * f1 * sbKx, sy * f1) + sb(sx * f2 * sbKx, sy * f2)) / 3.0);
         }
+    }
+    if (hasSt == 1 && P.x > stBox.x && P.x < stBox.z && P.y > stBox.y && P.y < stBox.w) {
+        float q = (P.y - stP.y) / stT, qg = q / ${FL.STREAK_GLOW}.0;
+        acc += stV * (exp(-abs(P.x - stP.x) / stLen) * (exp(-0.5 * q * q) + ${FL.STREAK_GLOW_GAIN} * exp(-0.5 * qg * qg)));
     }
     if (hasS == 1) { vec4 s = px(S, sS, here()); o = vec4(s.rgb + acc, s.a); }
     else o = vec4(acc, clamp(0.2126 * acc.r + 0.7152 * acc.g + 0.0722 * acc.b, 0.0, 1.0));
@@ -422,7 +429,7 @@ export function createCompGpu(doc = document) {
                 su.ghosts.forEach((g, i) => {
                     const o = i * 40;
                     gd.set(g.box, o);
-                    g.ch.forEach((c, k) => { gd.set([c.sA, su.cx - c.oAx / c.sA, su.cy - c.oAy / c.sA, c.sE, su.cx - c.oEx / c.sE, su.cy - c.oEy / c.sE, c.v, c.rA, c.rE], o + 4 + 12 * k); });
+                    g.ch.forEach((c, k) => { gd.set([c.sAx, su.cx - c.oAx / c.sAx, su.cy - c.oAy / c.sAy, c.sEx, su.cx - c.oEx / c.sEx, su.cy - c.oEy / c.sEy, c.v, c.rA, c.rE, c.sAy, c.sEy], o + 4 + 12 * k); });
                 });
                 const G = upload({ w: 10, h: Math.max(1, nG), data: gd });
                 let T = null;
@@ -436,8 +443,10 @@ export function createCompGpu(doc = document) {
                     u.tex("G", G); u.i("nG", nG); u.tex("T", T || G); u.i("hasT", T ? 1 : 0);
                     u.f2("ctr", su.cx, su.cy); u.f("soft", su.soft); u.i("blades", su.blades); u.f("rot", su.rot); u.f("rnd", su.round);
                     if (su.sb) {
-                        u.f2("sbP", su.sb.x, su.sb.y); u.f4("sbBox", su.sb.box); u.f3("sbV", su.sb.v); u.fv("sbF", Float32Array.from(su.sb.f.flat()));
+                        u.f2("sbP", su.sb.x, su.sb.y); u.f4("sbBox", su.sb.box); u.f3("sbV", su.sb.v); u.fv("sbF", Float32Array.from(su.sb.f.flat())); u.f("sbKx", su.sb.kx);
                     }
+                    u.i("hasSt", su.st ? 1 : 0);
+                    if (su.st) { u.f2("stP", su.st.x, su.st.y); u.f4("stBox", su.st.box); u.f3("stV", su.st.v); u.f("stLen", su.st.len); u.f("stT", su.st.t); }
                 });
             }
             default: return cpu(n.id);
