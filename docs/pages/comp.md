@@ -20,6 +20,7 @@ The graph flows from top to bottom: inputs on the top edge of a node, the output
 | Action | Input |
 |---|---|
 | Add a node | <kbd>Tab</kbd>, **Add** or right-click, then type to search |
+| Drop a common node | One key, see *Single-key node hotkeys* below |
 | Connect / disconnect | Drag from an output to an input / drag an input away |
 | Pan the graph | Drag on empty graph (the middle button or <kbd>Alt</kbd>+drag work too), in every Node Graph panel |
 | Select with a box | <kbd>Shift</kbd>+drag on empty graph; hold <kbd>Ctrl</kbd> as well to add to the selection. A click on empty graph clears the selection |
@@ -32,13 +33,32 @@ The graph flows from top to bottom: inputs on the top edge of a node, the output
 | Add to / take from the selection | <kbd>Shift</kbd> or <kbd>Ctrl</kbd>+click a node (without dragging) |
 | View a node | <kbd>1</kbd>, or the eye on its right edge |
 | Disable / delete / frame all | <kbd>D</kbd> / <kbd>Del</kbd> / <kbd>F</kbd> |
-| Grid / snap | <kbd>G</kbd> / <kbd>S</kbd> |
+| Grid / snap | <kbd>Shift</kbd>+<kbd>G</kbd> / <kbd>S</kbd> |
 | Duplicate the selection | <kbd>Ctrl</kbd>+<kbd>D</kbd>, or hold <kbd>Alt</kbd> and drag a node away |
 | Copy / cut / paste | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> (lands under the pointer); <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> also keeps the inputs from nodes that were not copied |
 | Add footage | Drop History thumbnails, file browser rows or files from the desktop on the graph: a Read each |
 | Group the selection / take a group apart | <kbd>Ctrl</kbd>+<kbd>G</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> |
 | Go into a group / back up | Double-click it or <kbd>Ctrl</kbd>+<kbd>Enter</kbd> / <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> or the path at the top |
-| Backdrop round the selection / Dot | <kbd>B</kbd> / <kbd>.</kbd> |
+| Backdrop round the selection / Dot | <kbd>Shift</kbd>+<kbd>B</kbd> / <kbd>.</kbd> |
+| List every key | <kbd>?</kbd>, or the **?** button in the graph's bar |
+
+### Single-key node hotkeys
+
+With the focus in a Node Graph panel, one key drops a node. With a node selected the new one is wired in under it, taking over what read it, and becomes the selection, so keys chain (<kbd>G</kbd> then <kbd>C</kbd> then <kbd>M</kbd>). With nothing selected it lands under the pointer. Keys typed into a field are left alone.
+
+| Key | Node | Key | Node |
+|---|---|---|---|
+| <kbd>R</kbd> | Read | <kbd>W</kbd> | Write |
+| <kbd>M</kbd> | Merge | <kbd>K</kbd> | Copy |
+| <kbd>H</kbd> | Shuffle | <kbd>T</kbd> | Transform |
+| <kbd>Shift</kbd>+<kbd>R</kbd> | Reformat | <kbd>X</kbd> | Crop |
+| <kbd>C</kbd> | ColorCorrect | <kbd>G</kbd> | Grade |
+| <kbd>B</kbd> | Blur | <kbd>Z</kbd> | Defocus |
+| <kbd>O</kbd> | Roto | <kbd>P</kbd> | Paint |
+| <kbd>Shift</kbd>+<kbd>K</kbd> | Keyer | <kbd>Shift</kbd>+<kbd>T</kbd> | Tracker |
+| <kbd>Shift</kbd>+<kbd>C</kbd> | CornerPin | <kbd>L</kbd> | LensDistortion |
+
+The **Tab** list shows each node's key beside its name. <kbd>?</kbd> opens the list of keys over the graph; a click on a node there drops it too.
 
 Copies keep the connections and expression links among themselves; groups and backdrops (with what lies on them) are copied whole, an Output never. What was copied can be pasted into another comp or into a group.
 

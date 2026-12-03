@@ -38,6 +38,7 @@ import { createPaintTool, PAINT_TOOL_CSS } from "./imageViewer_compPaintTool.js"
 import { createViewTools, VIEW_TOOLS_CSS } from "./imageViewer_compViewTools.js";
 import * as WUI from "./imageViewer_compWarpUI.js";
 import { holdStore, packEntry, unpackEntry } from "./imageViewer_compCache.js";
+import * as HK from "./imageViewer_compHotkeys.js";
 const G = C.G, E = C.E;
 // What Ctrl+C took: one for the page, so nodes go from one comp (or group) into another. `n` counts the pastes.
 const clipboard = { frag: null, n: 0 };
@@ -181,6 +182,13 @@ const CSS = `
 .cp-tmrow{padding:2px 8px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;white-space:nowrap}
 .cp-tmrow.on{background:#3a2a1c}.cp-tmrow.act{color:#e8e8ea}
 .cp-tmsub{color:#8a8a92;font-size:10px}
+.cp-tmkey{color:#ff9a5a;font-size:10px;margin-left:auto;padding-left:6px}
+.cp-keys{position:absolute;z-index:30;right:8px;top:34px;background:#26262c;border:1px solid #44444c;border-radius:3px;padding:6px 8px 8px;box-shadow:0 4px 14px #0008;display:flex;gap:16px;max-height:calc(100% - 44px);overflow:auto;font-size:11px}
+.cp-keys h4{margin:0 0 4px;color:#8a8a92;font-size:10px;font-weight:normal;text-transform:uppercase;letter-spacing:.04em}
+.cp-keys .cp-kx{position:absolute;right:4px;top:2px;cursor:pointer;color:#8a8a92;padding:0 4px}
+.cp-keys .cp-krow{display:flex;gap:8px;padding:1px 4px;white-space:nowrap}
+.cp-keys .cp-krow.node{cursor:pointer}.cp-keys .cp-krow.node:hover{background:#3a2a1c}
+.cp-keys kbd{font:inherit;color:#ff9a5a;min-width:44px;display:inline-block}
 .cp-tmhead{padding:5px 6px 1px;color:#8a8a92;font-size:10px;text-transform:uppercase;letter-spacing:.04em;cursor:default}
 .cp-tmnone{padding:4px 8px;color:#8a8a92;cursor:default}
 .cp-lbar{display:flex;gap:4px;align-items:center;padding:4px 6px;border-bottom:1px solid #2c2c32;flex-wrap:nowrap;overflow:hidden;height:31px}
@@ -735,7 +743,7 @@ export function createCompEditor(host, opts = {}) {
     const world = el(doc, "div", "cp-world");
     const wires = svgEl(doc, "svg", { class: "cp-wires" });
     world.append(wires);
-    graph.append(world, el(doc, "div", "cp-hint", "Tab or right-click: add a node · drag: pan · Shift+drag: select · 1 or 👁: show it in the picture · D: disable · Del: delete · F: frame all · Ctrl+G: group · B: backdrop"));
+    graph.append(world, el(doc, "div", "cp-hint", "Tab or right-click: add a node · drag: pan · Shift+drag: select · 1 or 👁: show it in the picture · D: disable · Del: delete · F: frame all · Ctrl+G: group · M, C, G, B, T…: drop a node · ?: all keys"));
     // In and out of a panel are buttons at its top left (Add here): the list Tab opens.
     const gbar = el(doc, "div", "cp-gbar");
     const addBtn = el(doc, "button", "mg-btn cp-add");
@@ -756,12 +764,16 @@ export function createCompEditor(host, opts = {}) {
         b.addEventListener("click", (e) => { e.stopPropagation(); fn(b); });
         return b;
     };
-    const gridBtn = gbtn("grid", "Show the grid (G)", () => setGrid({ show: !st.grid.show }));
+    const gridBtn = gbtn("grid", "Show the grid (Shift+G)", () => setGrid({ show: !st.grid.show }));
     const snapBtn = gbtn("snap", "Snap nodes to the grid (S; hold Shift while dragging to place freely)", () => setGrid({ snap: !st.grid.snap }));
     const alignBtn = gbtn("align", "Align the selected nodes", (b) => popMenu(b, alignItems()));
+    const keysBtn = el(doc, "button", "mg-btn cp-ib cp-keys-btn", "?");
+    keysBtn.title = "Keys: the single-key node hotkeys and the graph's other keys (?)";
+    keysBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    keysBtn.addEventListener("click", (e) => { e.stopPropagation(); keysOverlay(graph); });
     gridBtn.classList.add("cp-grid-btn"); snapBtn.classList.add("cp-snap-btn"); alignBtn.classList.add("cp-align-btn");
     const crumbs = el(doc, "div", "cp-crumbs");
-    gbar.append(addBtn, gridBtn, snapBtn, alignBtn, crumbs);
+    gbar.append(addBtn, gridBtn, snapBtn, alignBtn, keysBtn, crumbs);
     graph.append(gbar);
     const props = el(doc, "div", "mg-side mg-part"); props.tabIndex = 0;
     // Further views of the props bin (dock instances of the Parameters panel, imageViewer_paramsInstance.js):
@@ -2531,7 +2543,7 @@ export function createCompEditor(host, opts = {}) {
             const acts = [];
             if (!G.GRAPH_ONLY.has(n.type) && n.type !== "dot" && n.type !== "group_input") acts.push(["View this node (1)", () => setView(id)]);
             if (n.type === "group") acts.push(["Open the group (Ctrl+Enter)", () => openGroup(id)], ["Take the group apart (Ctrl+Shift+G)", ungroupSel], ["Save as a tool…", () => saveTool(node(id))]);
-            if (several || !G.GRAPH_ONLY.has(n.type)) acts.push(["Group the selection (Ctrl+G)", groupSel], ["Backdrop round the selection (B)", () => addNodeAt("backdrop")]);
+            if (several || !G.GRAPH_ONLY.has(n.type)) acts.push(["Group the selection (Ctrl+G)", groupSel], ["Backdrop round the selection (Shift+B)", () => addNodeAt("backdrop")]);
             acts.push(["Colour…", () => tileMenu(where)]);
             if (!G.GRAPH_ONLY.has(n.type) && !["dot", "group_input", "group_output", "output"].includes(n.type)) acts.push([n.disable ? "Enable (D)" : "Disable (D)", () => toggleDisable()]);
             if (n.type === "sticky") acts.push(["Write…", () => editNote(id)]);
@@ -2606,6 +2618,36 @@ export function createCompEditor(host, opts = {}) {
      *  list scrolls (the graph's wheel zooms everywhere else) and is as tall as the room below it in the graph.
      *  ``at``: where it opens in the graph ({left, top}); ``place``: where a new node goes in the graph's own
      *  coordinates (null: under the selected node, or at the pointer with none selected); ``actions``: [[label, fn]] shown first. */
+    /** The keys overlay (? or the bar's ? button): the node hotkeys - a click drops that node - and the graph's keys. */
+    function keysOverlay(hostEl = menuGraph) {
+        if (menuEl && menuEl.classList.contains("cp-keys") && menuEl.parentNode === hostEl) { closeMenus(); return null; }
+        closeMenus();
+        const m = el(doc, "div", "cp-keys");
+        for (const t of ["pointerdown", "mousedown", "click", "dblclick", "contextmenu"]) m.addEventListener(t, (ev) => ev.stopPropagation());
+        m.addEventListener("wheel", (ev) => ev.stopPropagation(), { passive: true });
+        const x = el(doc, "span", "cp-kx", "×"); x.title = "Close (Esc or ?)";
+        x.onclick = () => { closeMenus(); hostEl.focus({ preventScroll: true }); };
+        const nodes = el(doc, "div"), other = el(doc, "div");
+        nodes.append(el(doc, "h4", "", "Drop a node"));
+        for (const r of HK.NODE_KEYS) {
+            if (!C.NODE_TYPES[r.type]) continue;
+            const row = el(doc, "div", "cp-krow node");
+            row.dataset.type = r.type;
+            row.title = "Wired in under the selected node, or at the pointer when nothing is selected";
+            row.append(el(doc, "kbd", "", HK.keyLabel(r)), el(doc, "span", "", C.NODE_TYPES[r.type].label));
+            row.onclick = () => { closeMenus(); hostEl.focus({ preventScroll: true }); addNodeAt(r.type); };
+            nodes.append(row);
+        }
+        other.append(el(doc, "h4", "", "Graph"));
+        for (const [k, what] of HK.GRAPH_KEYS) {
+            const row = el(doc, "div", "cp-krow");
+            row.append(el(doc, "kbd", "", k), el(doc, "span", "", what));
+            other.append(row);
+        }
+        m.append(x, nodes, other);
+        hostEl.append(m); menuEl = m;
+        return m;
+    }
     function tabMenu(at, { place = null, actions = [] } = {}) {
         closeMenus();
         const host = menuGraph;
@@ -2656,6 +2698,7 @@ export function createCompEditor(host, opts = {}) {
                 if (r.head) { list.append(el(doc, "div", "cp-tmhead", r.head)); return; }
                 const d = el(doc, "div", "cp-tmrow" + (i === on ? " on" : "") + (r.act ? " act" : ""), r.label);
                 if (r.sub) d.append(el(doc, "span", "cp-tmsub", r.sub));
+                if (r.type && HK.keyForType(r.type)) d.append(el(doc, "span", "cp-tmkey", HK.keyForType(r.type)));
                 d.dataset.i = i;
                 if (r.type) d.dataset.type = r.type;
                 if (r.tool) {
@@ -2717,6 +2760,7 @@ export function createCompEditor(host, opts = {}) {
         const k = e.key, ctrl = e.ctrlKey || e.metaKey;
         let used = true;
         if (st.pick && k === "Escape") { st.pick = null; renderOverlay(); renderProps(); }
+        else if (k === "Escape" && menuEl && menuEl.classList.contains("cp-keys")) closeMenus();
         else if (k === "Escape" && WUI.escape(wctx())) { /* stopped placing a point / drawing lines */ }
         else if (!ctrl && (part === root || part === props) && paintTool.key(e)) { /* the Paint tool's */ }
         else if (part === root && viewTools.key(e)) { /* the viewer tools' */ }
@@ -2736,8 +2780,9 @@ export function createCompEditor(host, opts = {}) {
         else if (ctrl && k === "Enter" && part === graph && primary() && primary().type === "group") openGroup(primary().id);
         else if (ctrl && k === "Backspace" && part === graph && st.scope.length) upLevel();
         else if (!ctrl && !e.altKey && k === "." && part === graph) addNodeAt("dot");
-        else if (!ctrl && !e.altKey && k.toLowerCase() === "b" && part === graph) addNodeAt("backdrop");
-        else if (!ctrl && k.toLowerCase() === "g" && part === graph) setGrid({ show: !st.grid.show });
+        else if (!ctrl && !e.altKey && e.shiftKey && k.toLowerCase() === "b" && part === graph) addNodeAt("backdrop");
+        else if (!ctrl && !e.altKey && e.shiftKey && k.toLowerCase() === "g" && part === graph) setGrid({ show: !st.grid.show });
+        else if (!ctrl && k === "?" && part === graph) keysOverlay(graph);
         else if (!ctrl && k.toLowerCase() === "s" && part === graph) setGrid({ snap: !st.grid.snap });
         else if (k === "Tab" && part === graph) tabMenu();
         else if (part === layers && ltKey(e)) { /* the Layers timeline's own keys */ }
@@ -2746,6 +2791,7 @@ export function createCompEditor(host, opts = {}) {
         else if (k === "1" && primary()) setView(primary().id);
         // W / E / R / F over the 3D room are its own (imageViewer_comp3dRoom.js): the gizmo's tools and framing, not the red channel or Fit.
         else if (!ctrl && !e.altKey && k.length === 1 && "werf".includes(k.toLowerCase()) && roomHovered() && o.room3dKey && o.room3dKey(k.toLowerCase())) { /* the room's */ }
+        else if (part === graph && HK.nodeTypeForKey(e, C.NODE_TYPES)) addNodeAt(HK.nodeTypeForKey(e, C.NODE_TYPES));
         else if (k.toLowerCase() === "f" && part === graph) frameAll();
         else if (k.toLowerCase() === "f" && part === root) { st.zoom.fit = true; layoutCanvas(); }
         else if (!ctrl && !e.altKey && part === root && "rgba".includes(k.toLowerCase()) && k.length === 1) setChannel(st.channel === k.toLowerCase() ? "rgb" : k.toLowerCase());
@@ -4771,6 +4817,9 @@ export function createCompEditor(host, opts = {}) {
             marquee(e, hostEl, gx) { marquee(e, hostEl, gx); return true; },
             remove() { removeSel(); },
             disable() { toggleDisable(); },
+            /** A single-key node hotkey pressed in another view: true when it dropped a node. */
+            nodeKey(e) { const t = HK.nodeTypeForKey(e, C.NODE_TYPES); if (!t) return false; addNodeAt(t); return true; },
+            keys(hostEl) { menuGraph = hostEl; try { keysOverlay(hostEl); } finally { menuGraph = graph; } },
         },
         /** Another view of the props bin (a dock instance of Parameters): fn() is called after every props render. */
         addPropsView(fn) { propsViews.add(fn); },
