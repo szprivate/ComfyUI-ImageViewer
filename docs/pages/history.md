@@ -4,7 +4,11 @@
 
 <img src="../images/history.png" alt="The History panel with three groups" width="220" align="right">
 
-The History panel (**ComfyUI ▸ History** in the lower bar) collects every render from every tab: 100 items by default, up to 500 (set at the bottom of the panel). It is kept across page reloads. Clicking a thumbnail shows it in the tab it was created in.
+The History panel (**ComfyUI ▸ History** in the lower bar) collects every render from every tab: 100 items by default, up to 500 (set at the bottom of the panel). It is kept across page reloads and ComfyUI restarts. Clicking a thumbnail shows it in the tab it was created in.
+
+### Where the History is saved
+
+The History, its groups and their order (with the open tabs and the panel layout) are saved in two places: in the browser, and as a file in ComfyUI's user folder, `user/<user>/imageviewer/viewer_state.json` (`default` unless ComfyUI runs with several users). At start the viewer takes whichever copy is newer. The file is what brings the History back when ComfyUI comes up on another address or port, or in another browser; a launcher that gives each project its own user folder (`--user-directory`) gets a History per project. The file is written about once a second while you work, atomically, and the copy before it is kept as `viewer_state.prev.json`. A History saved only in the browser by an older version is copied into the file the first time the viewer starts.
 
 ## Groups
 

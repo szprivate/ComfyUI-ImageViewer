@@ -25,6 +25,7 @@ import { BrowserMixin }  from "./imageViewer_mixinBrowser.js";
 import { DockMixin }     from "./imageViewer_mixinDock.js";
 import { PageDockMixin } from "./imageViewer_mixinPageDock.js";
 import { ReconnectMixin } from "./imageViewer_mixinReconnect.js";
+import { StateFileMixin, pickNewerState } from "./imageViewer_stateFile.js";
 import { ModelMixin }    from "./imageViewer_mixinModel.js";
 import { PrevizMixin }   from "./imageViewer_mixinPreviz.js";
 import { PrevizCurvesMixin } from "./imageViewer_previzCurves.js";
@@ -344,7 +345,9 @@ class ViewerPanel extends HTMLElement {
         if (!this.id && !document.getElementById(VIEWER_TARGET_ID)) this.id = VIEWER_TARGET_ID;
 
         if (!this._beforeUnloadHandler) {
-            this._beforeUnloadHandler = () => this.persistViewerState();
+            // The localStorage copy is written at once; the file in ComfyUI's user folder gets
+            // the same text with a keepalive request (imageViewer_stateFile.js).
+            this._beforeUnloadHandler = () => { this.persistViewerState(); this._stateFileFlush(); };
             window.addEventListener('beforeunload', this._beforeUnloadHandler);
         }
         // agentY's tags in the history filter (HistoryTagsMixin).
@@ -354,6 +357,7 @@ class ViewerPanel extends HTMLElement {
     disconnectedCallback() {
         if (this._agentTagTimer) { clearInterval(this._agentTagTimer); this._agentTagTimer = null; }
         this.persistViewerState();
+        this._stateFileFlush();
         if (this._beforeUnloadHandler) {
             window.removeEventListener('beforeunload', this._beforeUnloadHandler);
             this._beforeUnloadHandler = null;
@@ -441,25 +445,30 @@ class ViewerPanel extends HTMLElement {
                 historyLimit: clampHistoryLimit(this.historyLimit),
                 savedAt: Date.now(),
             };
-            window.localStorage.setItem(this._getViewerStateStorageKey(), JSON.stringify(payload));
+            const text = JSON.stringify(payload);
+            // Two copies: the browser's (per origin - a launcher that changes the port starts
+            // with an empty one) and a file in ComfyUI's user folder (imageViewer_stateFile.js).
+            try { window.localStorage.setItem(this._getViewerStateStorageKey(), text); }
+            catch (e) { console.warn('imageViewer persist state (browser storage) failed', e); }
+            this._stateFileQueue(text);
         } catch (e) {
             console.warn('imageViewer persist state failed', e);
         }
     }
 
-    restoreViewerState() {
-        let raw = null;
-        let parsed = null;
+    // `fileState`: the copy kept in ComfyUI's user folder (imageViewer_stateFile.js), read by init.
+    // The newer of it and the browser's copy is restored; `_restoredFrom` says which.
+    restoreViewerState(fileState = null) {
+        let local = null;
         try {
-            raw = window.localStorage.getItem(this._getViewerStateStorageKey());
-            if (!raw) return false;
-            parsed = JSON.parse(raw);
+            const raw = window.localStorage.getItem(this._getViewerStateStorageKey());
+            if (raw) local = JSON.parse(raw);
         } catch (e) {
             console.warn('imageViewer restore state parse failed', e);
-            return false;
         }
-
-        if (!parsed || typeof parsed !== 'object') return false;
+        const { state: parsed, from } = pickNewerState(local, fileState);
+        this._restoredFrom = from;
+        if (!parsed) return false;
 
         // The limit is a setting now (Settings → ComfyUI Image Viewer). A limit this
         // browser kept from before is taken over once, while the setting is
@@ -593,6 +602,8 @@ class ViewerPanel extends HTMLElement {
 
     //  Async init 
     async init() {
+        // The saved state in ComfyUI's user folder, read while the panel is built.
+        const stateFileRead = this._stateFileRead();
         const [css, html, icons] = await Promise.all([cssPromise, htmlPromise, iconsPromise]);
 
         // Store the icon skin so dynamic swaps (play/pause, lock/unlock, etc.)
@@ -694,8 +705,13 @@ class ViewerPanel extends HTMLElement {
         this.currentHistoryKey   = null;
         this.currentHistoryIndex = null;
         this.historyCompare      = null;
-        try { this.restoreViewerState(); }
+        const fileRead = await stateFileRead;
+        this._stateFileReady(fileRead);
+        try { this.restoreViewerState(fileRead && fileRead.ok ? fileRead.state : null); }
         finally { this._viewerStateRestored = true; }   // from here on saves are safe
+        // Only the browser had it (a viewer from before, or the file's save did not get through):
+        // write it into the file now, so a start on another origin finds it.
+        if (this._restoredFrom === 'local') this.persistViewerState();
         this.startParamMonitor();
         this._initReconnect();
         this._editTlListenTakes();      // agentY's new versions of shots come in as takes (imageViewer_editTakes.js)
@@ -1666,6 +1682,7 @@ Object.assign(
     PageDockMixin,
     SendFromNodeMixin,
     ReconnectMixin,
+    StateFileMixin,
     ModelMixin,
     PrevizMixin,
     PrevizCurvesMixin,

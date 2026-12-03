@@ -16,6 +16,7 @@ try:
 except Exception:  # pragma: no cover - the code panel is optional
     viewer_code = None
 from . import viewer_settings
+from . import viewer_state
 
 try:
     from . import media_resolve
@@ -3656,6 +3657,44 @@ try:
                     {"error": f"could not write {viewer_settings.path()}: {e}"}, status=500)
             return web.json_response({"values": values, "file": viewer_settings.path()})
 
+        def _viewer_state_folder(request):
+            """<ComfyUI user directory>/<user>/imageviewer (viewer_state.py)."""
+            user = "default"
+            um = getattr(PromptServer.instance, "user_manager", None)
+            if um is not None and hasattr(um, "get_request_user_id"):
+                try:
+                    user = um.get_request_user_id(request) or "default"
+                except Exception:
+                    user = "default"
+            return viewer_state.folder(folder_paths.get_user_directory(), user)
+
+        async def _imageviewer_viewer_state(request):
+            """The viewer's saved state (History, tabs, layout) from the ComfyUI user folder:
+            the JSON the page wrote, or 204 when there is none yet."""
+            try:
+                where = _viewer_state_folder(request)
+            except ValueError as e:
+                return web.json_response({"error": str(e)}, status=400)
+            text = await _off_loop(viewer_state.load, where)
+            if text is None:
+                return web.Response(status=204, headers={"Cache-Control": "no-store"})
+            return web.Response(text=text, content_type="application/json",
+                                headers={"Cache-Control": "no-store"})
+
+        async def _imageviewer_viewer_state_save(request):
+            ok, why = path_access.same_origin(request)
+            if not ok:
+                return web.json_response({"error": why}, status=403)
+            try:
+                where = _viewer_state_folder(request)
+                text = await request.text()
+                path = await _off_loop(viewer_state.save, where, text)
+            except ValueError as e:
+                return web.json_response({"error": str(e)}, status=400)
+            except OSError as e:
+                return web.json_response({"error": f"could not write the viewer state: {e}"}, status=500)
+            return web.json_response({"ok": True, "file": path})
+
         # Routes that change something on the machine — writing a render,
         # deleting cache files — are POST only. A GET can be set off by a link
         # or an <img> on any page the user has open; a JSON POST from another
@@ -3822,6 +3861,10 @@ try:
         _safe_add("GET", "/api/imageviewer/viewer", _image_viewer_page)
         _safe_add("GET", "/imageviewer", _image_viewer_page)
         _safe_add("GET", "/api/imageviewer", _image_viewer_page)
+        _safe_add("GET", "/imageviewer/viewer_state", _imageviewer_viewer_state)
+        _safe_add("GET", "/api/imageviewer/viewer_state", _imageviewer_viewer_state)
+        _safe_add("POST", "/imageviewer/viewer_state", _imageviewer_viewer_state_save)
+        _safe_add("POST", "/api/imageviewer/viewer_state", _imageviewer_viewer_state_save)
         _safe_add("GET", "/imageviewer/settings", _imageviewer_settings)
         _safe_add("GET", "/api/imageviewer/settings", _imageviewer_settings)
         _safe_add("POST", "/imageviewer/settings", _imageviewer_settings_save)
