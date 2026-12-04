@@ -293,6 +293,9 @@ def flare_cases(sources):
     c.append(one(N("physflare", 1, ["Read1", "light3d1", "camera3d1"], light="3D light"), [N("light3d", 1, [], translate=[0, 0, 9]), cam]))
     c.append(one(N("physflare", 1, ["Read1", None, None, "Read2"], position=[20, 12], mix=0.6, mask_channel="g")))
     c.append(one(N("physflare", 1, ["Read1"], position=[14, 9], softness=3), scale=0.5))
+    c.append(one(N("physflare", 1, ["Read1"], lens="anamorphic 50mm 2x f/2.8", position=[48, 7], streak=2, streak_length=0.2,
+                   streak_width=3, starburst_size=0.4, tint=[1, 0.9, 0.8, 1])))
+    c.append(one(N("physflare", 1, [None], lens="anamorphic 75mm 1.33x f/2.8", position=[-8, 30], streak=0.5), scale=0.5))
     return c
 
 

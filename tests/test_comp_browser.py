@@ -1835,7 +1835,9 @@ class CompBrowserTests(unittest.TestCase):
             const R = N('R1', 'read', [], { file: 'a.png' });
             const out = [];
             for (const kw of [{ position: [40, 25] }, { position: [-20, 70], lens: 'wide 24mm f/2.8', coating: 'uncoated', blades: 5, roundness: 0 },
-                              { light: 'brightest', lens: 'zoom 24-70mm at 50mm f/2.8', fstop: 8 }, { position: [120, 60], lens: 'tele 135mm f/2.8', mix: 0.5 }]) {
+                              { light: 'brightest', lens: 'zoom 24-70mm at 50mm f/2.8', fstop: 8 }, { position: [120, 60], lens: 'tele 135mm f/2.8', mix: 0.5 },
+                              { position: [130, 20], lens: 'anamorphic 50mm 2x f/2.8', streak: 2, starburst_size: 0.4 },
+                              { position: [30, 70], lens: 'anamorphic 75mm 1.33x f/2.8', fstop: 4 }]) {
                 const comp = mk([R, N('F', 'physflare', ['R1', null, null, null], kw), N('O', 'output', ['F'])]);
                 const cpu = C.renderNode(comp, 'O', 0, { scale: 1, source: () => P1 });
                 const g = gpu.render(comp, 'O', 0, { scale: 1, source: () => P1 });

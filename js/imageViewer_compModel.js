@@ -186,6 +186,9 @@ export const NODE_TYPES = {
         softness: { kind: "num", def: 1.5, min: 0, max: 50, key: true, step: 0.25, help: "The ghosts' edges, pixels of the comp" },
         starburst_intensity: { kind: "num", def: 1, min: 0, key: true, step: 0.05, label: "starburst" },
         starburst_size: { kind: "num", def: 0.25, min: 0, max: 4, key: true, step: 0.01, label: "starburst size", help: "Share of the frame's diagonal at f/8" },
+        streak: { kind: "num", def: 1, min: 0, key: true, step: 0.05, only: (n) => FL.lensHasStreak(n.lens), help: "Anamorphic lenses: the line the cylinders scatter through the light, in the lens's colour" },
+        streak_length: { kind: "num", def: 0.3, min: 0.01, max: 4, key: true, step: 0.01, label: "streak length", only: (n) => FL.lensHasStreak(n.lens), help: "Share of the frame's width at which the streak has faded to about a third" },
+        streak_width: { kind: "num", def: 2, min: 0.25, max: 50, key: true, step: 0.25, label: "streak width", only: (n) => FL.lensHasStreak(n.lens), help: "The streak's core, pixels of the comp" },
     } },
     blur: { label: "Blur", cat: "Filter", inputs: ["src"], params: {
         size: { kind: "num", def: 10, min: 0, max: 500, key: true, step: 0.5, help: "In pixels of the comp" },
