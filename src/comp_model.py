@@ -1024,6 +1024,38 @@ def exprable(t, p):
     return bool(d and d.get("key") and d["kind"] in ("num", "int", "vec2", "color"))
 
 
+def link_output_at(n, name, f):
+    """The page's ``linkOutputAt``: a Tracker's tracked point (``point1`` ...) or their middle (``track``), a
+    PlanarTracker's corner (``corner1`` ... ``corner4``) or their middle, pixels at frame f - or None."""
+    def mid(pts):
+        return [sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts)] if pts else None
+    if not isinstance(n, dict):
+        return None
+    if n.get("type") == "tracker":
+        data = n.get("points") if isinstance(n.get("points"), dict) else {}
+        pts = data.get("points") if isinstance(data.get("points"), list) else []
+
+        def at(pt):
+            keys = pt.get("keys") if isinstance(pt, dict) else None
+            return WP.track_at(keys, f) if isinstance(keys, list) and WP.track_has(keys, f) else None
+        if name == "track":
+            return mid([q for q in (at(pt) for pt in pts if isinstance(pt, dict) and pt.get("on") is not False) if q])
+        m = re.match(r"^point(\d+)$", str(name))
+        if m and 0 < int(m.group(1)) <= len(pts):
+            return at(pts[int(m.group(1)) - 1])
+        return None
+    if n.get("type") == "planartracker":
+        keys = (n.get("plane") or {}).get("keys") if isinstance(n.get("plane"), dict) else None
+        if not WP.track_has(keys, f):
+            return None
+        Q = WP.quad_at(keys, f)
+        if name == "track":
+            return mid(Q)
+        m = re.match(r"^corner([1-4])$", str(name))
+        return list(Q[int(m.group(1)) - 1]) if m else None
+    return None
+
+
 def _with_expr(node, p, d, v, frame, sc):
     if len(_EXPR_BUSY) > 32 or any(b[0] is node and b[1] == p for b in _EXPR_BUSY):
         return v
@@ -1037,9 +1069,12 @@ def _with_expr(node, p, d, v, frame, sc):
     def ref(k):
         def get(nid, param, comp):
             m = sc.find(nid)
-            if not m or param not in NODE_TYPES.get(m.get("type"), {}).get("params", {}):
+            if not m or m.get("type") not in NODE_TYPES:
                 return float("nan")
-            r = param_at(m, param, frame)
+            # A keyable number, or a Tracker's / PlanarTracker's tracked point (link_output_at).
+            r = param_at(m, param, frame) if param in NODE_TYPES[m["type"]].get("params", {}) else link_output_at(m, param, frame)
+            if r is None:
+                return float("nan")
             if isinstance(r, (list, tuple)):
                 i = comp if comp is not None else (k if k is not None else 0)
                 return r[i] if i < len(r) and _is_num(r[i]) else float("nan")

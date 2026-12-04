@@ -1263,6 +1263,93 @@ export function exprable(type, p) {
     const d = NODE_TYPES[type] && NODE_TYPES[type].params[p];
     return !!(d && d.key && (d.kind === "num" || d.kind === "int" || d.kind === "vec2" || d.kind === "color"));
 }
+
+// ── points and links (Sebastian 2026-12-04: a PhysicalFlare's light linked to a tracker stayed in the corner) ──
+// A 2D point is measured in one of two ways: a Transform's translate and pivot are FRACTIONS of the comp (the
+// translate a move, not a place), every other point (a flare's light, a crop corner, a corner pin's corners, a
+// focal point, a lens centre, a tracker's points) PIXELS, y down. A link between two of them converts: the
+// expression gets "* width" / "/ height" (the comp's, so it survives a new format), and where one side is a move
+// and the other a place, an offset that keeps the linked number where it is on the frame it is made on.
+/** "comp" (fractions of the comp), "px" (pixels) or null (not a place: scale, skew, a size) for a vec2 parameter or a link output. */
+export function pointUnit(type, p) {
+    if (type === "transform") return p === "translate" || p === "center" ? "comp" : null;
+    if ((type === "tracker" || type === "planartracker") && /^(track|point\d+|corner[1-4])$/.test(p)) return "px";
+    const d = NODE_TYPES[type] && NODE_TYPES[type].params[p];
+    return d && d.kind === "vec2" && d.key && p !== "scale" && p !== "skew" ? "px" : null;
+}
+/** Is the point a move (a Transform's translate) rather than a place? */
+export const pointIsMove = (type, p) => type === "transform" && p === "translate";
+/**
+ * Numbers a node hands to links beside its keyable parameters: a Tracker's tracked points (`point1` ...) and their
+ * middle (`track`), a PlanarTracker's corners (`corner1` ... `corner4`, its own order) and their middle - pixels of
+ * what it tracks, where they are on each frame. {name: {kind: "vec2", label}}.
+ */
+export function linkOutputs(n) {
+    const out = {};
+    if (!n) return out;
+    if (n.type === "tracker") {
+        const pts = (n.points && n.points.points) || [];
+        if (pts.length) out.track = { kind: "vec2", label: pts.length > 1 ? "track (the points' middle)" : "track" };
+        if (pts.length > 1) pts.forEach((pt, i) => { out[`point${i + 1}`] = { kind: "vec2", label: (pt && pt.name) || `point ${i + 1}` }; });
+    } else if (n.type === "planartracker") {
+        out.track = { kind: "vec2", label: "track (the surface's middle)" };
+        for (let k = 1; k <= 4; k++) out[`corner${k}`] = { kind: "vec2", label: `corner ${k}` };
+    }
+    return out;
+}
+/** A link output's value at frame f ([x, y] pixels), or null where it is not tracked. */
+export function linkOutputAt(n, name, f) {
+    if (!n) return null;
+    const mid = (list) => (list.length ? [list.reduce((a, q) => a + q[0], 0) / list.length, list.reduce((a, q) => a + q[1], 0) / list.length] : null);
+    if (n.type === "tracker") {
+        const pts = ((n.points && n.points.points) || []).filter((pt) => pt && Array.isArray(pt.keys));
+        const at = (pt) => (WP.trackHas(pt.keys, f) ? WP.trackAt(pt.keys, f) : null);
+        if (name === "track") return mid(pts.filter((pt) => pt.on !== false).map(at).filter(Boolean));
+        const m = /^point(\d+)$/.exec(name);
+        const pt = m && ((n.points && n.points.points) || [])[Number(m[1]) - 1];
+        return pt && Array.isArray(pt.keys) ? at(pt) : null;
+    }
+    if (n.type === "planartracker") {
+        const keys = n.plane && n.plane.keys;
+        if (!WP.trackHas(keys, f)) return null;
+        const Q = WP.quadAt(keys, f);
+        if (name === "track") return mid(Q);
+        const m = /^corner([1-4])$/.exec(name);
+        return m ? Q[Number(m[1]) - 1].slice() : null;
+    }
+    return null;
+}
+/** What a link may read from node m: its keyable numbers and its link outputs. {name: def} */
+export function linkables(m) {
+    const out = {};
+    const ps = (NODE_TYPES[m.type] || {}).params || {};
+    for (const [q, d] of Object.entries(ps)) if (exprable(m.type, q)) out[q] = d;
+    return Object.assign(out, linkOutputs(m));
+}
+/** The number of `param` of node m at frame f a link reads (a vector: a list), or null. */
+export function linkValueAt(m, param, f) {
+    if (!m) return null;
+    if (NODE_TYPES[m.type] && NODE_TYPES[m.type].params[param]) return paramAt(m, param, f);
+    return linkOutputAt(m, param, f);
+}
+/**
+ * How a link from point `sp` of node `src` (component sk) to point `dp` of node `dst` (component dk) converts:
+ * {unit: "" | "* width" | "* height" | "/ width" | "/ height", offset}. `srcNow` / `dstNow` are the two numbers on
+ * the frame the link is made on, `fmt` the comp's format, `scale` the user's: the offset is there only where one
+ * side is a move and the other a place - it keeps the linked number where it is now, and it then follows the
+ * other one's motion.
+ */
+export function linkTerms(src, sp, sk, dst, dp, dk, srcNow, dstNow, fmt, scale = 1) {
+    const su = pointUnit(src.type, sp), du = pointUnit(dst.type, dp);
+    const k = dk ?? sk ?? 0, axis = k === 1 ? "height" : "width", size = (fmt && fmt[axis]) || 1;
+    let unit = "", conv = srcNow;
+    if (su === "comp" && du === "px") { unit = `* ${axis}`; conv = srcNow * size; }
+    else if (su === "px" && du === "comp") { unit = `/ ${axis}`; conv = srcNow / size; }
+    const offset = su && du && pointIsMove(src.type, sp) !== pointIsMove(dst.type, dp) && isNum(srcNow) && isNum(dstNow)
+        ? dstNow - conv * scale : 0;
+    return { unit, offset };
+}
+
 function withExpr(node, p, d, v, frame, sc) {
     if (exprBusy.length > 32 || exprBusy.some((b) => b[0] === node && b[1] === p)) return v;   // a loop of links
     const ex = node.expr[p];
@@ -1270,8 +1357,10 @@ function withExpr(node, p, d, v, frame, sc) {
     const vars = (value) => ({ frame, time: frame / fps, fps, width: f.width, height: f.height, value });
     const ref = (k) => (id, param, comp) => {
         const m = G.scopeNode(sc, id);
-        if (!m || !NODE_TYPES[m.type] || !NODE_TYPES[m.type].params[param]) return NaN;
-        const r = paramAt(m, param, frame);
+        if (!m || !NODE_TYPES[m.type]) return NaN;
+        // A keyable number, or a Tracker's / PlanarTracker's tracked point (linkOutputs).
+        const r = NODE_TYPES[m.type].params[param] ? paramAt(m, param, frame) : linkOutputs(m)[param] ? linkOutputAt(m, param, frame) : null;
+        if (r === null || r === undefined) return NaN;
         if (Array.isArray(r)) { const i = comp ?? k ?? 0; return i < r.length && isNum(r[i]) ? r[i] : NaN; }
         return isNum(r) ? r : NaN;
     };
