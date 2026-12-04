@@ -1889,6 +1889,17 @@ textarea.param-input {
 .export-browse { margin: 2px 0 8px; }
 .export-browse .pick-list { height: 200px; }
 .saveas-dlg .rd-row { margin-top: 6px; }
+/* An export is a Save as (Sebastian 2026-12-04): the browser on top, "The usual place" under it. */
+.export-saveas .pick-list { height: 200px; }
+.export-usual-row { display: block; margin: 6px 0 4px; }
+.export-saveas .export-name { flex: 1; min-width: 120px; }
+.export-fbsay:empty { display: none; }
+/* Export to Resolve's folder: the same browser, in the Edit panel's dialog. */
+.edit-resolve-fb .pick-bar { margin-top: 2px; }
+.edit-resolve-fb .pick-list { height: 170px; }
+.edit-resolve-fb.busy { opacity: 0.5; pointer-events: none; }
+.edit-resolve-fbsay:empty { display: none; }
+.edit-resolve-fbsay.error { color: #f99; }
 .saveas-name { flex: 1; min-width: 120px; }
 
 /* -- agentY: stage groups, labels, tags ------------------------------------ */

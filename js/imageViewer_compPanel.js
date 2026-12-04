@@ -698,6 +698,7 @@ export const CompPanelMixin = {
             track: (body, progress, cancelled) => this.compTrack(rec, body, progress, cancelled),
             notify: (m, sev) => notice(sev || "info", m),
             pickLut: (cb) => this._cpPickLut(rec, cb),
+            pickOutFile: (cur, type, cb) => this._cpPickOutFile(rec, cur, type, cb),
             cdlImport: (apply) => this._cpCdlImport(rec, apply),
             cdlExport: (n, values) => this._cpCdlExport(rec, n, values),
             aiRun: (id, frames) => this._cpAiRun(rec, id, frames),
@@ -806,6 +807,30 @@ export const CompPanelMixin = {
         const norm = (x) => x.replace(/\\/g, "/");
         const d = norm(dir) + "/", f = norm(path);
         return dir && f.toLowerCase().startsWith(d.toLowerCase()) ? f.slice(d.length) : path;
+    },
+    /** A Write's path, chosen in the shared Save as dialog (folder + name); nothing is written until it renders. */
+    _cpPickOutFile(rec, cur, type, cb) {
+        const compDir = String(rec.path || "").replace(/[\\/][^\\/]*$/, "");
+        const was = String(cur || "").replace(/\\/g, "/");
+        const abs = !was ? "" : /^([a-z]:)?\//i.test(was) ? was : (compDir ? compDir.replace(/\\/g, "/") + "/" + was : "");
+        const start = abs ? abs.replace(/\/[^/]*$/, "") : compDir;
+        const ext = String(type || "exr").toLowerCase();
+        const film = ["mov", "mp4", "webm"].includes(ext);
+        const base = abs ? abs.split("/").pop() : (nameOf(rec.path || "comp") || "comp") + (film ? "." + ext : ".####." + ext);
+        return openSaveAsDialog(this.container, {
+            title: "Write to", id: "comp-write", kind: "comp", name: base, start, go: "Use",
+            exts: C.WRITE_FORMATS.map((f) => "." + f),
+            note: "Nothing is written now: the Write writes there when it renders. One # per digit of the frame number (shot.####.exr).",
+            onSave: async ({ folder, name }) => {
+                let n = String(name || "").trim();
+                if (!n) return { ok: false, message: "Type a name." };
+                if (/[\\/]/.test(n)) return { ok: false, message: "A name, not a path: pick the folder above." };
+                if (!/\.[a-z0-9]{2,5}$/i.test(n)) n += film ? "." + ext : ".####." + ext;
+                const path = String(folder).replace(/[\\/]+$/, "") + "/" + n;
+                cb(this._cpRelative(rec, path));
+                return { ok: true, path };
+            },
+        });
     },
     _cpPickLut(rec, cb) {
         openFilePicker(this.container, {

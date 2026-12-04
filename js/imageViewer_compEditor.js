@@ -3144,6 +3144,13 @@ export function createCompEditor(host, opts = {}) {
             i.placeholder = mixed ? "— (differs)" : d.kind === "outfile" ? "empty: beside the comp, or shot.####.exr" : (p === "timecode" ? "HH:MM:SS:FF" : "");
             i.onchange = () => write(i.value.trim());
             row.append(i);
+            // Where a Write writes: the shared Save as dialog (folder + name), as every export.
+            if (d.kind === "outfile" && o.pickOutFile) {
+                const b = btn("…", "Choose the folder and name in the viewer's save dialog",
+                    () => o.pickOutFile(mixed ? "" : (cur || ""), C.paramAt(n, "file_type", st.frame), (path) => write(path)));
+                b.classList.add("cp-outfile");
+                row.append(b);
+            }
             // A Camera following a camera of the SceneFile wired into it: its cameras to pick from.
             if (p === "from_scene" && n.type === "camera3d" && o.loadScene) {
                 const b = btn("▾", "A camera of the SceneFile wired into scene", () => {
