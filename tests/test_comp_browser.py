@@ -891,43 +891,83 @@ class CompBrowserTests(unittest.TestCase):
         self.assertEqual([os.path.normcase(os.path.abspath(f)) for f in files], [os.path.normcase(os.path.abspath(self.png))])
         self.assertEqual(self.errors, [])
 
-    def test_the_curve_editor_shows_the_selected_nodes_keys_and_edits_them(self):
+    def test_the_curve_editor_and_dope_sheet_are_the_3d_spaces(self):
+        """Sebastian 2026-12-03: the Comp's Curve Editor works exactly as the 3D space's, its Dope Sheet too - the same
+        editors over the comp's nodes: Shift+click adds keys, a drag moves them all as one undo step, Del, the tools
+        and Pre / Post infinity; the Dope Sheet's diamonds move every key of a frame."""
         pg = self.page()
         self.new_comp(pg)
         ED = self.ED
         pg.evaluate(f"""() => {{ const e = {ED}; const n = e.comp().nodes.find((x) => x.id === 'Constant1');
-            n.tracks = {{ color: [{{ f: 0, v: [0, 0, 0, 1] }}, {{ f: 40, v: [1, 0.5, 0, 1] }}] }}; e.select(['Constant1']); }}""")
+            n.tracks = {{ color: [{{ f: 0, v: [0, 0, 0, 1] }}, {{ f: 40, v: [0.8, 0.5, 0.2, 1] }}] }}; e.select(['Constant1']); }}""")
         pg.evaluate("() => __panel.setPanelDocked('compCurves', true)")
         pg.wait_for_timeout(300)
-        st = pg.evaluate("""() => { const h = __panel.compCurvesPanel; return { front: __panel.isPanelFront ? __panel.isPanelFront('compCurves') : true,
-            curves: [...h.querySelectorAll('.curves-ch')].map((b) => b.textContent), dots: h.querySelectorAll('.kf-dot').length,
-            paths: h.querySelectorAll('svg path[data-curve]').length }; }""")
+        H = "__panel.compCurvesPanel"
+        state = f"""() => {{ const h = {H}; return {{ front: __panel.isPanelFront ? __panel.isPanelFront('compCurves') : true,
+            chans: [...h.querySelectorAll('.curves-ch')].map((b) => b.dataset.ch),
+            tools: [...h.querySelectorAll('.curves-tool')].map((b) => b.textContent),
+            dots: [...h.querySelectorAll('.kf-dot')].map((d) => {{ const r = d.getBoundingClientRect();
+                return {{ x: r.left + r.width / 2, y: r.top + r.height / 2, axis: +d.dataset.axis, f: +d.dataset.f, chosen: d.classList.contains('chosen') }}; }}),
+            keys: JSON.parse(JSON.stringify({ED}.comp().nodes.find((x) => x.id === 'Constant1').tracks.color)) }}; }}"""
+        st = pg.evaluate(state)
         self.assertTrue(st["front"], st)
-        self.assertEqual(st["curves"], ["Background.color.r", "Background.color.g", "Background.color.b", "Background.color.a"], st)
-        self.assertEqual(st["dots"], 8)
-        self.assertEqual(st["paths"], 4)
-        # Only the red curve, then its last key dragged down: the key changes, one undo step.
-        pg.evaluate("() => [...__panel.compCurvesPanel.querySelectorAll('.curves-ch')][0].click()")
-        dot = pg.evaluate("""() => { const d = __panel.compCurvesPanel.querySelector('.kf-dot[data-f="40"]'); const r = d.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }""")
-        wrap = pg.evaluate("() => { const r = __panel.compCurvesPanel.querySelector('.kf-dot').parentElement.getBoundingClientRect(); return [r.top, r.height]; }")
-        pg.mouse.move(*dot); pg.mouse.down()
-        pg.mouse.move(dot[0], dot[1] + wrap[1] * 0.3, steps=6)
+        self.assertEqual(st["chans"], ["Constant1|color.0", "Constant1|color.1", "Constant1|color.2", "Constant1|color.3"])
+        self.assertEqual(len(st["dots"]), 8, st)
+        self.assertFalse(any("Euler" in t for t in st["tools"]), "no rotation channels: no Euler filter")
+        self.assertTrue(any("Simplify" in t for t in st["tools"]), st["tools"])
+        dot = lambda st, a, f: next(d for d in st["dots"] if d["axis"] == a and d["f"] == f)
+        # Shift+click: two keys of the last frame (red, green) chosen; a drag up moves both by the same value.
+        a, b = dot(st, 0, 40), dot(st, 1, 40)
+        pg.mouse.click(a["x"], a["y"])
+        pg.keyboard.down("Shift"); pg.mouse.click(b["x"], b["y"]); pg.keyboard.up("Shift")
+        st = pg.evaluate(state)
+        self.assertEqual(sorted((d["axis"], d["f"]) for d in st["dots"] if d["chosen"]), [(0, 40), (1, 40)])
+        a = dot(st, 0, 40)
+        pg.mouse.move(a["x"], a["y"]); pg.mouse.down()
+        for i in range(1, 7):
+            pg.mouse.move(a["x"], a["y"] + i * 6)
         pg.mouse.up()
-        red = pg.evaluate(f"() => {ED}.comp().nodes.find((x) => x.id === 'Constant1').tracks.color[1].v")
-        self.assertLess(red[0], 0.9, red)
-        self.assertEqual(red[1:], [0.5, 0, 1], "the other axes are left as they were")
+        v = pg.evaluate(state)["keys"][1]["v"]
+        self.assertLess(v[0], 0.8); self.assertLess(v[1], 0.5)
+        self.assertAlmostEqual(0.8 - v[0], 0.5 - v[1], places=6, msg="red and green went down by the same amount")
+        self.assertEqual(v[2:], [0.2, 1], "blue and alpha were not chosen")
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
             pg.screenshot(path=os.path.join(SHOTS, "comp-curve-editor.png"))
         pg.evaluate(f"() => {ED}.undo()")
-        self.assertEqual(pg.evaluate(f"() => {ED}.comp().nodes.find((x) => x.id === 'Constant1').tracks.color[1].v"), [1, 0.5, 0, 1])
-        # A tangent: click the key, drag its handle; the curve's ease changes, the keys stay.
-        pg.evaluate("""() => { const d = __panel.compCurvesPanel.querySelector('.kf-dot[data-f="0"]'); d.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 1, clientY: 1 })); d.ownerDocument.defaultView.dispatchEvent(new PointerEvent('pointerup')); }""")
-        h = pg.evaluate("() => { const t = __panel.compCurvesPanel.querySelector('.kf-tan'); if (!t) return null; const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }")
-        self.assertIsNotNone(h)
-        pg.mouse.move(*h); pg.mouse.down(); pg.mouse.move(h[0], h[1] - 40, steps=4); pg.mouse.up()
-        k0 = pg.evaluate(f"() => {ED}.comp().nodes.find((x) => x.id === 'Constant1').tracks.color[0]")
-        self.assertIn("to", k0)
+        self.assertEqual(pg.evaluate(state)["keys"][1]["v"], [0.8, 0.5, 0.2, 1], "the drag was one undo step")
+        # Post infinity through the editor's own menu: cycle; the picture's colour past the keys follows.
+        pg.evaluate(f"""() => {{ const a = __panel._cpActive().editor.anim();
+            const n = {ED}.comp().nodes.find((x) => x.id === 'Constant1'); a.keys.setInfinity(n, 'color', {{ post: 'cycle' }}); a.draw(); }}""")
+        self.assertTrue(pg.evaluate(f"() => !!{H}.querySelector('path.curves-infinity')"), "the cycle is drawn past the last key")
+        # Del removes the chosen keys (one undo step).
+        st = pg.evaluate(state)
+        a = dot(st, 2, 0)
+        pg.mouse.click(a["x"], a["y"])
+        pg.keyboard.press("Delete")
+        self.assertEqual([k["f"] for k in pg.evaluate(state)["keys"]], [40], "the chosen key's frame is gone")
+        # The Dope Sheet: one row per node and per parameter; the summary diamond at 40 dragged to 30 moves the keys.
+        pg.evaluate(f"() => {ED}.undo()")
+        pg.evaluate("() => __panel.setPanelDocked('compDope', true)")
+        pg.wait_for_timeout(300)
+        D = "__panel.compDopePanel"
+        rows = pg.evaluate(f"() => [...{D}.querySelectorAll('.ds-row .ds-name')].map((n) => n.textContent.trim())")
+        self.assertTrue(any("Background" in r or "Constant1" in r for r in rows), rows)
+        self.assertTrue(any("color" in r for r in rows), rows)
+        dia = pg.evaluate(f"""() => {{ const d = [...{D}.querySelectorAll('.ds-item .ds-key')].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).pop();
+            if (!d) return null; const r = d.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }}""")
+        self.assertIsNotNone(dia)
+        lane = pg.evaluate(f"() => {{ const r = {D}.querySelector('.ds-item .ds-lane').getBoundingClientRect(); return [r.left, r.width]; }}")
+        frames = pg.evaluate(f"() => {ED}.comp().format.frames")
+        step = lane[1] / max(1, frames - 1)
+        pg.mouse.move(*dia); pg.mouse.down()
+        for i in range(1, 6):
+            pg.mouse.move(dia[0] - step * 10 * i / 5, dia[1])
+        pg.mouse.up()
+        fs = [k["f"] for k in pg.evaluate(state)["keys"]]
+        self.assertEqual(fs, [0, 30], fs)
+        pg.evaluate(f"() => {ED}.undo()")
+        self.assertEqual([k["f"] for k in pg.evaluate(state)["keys"]], [0, 40])
         self.assertEqual(self.errors, [])
 
     def test_several_selected_nodes_each_have_a_panel_of_their_own(self):

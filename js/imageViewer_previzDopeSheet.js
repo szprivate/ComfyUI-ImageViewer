@@ -33,7 +33,7 @@
 import * as S from "./imageViewer_scene3d.js";
 import * as A from "./imageViewer_animTools.js";
 import { notice } from "./imageViewer_exportUI.js";
-import { createDopeSheetInstance, dsItems, dsRows } from "./imageViewer_previzDopeSheetInstance.js";
+import { createDopeSheetInstance, dsItems, dsRows, dsKeysOf } from "./imageViewer_previzDopeSheetInstance.js";
 
 export const PrevizDopeSheetMixin = {
 
@@ -42,14 +42,14 @@ export const PrevizDopeSheetMixin = {
     /** The objects on the first sheet: the selection in scene order, or every animated one. */
     _dsItems() { return dsItems(this, this._dsAll); },
 
-    _dsRows(items) { return dsRows(items, this._dsFolded || (this._dsFolded = new Set())); },
+    _dsRows(items) { return dsRows(items, this._dsFolded || (this._dsFolded = new Set()), this); },
 
     _dsSelSet() { return this._dsSel || (this._dsSel = new Set()); },
 
     /** The selection as keys, only the ones still there. Shared by every sheet. */
     previzDopeSelection() {
         const items = this._dsItems();
-        const live = new Set(A.keysOf(items).map(A.keyId));
+        const live = new Set(dsKeysOf(this, items).map(A.keyId));
         const sel = this._dsSelSet();
         for (const id of [...sel]) if (!live.has(id)) sel.delete(id);
         return [...sel].map(A.parseKeyId);
@@ -123,7 +123,7 @@ export const PrevizDopeSheetMixin = {
     /** The selection, or - with none - every key on the sheet. */
     _dsTargets() {
         const sel = this.previzDopeSelection();
-        return sel.length ? sel : A.keysOf(this._dsItems());
+        return sel.length ? sel : dsKeysOf(this, this._dsItems());
     },
 
     _dsApply(label, fn) {
@@ -190,14 +190,14 @@ export const PrevizDopeSheetMixin = {
         if (!clip || !clip.length) { notice("info", "Paste keys", "Copy some keys first."); return 0; }
         const at = Number.isFinite(frame) ? frame : Math.round(this.currentFrame || 0);
         const targets = this.previzSelectedIds();
-        const pasted = this._dsApply("paste keys", (items) => A.pasteKeys(items, clip, at, targets));
+        const pasted = this._dsApply("paste keys", (items) => A.pasteKeys(items, clip, at, targets, this._dsPasteOpts || {}));
         this._dsSetSelection(pasted);
         this.previzRefreshDopeSheet();
         return pasted ? pasted.length : 0;
     },
 
     previzDopeSelectAll() {
-        this._dsSetSelection(A.keysOf(this._dsItems()));
+        this._dsSetSelection(dsKeysOf(this, this._dsItems()));
         this.previzRefreshDopeSheet();
     },
 

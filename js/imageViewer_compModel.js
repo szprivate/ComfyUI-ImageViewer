@@ -25,6 +25,7 @@
 // comp's size (times the preview scale). Sampling is bilinear at pixel centres; outside a picture is
 // transparent. Blur is Paint's (three box blurs, edge repeated; paint_math.blur_float).
 import { valueAt } from "./imageViewer_mgScene.js";
+import { keysBeyond, infinityOf } from "./imageViewer_keyInfinity.js";
 import * as O from "./imageViewer_compOps.js";
 import { ccParams, colorCorrectImage } from "./imageViewer_compColor.js";
 import * as K from "./imageViewer_compMatte.js";
@@ -1245,6 +1246,12 @@ export function paramAt(node, p, frame, scope) {
     const own = node[p] !== undefined ? node[p] : d ? d.def : undefined;
     if (!d || !d.key) return clone(own);
     let v = valueAt({ tracks: node.tracks, [p]: own }, p, frame);
+    // Before the first key and after the last: what its infinity says (imageViewer_keyInfinity.js).
+    const keys = node.infinity && node.tracks && node.tracks[p];
+    if (Array.isArray(keys) && keys.length > 1 && node.infinity[p]) {
+        const out = keysBeyond(keys, infinityOf(node, p), frame, (f) => valueAt({ tracks: { [p]: keys }, [p]: own }, p, f));
+        if (out !== null) v = out;
+    }
     const ex = node.expr && node.expr[p];
     if (ex) { const sc = scope || node.__scope; if (sc) v = withExpr(node, p, d, v, frame, sc); }
     if (d.kind === "num" && isNum(v)) {

@@ -31,9 +31,9 @@ import { PREF, pref } from "./imageViewer_settings.js";
 
 export const COMP_PREFIX = "comp:";
 /** The dock panels of a comp tab, and the editor part each one holds. */
-export const COMP_PANELS = { compGraph: "graph", compLayers: "layers", compCurves: "curves" };
+export const COMP_PANELS = { compGraph: "graph", compLayers: "layers", compCurves: "curves", compDope: "dope" };
 /** Which of them are up the first time (the node editor is the default way in). */
-const FIRST_UP = { compGraph: true, compLayers: false, compCurves: false };
+const FIRST_UP = { compGraph: true, compLayers: false, compCurves: false, compDope: false };
 
 const LUT_EXTS = [".cube", ".3dl", ".spi3d", ".spi1d", ".csp", ".clf", ".ctf", ".cdl", ".cc", ".lut"];
 const CDL_EXTS = [".cc", ".cdl", ".ccc"];
@@ -628,6 +628,8 @@ export const CompPanelMixin = {
         // The Cache nodes' memory (Settings › Comp), shared by every comp tab.
         setHoldBudgetMB(pref(PREF.compCacheMB));
         rec.editor = createCompEditor(stage, {
+            // The viewer lends the Curve Editor and Dope Sheet its menus (imageViewer_compAnim.js).
+            viewer: this,
             transport: {
                 toggle: () => { this.isPlaying ? this.stop() : this.play(); },
                 step: (n) => this.step(n),

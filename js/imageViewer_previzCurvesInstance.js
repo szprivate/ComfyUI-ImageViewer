@@ -10,7 +10,7 @@
 // selection are each editor's own: the draw prunes the selection to the keys on ITS screen, so a shared
 // selection would have two editors showing different channels undo each other's picks on every refresh.
 // Edits (drag, Del, tangents, the tools) go to the shared tracks either way.
-import * as S from "./imageViewer_scene3d.js";
+import * as S3 from "./imageViewer_scene3d.js";
 import { eulerFilter as eulerFilterKeys } from "./imageViewer_eulerFilter.js";
 import { notice } from "./imageViewer_exportUI.js";
 import { buildCurvePanel, svgLine, tangentArm } from "./imageViewer_curveUI.js";
@@ -47,8 +47,18 @@ const HANDLE_SPAN = 0.06;
  * Make a Curve Editor in `host`. `st` holds everything this editor keeps of its own (the viewer itself
  * for the first one, a fresh object for every further one); `saved` is what a layout carried for it.
  * Returns the instance the dock keeps: { el, ui, refresh, keyDown, wake, save, dispose, ... }.
+ *
+ * `v` is the host the editor asks for its objects and its undo steps: the viewer for the 3D space, or an
+ * object of the same shape for another space (the Comp's, imageViewer_compAnim.js) - the same editor, so
+ * both handle and look alike (Sebastian 2026-12-03). `opts` says what differs there:
+ *   keys      the key functions (default: imageViewer_scene3d.js); the Comp's read its nodes' own numbers
+ *   euler     false: no Euler button (no rotation channels)
+ *   empty     the words while nothing is selected
+ *   nameOf    an object's name in the list (default: item.name)
  */
-export function createCurvesInstance(v, host, st, saved) {
+export function createCurvesInstance(v, host, st, saved, opts = {}) {
+    const S = opts.keys || S3;
+    const nameOf = (it) => (opts.nameOf ? opts.nameOf(it) : it.name);
     if (saved) {
         const view = saved.view;
         if (view && [view.f0, view.f1, view.v0, view.v1].every(Number.isFinite)) {
@@ -110,7 +120,7 @@ export function createCurvesInstance(v, host, st, saved) {
                 : usable.filter((c) => S.isAnimated(item, c.prop));
             for (const ch of chosen) {
                 out.push({ ...ch, item, index, color: shade(ch.color, index),
-                           label: items.length > 1 ? `${item.name}.${ch.label}` : ch.label });
+                           label: items.length > 1 ? `${nameOf(item)}.${ch.label}` : ch.label });
             }
         });
         return out;
@@ -127,12 +137,12 @@ export function createCurvesInstance(v, host, st, saved) {
         const lines = curveLines();
         ui.body.style.display = items.length ? "flex" : "none";
         ui.empty.style.display = items.length ? "none" : "block";
-        ui.empty.textContent = "Select something in the scene to see its animation.";
+        ui.empty.textContent = opts.empty || "Select something in the scene to see its animation.";
         if (!items.length) return;
 
         syncChannelList(items, lines);
         const anyKeys = items.some((it) => S.keyframeFrames(it).length > 0);
-        const what = items.length === 1 ? items[0].name : `${items.length} objects`;
+        const what = items.length === 1 ? nameOf(items[0]) : `${items.length} objects`;
         ui.sub.textContent = anyKeys
             ? `${what} · ${lines.length} channel${lines.length === 1 ? "" : "s"}`
             : `${what} · no keyframes yet`;
@@ -184,7 +194,7 @@ export function createCurvesInstance(v, host, st, saved) {
                     { name: "ripple", label: "Move later keys too", type: "checkbox", value: true },
                 ], (val) => retime(val.from, val.to, val.newTo, val.ripple));
             });
-        btn("Euler", EULER_TIP, () => eulerFilter());
+        if (opts.euler !== false) btn("Euler", EULER_TIP, () => eulerFilter());
         ui.fitBtn = btn("Fit", "Show the whole timeline and every curve again (F). Wheel zooms, " +
             "middle or Alt+drag pans, Alt+right drag zooms", () => fit());
         btn("Tangents \u25be", "Give every selected key this tangent",
@@ -345,7 +355,7 @@ export function createCurvesInstance(v, host, st, saved) {
             if (items.length > 1) {
                 const head = doc.createElement("button");
                 head.className = "curves-obj" + (folded.has(item.id) ? " folded" : "");
-                head.textContent = `${folded.has(item.id) ? "\u25b8" : "\u25be"} ${item.name}`;
+                head.textContent = `${folded.has(item.id) ? "\u25b8" : "\u25be"} ${nameOf(item)}`;
                 head.title = "Fold this object's channels away";
                 head.onclick = () => {
                     if (folded.has(item.id)) folded.delete(item.id); else folded.add(item.id);
@@ -360,7 +370,7 @@ export function createCurvesInstance(v, host, st, saved) {
                 row.className = "curves-ch";
                 row.textContent = ch.label;
                 row.style.setProperty("--ch", shade(ch.color, index));
-                row.title = `Show or hide ${item.name}.${ch.label}`;
+                row.title = `Show or hide ${nameOf(item)}.${ch.label}`;
                 row.classList.toggle("on", on.has(id));
                 row.classList.toggle("animated", S.isAnimated(item, ch.prop));
                 if (items.length > 1) row.classList.add("nested");

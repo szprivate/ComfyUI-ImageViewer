@@ -987,6 +987,63 @@ def value_at(keys, own, frame):
     return _interpolate(keys[i], keys[i + 1], frame)
 
 
+INFINITY_MODES = ("constant", "linear", "cycle", "offset", "oscillate")
+
+
+def _flat(v):
+    return _is_num(v) or (isinstance(v, list) and len(v) > 0 and all(_is_num(x) for x in v))
+
+
+def _end_slope(keys, i, side, axis):
+    key = keys[i]
+    own = key.get("ti" if side == "in" else "to")
+    if own is not None:
+        x = _comp(own, axis)
+        return float(x) if _is_num(x) else 0.0
+    j = i - 1 if side == "in" else i + 1
+    if j < 0 or j >= len(keys):
+        return 0.0
+    a, b = (keys[j], key) if side == "in" else (key, keys[j])
+    span = b["f"] - a["f"]
+    if a.get("ease") == "linear" and span > 0:
+        return (float(_comp(b["v"], axis)) - float(_comp(a["v"], axis))) / span
+    return 0.0
+
+
+def _beyond(keys, inf, frame, own):
+    """A keyed value before its first key or after its last, read through its infinity ({pre, post}): the twin of
+    keysBeyond in imageViewer_keyInfinity.js. None when the keys say it."""
+    first, last = keys[0], keys[-1]
+    before = frame < first["f"]
+    if not before and frame <= last["f"]:
+        return None
+    mode = inf.get("pre" if before else "post")
+    mode = mode if mode in INFINITY_MODES else "constant"
+    span = last["f"] - first["f"]
+    if mode == "constant" or span <= 0:
+        return None
+    if mode == "linear":
+        end = first if before else last
+        if not _flat(end["v"]):
+            return None
+        i, side = (0, "out") if before else (len(keys) - 1, "in")
+        d = frame - end["f"]
+        if isinstance(end["v"], list):
+            return [x + _end_slope(keys, i, side, a) * d for a, x in enumerate(end["v"])]
+        return end["v"] + _end_slope(keys, i, side, 0) * d
+    rel = frame - first["f"]
+    turns = math.floor(rel / span)
+    local = rel - turns * span
+    if mode == "oscillate" and turns % 2 == 1:
+        local = span - local
+    v = value_at(keys, own, first["f"] + local)
+    if mode != "offset" or not (_flat(v) and _flat(first["v"]) and _flat(last["v"])):
+        return v
+    if isinstance(v, list):
+        return [x + (_comp(last["v"], a) - _comp(first["v"], a)) * turns for a, x in enumerate(v)]
+    return v + (last["v"] - first["v"]) * turns
+
+
 def merge_live(n, f):
     """Is a Merge's A laid over at frame ``f``: ``in`` is its first frame, ``out`` the first it is no longer."""
     if _is_num(n.get("in")) and f < n["in"]:
@@ -1004,6 +1061,11 @@ def param_at(node, p, frame, scope=None):
     tracks = node.get("tracks") if isinstance(node.get("tracks"), dict) else {}
     keys = tracks.get(p) if isinstance(tracks.get(p), list) else []
     v = value_at(keys, own, frame)
+    inf = node.get("infinity")
+    if isinstance(inf, dict) and isinstance(inf.get(p), dict) and len(keys) > 1:
+        out = _beyond(keys, inf[p], frame, own)
+        if out is not None:
+            v = out
     ex = (node.get("expr") or {}).get(p) if isinstance(node.get("expr"), dict) else None
     sc = scope or node.get("__scope")
     if ex and sc is not None:

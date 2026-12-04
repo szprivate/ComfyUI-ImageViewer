@@ -259,6 +259,15 @@ def cases():
              "tracks": {"translate": [{"f": 0, "v": [0, 0], "ease": ease}, {"f": 8, "v": [6, -4]}],
                         "rotate": [{"f": 2, "v": 0, "ease": ease, "to": 3}, {"f": 9, "v": 30}]}}
         c.append(({"comp": comp([read(1), t, out("Transform1")]), "frame": 5}, sources))
+    # pre / post infinity on keys (imageViewer_keyInfinity.js, comp_model._beyond), before and after the keys
+    for pre, post in (("linear", "cycle"), ("offset", "oscillate"), ("cycle", "linear"), ("oscillate", "offset")):
+        t = {"id": "Transform1", "type": "transform", "inputs": ["Read1"],
+             "tracks": {"translate": [{"f": 3, "v": [0, 0], "ease": "linear"}, {"f": 6, "v": [3, -2], "ease": "smooth"},
+                                      {"f": 8, "v": [5, 1], "to": [1, 0.5]}],
+                        "rotate": [{"f": 3, "v": 0, "ease": "linear"}, {"f": 7, "v": 20}]},
+             "infinity": {"translate": {"pre": pre, "post": post}, "rotate": {"pre": post, "post": pre}}}
+        for fr in (0, 11, 17):
+            c.append(({"comp": comp([read(1), t, out("Transform1")]), "frame": fr}, sources))
     c.append(({"comp": comp([read(1), read(2), merge(1, "Read1", "Read2", disable=True), out("Merge1")])}, sources))
     # a layer's length: the Merge passes B before its in and from its out on
     for fr in (1, 3, 6):
