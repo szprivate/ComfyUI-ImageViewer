@@ -109,7 +109,7 @@ The **⇢** row links the number to another node's with a scale and an offset (i
 
 | Category | Nodes |
 |---|---|
-| Input / output | Read, Constant, Roto (drawn with the viewer's Roto tool), Paint, Write, Metadata, Output |
+| Input / output | Read, Constant, Roto (drawn with the viewer's Roto tool; its **premult** is off by default, so the input's colour stays and the shapes become its alpha), Paint, Write, Metadata, Output |
 | Merging | Merge (over, plus, multiply, screen, in, out, atop, mask, stencil …), Copy, ChannelMerge, ChannelMath |
 | Geometry | Transform, Reformat, Crop |
 | Warping | CornerPin, STMap, VectorWarp, GridWarp, LensDistortion |

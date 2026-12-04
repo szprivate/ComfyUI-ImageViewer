@@ -1145,6 +1145,41 @@ class CompBrowserTests(unittest.TestCase):
         self.assertEqual(pg.evaluate(f"() => {ED}.node('{rid}').write || 'rgba'"), "rgba")
         self.assertEqual(self.errors, [])
 
+    def test_roto_points_selected_go_with_delete_and_premult_starts_off(self):
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        pts = [[0.2, 0.2], [0.5, 0.15], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+        rid = pg.evaluate(f"""() => {{ const e = {ED}; const P = {pts}.map(([x, y]) => ({{ x, y }}));
+            const r = e.addNode('roto');
+            r.roto = {{ version: 1, global: {{ invert: false, blur: 0, dilate: 0, feather: 0 }},
+                layers: [{{ id: 'a', name: 'Shape', visible: true, mode: 'union', points: P,
+                    keyframes: {{ '0': P, '10': P.map((p) => ({{ x: p.x + 0.05, y: p.y }})) }} }}] }};
+            e.select([r.id]); return r.id; }}""")
+        pg.wait_for_timeout(400)
+        self.assertEqual(pg.evaluate(f"() => {ED}.node('{rid}').premult"), "off")
+        self.assertEqual(pg.evaluate("() => __panel._toolState.active"), "roto")
+        pg.evaluate("() => { __panel._roto.selLayer = 0; __panel._roto.selPts = new Set([1, 2]); }")
+        # Over the node graph the key is the graph's: the points stay.
+        box = pg.locator(".cp-graph").first.bounding_box()
+        pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self.assertEqual(pg.evaluate("() => { const e = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }); return __panel.rotoKeyDown(e); }"), False)
+        # Over the picture Delete takes the selected points, from every key.
+        sb = pg.evaluate(f"() => {{ const r = {ED}.stage.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }}")
+        pg.mouse.move(sb[0] + sb[2] / 2, sb[1] + sb[3] / 2)
+        pg.keyboard.press("Delete")
+        pg.wait_for_timeout(300)
+        lay = pg.evaluate(f"() => {ED}.node('{rid}').roto.layers[0]")
+        self.assertEqual([[p["x"], p["y"]] for p in lay["points"]], [pts[0], pts[3], pts[4]])
+        self.assertEqual(len(lay["keyframes"]["0"]), 3)
+        self.assertEqual(len(lay["keyframes"]["10"]), 3)
+        # Backspace does it too; under three points the shape goes.
+        pg.evaluate("() => { __panel._roto.selPts = new Set([0]); }")
+        pg.keyboard.press("Backspace")
+        pg.wait_for_timeout(300)
+        self.assertEqual(pg.evaluate(f"() => {ED}.node('{rid}').roto.layers.length"), 0)
+        self.assertEqual(self.errors, [])
+
     def test_a_drag_lays_out_the_selection_and_y_stroke_cuts_wires(self):
         pg = self.page()
         self.new_comp(pg)
