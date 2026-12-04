@@ -4,7 +4,8 @@
 // the work, in a thread of its own on the server; this asks, shows and polls).
 // A mixin onto the panel. The dialog lies in the panel's body, so it pops out with it.
 import { api } from "../../scripts/api.js";
-import { canvasContext, openFilePicker, notice } from "./imageViewer_exportUI.js";
+import { canvasContext, notice } from "./imageViewer_exportUI.js";
+import { folderBrowser, rememberedFolder } from "./imageViewer_fileBrowse.js";
 import * as D from "./imageViewer_editTimelineData.js";
 
 const POLL_MS = 250;
@@ -58,9 +59,23 @@ export const EditResolveMixin = {
         head.append(el("span", "edit-dialog-title", "Export to Resolve…"), close);
         const name = el("input", "edit-saveas-name edit-resolve-name");
         name.spellcheck = false;
+        // The folder: the same browser as every Save as / Export dialog (Sebastian
+        // 2026-12-04), inside what the viewer may open. The input keeps the folder sent.
         const folder = el("input", "edit-saveas-folder edit-resolve-folder");
-        folder.spellcheck = false;
-        const browse = el("button", "edit-btn edit-resolve-browse", "Browse…");
+        folder.type = "hidden";
+        let driving = 0;
+        const folderSay = el("div", "edit-none edit-resolve-fbsay");
+        const fb = folderBrowser(doc, {
+            exts: [".otio"], id: "resolve_folder", newFolder: true, files: "show",
+            onChange: () => {
+                const here = fb.here().path;
+                if (driving || !here || here === folder.value) return;
+                folder.value = here;
+                ask();
+            },
+            onError: (t) => { folderSay.textContent = t; folderSay.classList.toggle("error", !!t); },
+        });
+        fb.root.classList.add("edit-resolve-fb");
         const row = (label, ...parts) => { const r = el("label", "edit-saveas-row"); r.append(el("span", "", label), ...parts); return r; };
         const range = this._editTlRange ? this._editTlRange() : null;
         const only = el("input", "edit-resolve-range");
@@ -132,7 +147,7 @@ export const EditResolveMixin = {
             showPlan(got.data);
         };
         const showResult = (r) => {
-            for (const n of [name.closest("label"), folder.closest("label"), onlyRow, bakeRow, loseRow, room, list, go, stop, bar, note]) n.style.display = "none";
+            for (const n of [name.closest("label"), fb.root, folderSay, onlyRow, bakeRow, loseRow, room, list, go, stop, bar, note]) n.style.display = "none";
             const line = el("div", "edit-resolve-path", r.path);
             line.title = r.path;
             const copy = el("button", "edit-btn edit-resolve-copy", "Copy path");
@@ -181,11 +196,13 @@ export const EditResolveMixin = {
             stop.style.display = "none";
             go.style.display = "";
             close.disabled = false;
-            for (const n of [name, folder, browse, only, lose]) n.disabled = false;
+            for (const n of [name, folder, only, lose]) n.disabled = false;
+            fb.root.classList.remove("busy");
         };
         const send = async () => {
             if (go.disabled || job) return;
-            for (const n of [name, folder, browse, only, lose]) n.disabled = true;
+            for (const n of [name, folder, only, lose]) n.disabled = true;
+            fb.root.classList.add("busy");
             go.style.display = "none";
             close.disabled = true;
             note.classList.remove("error");
@@ -212,18 +229,13 @@ export const EditResolveMixin = {
         only.addEventListener("change", ask);
         bake.addEventListener("change", ask);
         lose.addEventListener("change", () => { if (plan) showPlan(plan); });
-        browse.addEventListener("click", (e) => {
-            e.preventDefault();
-            this._editTlPicker({ id: "resolve_folder", title: "Export to Resolve into", kind: "edit", start: folder.value, folder: true, exts: [".otio"], go: "This folder",
-                onPick: async ([f]) => { folder.value = f.path; ask(); return { ok: true }; } });
-        });
         box.addEventListener("pointerdown", (e) => e.stopPropagation());
         box.addEventListener("keydown", (e) => {
             e.stopPropagation();
             if (e.key === "Escape") { e.preventDefault(); if (!job) shutDown(); }
             else if (e.key === "Enter" && !["BUTTON"].includes(e.target.tagName) && e.target.type !== "checkbox") { e.preventDefault(); e.target.blur(); }
         });
-        box.append(head, row("Name", name), row("Folder", folder, browse), onlyRow, bakeRow, room, list, loseRow, go, stop, bar, note, result);
+        box.append(head, fb.root, folderSay, row("Name", name), folder, onlyRow, bakeRow, room, list, loseRow, go, stop, bar, note, result);
         // Over the whole viewer, not inside the Edit panel: docked low the panel is
         // too short to hold it, and its strip would lie over the title.
         ui.savedBar.style.display = "none";
@@ -232,6 +244,11 @@ export const EditResolveMixin = {
         ui.dialog = box;
         name.focus();
         await ask();
+        // The browser opens where it goes (the folder used last, else the plan's own).
+        if (!shut) {
+            driving++;
+            try { await fb.start([folder.value, rememberedFolder("resolve_folder")]); } finally { driving--; }
+        }
         if (!shut && name.isConnected) { name.focus(); name.select(); }
     },
 };

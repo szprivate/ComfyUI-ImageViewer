@@ -207,7 +207,7 @@ export async function openExportDialog(host, spec) {
     x.title = "Close (Esc)";
     head.append(el("span", "rd-title", spec.title || "Export"), x);
 
-    const name = el("input", "rd-in rd-text");
+    const name = el("input", "rd-in rd-text export-name");
     name.value = spec.name || "";
     name.spellcheck = false;
     const format = spec.fixed
@@ -230,43 +230,68 @@ export async function openExportDialog(host, spec) {
     const foot = el("div", "rd-row export-foot");
     foot.append(cancel, go);
 
-    // Save in: the usual place (export_rules: the shot's folder, else the viewer's,
-    // the next version) or a folder picked in the shared browser - inside what the
-    // viewer may open (Sebastian 2026-12-03: "give no option of choosing the path").
+    // Where it is saved: the same folder browser as Save as, at the top of the dialog
+    // (Sebastian 2026-12-04: "export dialogues should use the same general save
+    // dialogue"). What it shows is where the file goes; "The usual place" (export_rules:
+    // the shot's folder, else the viewer's, the next version) is ticked until another
+    // folder is opened in it. Inside what the viewer may open, as every dialog's browser.
     const canPick = !spec.plain && spec.where !== false && spec.folderChoice !== false;
-    const saveInKey = "imageviewer.saveIn." + (spec.kind || "export");
-    let saveIn = "rule";
-    try { if (canPick && localStorage.getItem(saveInKey) === "folder") saveIn = "folder"; } catch (_) { /* rule */ }
-    const saveInSel = select([["rule", "The usual place (next version)"], ["folder", "A folder I pick\u2026"]], saveIn);
-    saveInSel.classList.add("export-savein");
-    const fbMessage = el("div", "rd-message");
+    const group = spec.kind || "export";
+    const saveInKey = "imageviewer.saveIn." + group;
+    let usual = true;
+    try { if (canPick && localStorage.getItem(saveInKey) === "folder") usual = false; } catch (_) { /* rule */ }
+    const usualBox = el("input", "export-usual");
+    usualBox.type = "checkbox";
+    usualBox.checked = usual;
+    const usualRow = el("label", "rd-check export-usual-row");
+    usualRow.title = "Ticked: where exports of this kind go by the rules - the shot's folder when the canvas names one, "
+        + "else the viewer's own folder - as the next version. Open another folder above to save there instead.";
+    usualRow.append(usualBox, doc.createTextNode(" The usual place (the shot's folder, else the viewer's), as the next version"));
+    const fbMessage = el("div", "rd-message export-fbsay");
     let fb = null;
-    const fbStart = async () => {
-        if (fb) return;
+    let driving = 0;                     // the dialog itself is moving the browser: not a choice of folder
+    let ruleFolders = [];
+    const drive = async (fn) => { driving++; try { return await fn(); } finally { driving--; } };
+    if (canPick) {
         fb = folderBrowser(doc, {
-            exts: [], id: "export." + (spec.kind || "export"), newFolder: true, files: "show",
-            onChange: () => syncWhere(),
+            exts: [], id: "exportBrowse." + group, newFolder: true, files: "show",
+            onChange: () => {
+                if (!driving && usualBox.checked) { usualBox.checked = false; syncUsual(); }
+                syncWhere();
+            },
             onFileClick: (f) => { name.value = cleanName(f.name.replace(/(_v\d{3,})?\.[^.]+$/i, ""), name.value); syncWhere(); },
             onError: (t) => { fbMessage.textContent = t; fbMessage.classList.toggle("error", !!t); },
         });
-        fbWrap.append(fb.root, fbMessage);
+        box.classList.add("pick-box", "export-saveas");
+    }
+    const fbStart = async () => {
         const places = spec.kind ? await exportPlaces(spec.kind, context) : [];
         fb.jumpTo(places);
-        await fb.start([rememberedFolder("export." + (spec.kind || "export")), ...places.map((pl) => pl.path)]);
+        // The rule's own folder (not made yet before the first export: then its parent).
+        const t = spec.kind ? await exportTarget(spec.kind, cleanName(name.value, cleanName(spec.name)) || "export",
+                                                 format.value || "png", context) : null;
+        if (t && t.folder) {
+            const f = String(t.folder);
+            ruleFolders = [f, f.replace(/[\\/][^\\/]+[\\/]?$/, "")];
+        }
+        const mine = usualBox.checked ? [] : [rememberedFolder("export." + group)];
+        await drive(() => fb.start([...mine, ...ruleFolders, ...places.map((pl) => pl.path)]));
     };
-    const fbWrap = el("div", "export-browse");
-    const syncSaveIn = () => {
-        const on = saveInSel.value === "folder";
-        fbWrap.style.display = on ? "" : "none";
-        box.classList.toggle("pick-box", on);
-        if (on) fbStart();
-        try { localStorage.setItem(saveInKey, saveInSel.value); } catch (_) { /* remembered for this time only */ }
+    const syncUsual = () => {
+        box.classList.toggle("export-usual-on", usualBox.checked);
+        syncWhere();
     };
+    usualBox.addEventListener("change", async () => {
+        if (usualBox.checked && fb && ruleFolders.length) {
+            await drive(async () => { for (const f of ruleFolders) if (await fb.open(f, true)) return; });
+        }
+        syncUsual();
+    });
 
     box.append(head);
+    if (canPick) box.append(fb.root, usualRow, fbMessage);
     if (!spec.plain) box.append(row("Name", name), row("Format", format, codecWrap, spec.fixed ? "" : qualityWrap));
     for (const extra of (spec.rows ? spec.rows(make) : [])) box.append(extra);
-    if (canPick) box.append(row("Save in", saveInSel), fbWrap);
     if (spec.where !== false) box.append(row("Goes to", where));
     if (spec.note) box.append(el("div", "rd-hint export-note", spec.note));
     box.append(progress, message, foot);
@@ -276,7 +301,7 @@ export async function openExportDialog(host, spec) {
     let busy = false;
     let asked = 0;
     let picked = "";
-    const picked_folder = () => (canPick && saveInSel.value === "folder" && fb && fb.here().path) || "";
+    const picked_folder = () => (canPick && !usualBox.checked && fb && fb.here().path) || "";
     const read = () => {
         const choice = choices.find((c) => c.format === format.value);
         return {
@@ -307,7 +332,7 @@ export async function openExportDialog(host, spec) {
         win.setTimeout(async () => {
             if (mine !== asked) return;
             const v = read();
-            if (canPick && saveInSel.value === "folder" && !picked_folder()) {
+            if (canPick && !usualBox.checked && !picked_folder()) {
                 where.textContent = "Pick a folder above";
                 where.title = "";
                 return;
@@ -328,7 +353,6 @@ export async function openExportDialog(host, spec) {
     const close = () => { if (!busy || spec.background) shade.remove(); };
 
     codec.addEventListener("change", () => { picked = codec.value; });
-    saveInSel.addEventListener("change", () => { syncSaveIn(); syncWhere(); });
     format.addEventListener("change", () => { syncCodec(); syncWhere(); });
     name.addEventListener("input", syncWhere);
     // Nothing typed here is a hotkey - neither the viewer's nor ComfyUI's.
@@ -341,10 +365,15 @@ export async function openExportDialog(host, spec) {
     x.onclick = cancel.onclick = close;
     go.onclick = async () => {
         if (busy) return;
-        if (canPick && saveInSel.value === "folder" && !picked_folder()) {
-            message.textContent = "Pick a folder to save in, or choose the usual place.";
+        if (canPick && !usualBox.checked && !picked_folder()) {
+            message.textContent = "Pick a folder to save in, or tick the usual place.";
             message.classList.add("error");
             return;
+        }
+        // The choice is kept for the next export of this kind (and exportContext).
+        if (canPick) {
+            try { localStorage.setItem(saveInKey, usualBox.checked ? "rule" : "folder"); } catch (_) { /* this time only */ }
+            if (!usualBox.checked) rememberFolder("export." + group, picked_folder());
         }
         busy = true;
         const fields = [...box.querySelectorAll("input, select, button")];
@@ -373,7 +402,7 @@ export async function openExportDialog(host, spec) {
     };
 
     syncCodec();
-    if (canPick) syncSaveIn();
+    if (canPick) { syncUsual(); fbStart(); }
     syncWhere();
     // The name takes the focus, unless a field of the dialog already has it
     // (typed into in the frame before: that would move the typing elsewhere).
@@ -565,6 +594,7 @@ export async function openFilePicker(host, spec) {
  *   spec.exts      the files of its kind, shown dimmed (a click takes the name)
  *   spec.rows      (make) => [elements]: rows of its own (a format)
  *   spec.note      a line under the rows
+ *   spec.go        the button's word ("Save")
  *   spec.onSave    async ({ folder, name, overwrite }) => ({ ok, exists, path, message })
  *                  `exists`: the file is there - the dialog asks whether to overwrite.
  *
@@ -602,7 +632,7 @@ export async function openSaveAsDialog(host, spec) {
     const cancel = el("button", "rd-btn", "Cancel");
     const over = el("button", "rd-btn saveas-over", "Overwrite");
     over.style.display = "none";
-    const go = el("button", "rd-btn rd-go saveas-go", "Save");
+    const go = el("button", "rd-btn rd-go saveas-go", spec.go || "Save");
     const foot = el("div", "rd-row export-foot");
     foot.append(cancel, over, go);
     box.append(fb.root, nameRow);
