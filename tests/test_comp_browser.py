@@ -2601,6 +2601,51 @@ class CompBrowserTests(unittest.TestCase):
         if SHOTS:
             pg.screenshot(path=os.path.join(SHOTS, "comp-3d-deep.png"))
 
+    def test_a_flare_light_linked_to_a_tracker_lands_on_the_tracked_point(self):
+        """The Link row of a point (Sebastian 2026-12-04: a PhysicalFlare's light linked to a tracker stayed put): a
+        Tracker offers its points, and a match-move Transform's translate (fractions of the comp) is read into
+        pixels with the light's own place kept."""
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        pg.evaluate(f"""() => {{ const e = {ED}, c = e.comp(); e.select(['Background']); e.addNode('tracker');
+            const tr = c.nodes.find((n) => n.type === 'tracker'), keys = [];
+            for (let f = 0; f <= 10; f++) keys.push([f, 500 + f * 10, 400 + f * 5]);
+            tr.points = {{ points: [{{ keys }}] }}; e.select([tr.id]); e.addNode('physflare'); e.refresh(); }}""")
+        pg.wait_for_timeout(300)
+        ids = pg.evaluate(f"() => {{ const c = {ED}.comp(); return {{ tr: c.nodes.find((n) => n.type === 'tracker').id, fl: c.nodes.find((n) => n.type === 'physflare').id }}; }}")
+        pg.evaluate(f"() => {ED}.select(['{ids['fl']}'])")
+        pg.wait_for_timeout(200)
+        pg.evaluate(f"() => __panel.compPropsPanel.querySelector('[data-expr=\"{ids['fl']}:position\"]').click()")
+        pg.wait_for_timeout(200)
+        row = ".cp-exprline .cp-xlink"
+        pg.locator(f"{row} select").nth(0).select_option(ids["tr"])
+        pg.locator(f"{row} select").nth(0).dispatch_event("change")
+        opts = pg.evaluate(f"() => Array.from(__panel.compPropsPanel.querySelectorAll('{row} select')[1].options).map((o) => o.value)")
+        self.assertEqual(opts, ["track"])
+        pg.locator(f"{row} button").first.click()
+        pg.wait_for_timeout(200)
+        pos = pg.evaluate(f"() => {{ const e = {ED}; const n = e.comp().nodes.find((m) => m.id === '{ids['fl']}'); return {{ expr: n.expr }}; }}")
+        self.assertEqual(pos["expr"], {"position": [f"{ids['tr']}.track.x", f"{ids['tr']}.track.y"]})
+        # A match-move Transform: its translate is fractions of the comp, read into pixels from the light's place.
+        tid = pg.evaluate(f"""() => {{ const e = {ED}, c = e.comp(), fl = c.nodes.find((n) => n.id === '{ids['fl']}');
+            delete fl.expr; fl.position = [500, 400]; e.select(['Background']); e.addNode('transform');
+            const t = c.nodes.filter((n) => n.type === 'transform').pop();
+            t.tracks = {{ translate: [{{ f: 0, v: [0, 0], ease: 'linear' }}, {{ f: 10, v: [0.1, 0.05], ease: 'linear' }}] }};
+            e.select([fl.id]); e.refresh(); return t.id; }}""")
+        pg.wait_for_timeout(300)
+        if not pg.locator(".cp-exprline .cp-xlink").count():
+            pg.evaluate(f"() => __panel.compPropsPanel.querySelector('[data-expr=\"{ids['fl']}:position\"]').click()")
+            pg.wait_for_timeout(200)
+        pg.locator(f"{row} select").nth(0).select_option(tid)
+        pg.locator(f"{row} select").nth(0).dispatch_event("change")
+        pg.locator(f"{row} select").nth(1).select_option("translate")
+        pg.locator(f"{row} select").nth(1).dispatch_event("change")
+        pg.locator(f"{row} button").first.click()
+        pg.wait_for_timeout(200)
+        expr = pg.evaluate(f"() => {ED}.comp().nodes.find((m) => m.id === '{ids['fl']}').expr")
+        self.assertEqual(expr, {"position": [f"{tid}.translate.x * width + 500", f"{tid}.translate.y * height + 400"]})
+
     def test_groups_backdrops_dots_expressions_and_the_tool_library(self):
         """Ctrl+G groups the selection and the picture stays; a double-click goes inside, Ctrl+Backspace comes out; a
         number worked out by an expression follows the frame; B puts a backdrop round the selection, which carries its

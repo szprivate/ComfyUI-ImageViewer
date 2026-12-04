@@ -222,9 +222,11 @@ export function evalExpr(src, env) {
 export function refName(id) { return /^[A-Za-z_][A-Za-z0-9_]*$/.test(id) && !EXPR_NAMES.includes(id) && !FNS[id] ? id : `'${String(id).replace(/'/g, "")}'`; }
 
 /** The expression a link writes: another node's number (component ``comp`` of a vector, or null), x scale + offset. */
-export function linkExpr(id, param, comp, scale = 1, offset = 0) {
+export function linkExpr(id, param, comp, scale = 1, offset = 0, unit = "") {
     const letter = comp === null || comp === undefined ? "" : "." + "xyzw"[comp];
     let s = `${refName(id)}.${param}${letter}`;
+    // The unit between two kinds of point (compModel.linkTerms): "* width", "/ height" ...
+    if (/^[*/] (width|height)$/.test(unit)) s += ` ${unit}`;
     if (scale !== 1) s += ` * ${scale}`;
     if (offset) s += offset < 0 ? ` - ${-offset}` : ` + ${offset}`;
     return s;
@@ -232,13 +234,13 @@ export function linkExpr(id, param, comp, scale = 1, offset = 0) {
 
 /** A link written by linkExpr, read back: {node, param, comp, scale, offset}, or null for any other expression. */
 export function parseLink(src) {
-    const m = /^\s*('[^']*'|[A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)(?:\.([xyzwrgba0-3]))?\s*(?:\*\s*(-?[\d.eE+-]+))?\s*(?:([+-])\s*([\d.eE+-]+))?\s*$/.exec(String(src || ""));
+    const m = /^\s*('[^']*'|[A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)(?:\.([xyzwrgba0-3]))?\s*(?:([*/])\s*(width|height))?\s*(?:\*\s*(-?[\d.eE+-]+))?\s*(?:([+-])\s*([\d.eE+-]+))?\s*$/.exec(String(src || ""));
     if (!m) return null;
     const node = m[1].startsWith("'") ? m[1].slice(1, -1) : m[1];
     if (EXPR_NAMES.includes(node)) return null;
-    const scale = m[4] !== undefined ? parseFloat(m[4]) : 1, off = m[6] !== undefined ? parseFloat(m[6]) * (m[5] === "-" ? -1 : 1) : 0;
+    const scale = m[6] !== undefined ? parseFloat(m[6]) : 1, off = m[8] !== undefined ? parseFloat(m[8]) * (m[7] === "-" ? -1 : 1) : 0;
     if (!Number.isFinite(scale) || !Number.isFinite(off)) return null;
-    return { node, param: m[2], comp: m[3] !== undefined ? COMPONENTS[m[3]] : null, scale, offset: off };
+    return { node, param: m[2], comp: m[3] !== undefined ? COMPONENTS[m[3]] : null, scale, offset: off, ...(m[4] ? { unit: `${m[4]} ${m[5]}` } : {}) };
 }
 
 /** The expression with every reference to node ``from`` made one to node ``to``. */

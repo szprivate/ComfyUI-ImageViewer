@@ -797,6 +797,16 @@ def graph_cases(sources):
                              N("constant", 2, [], color=[0, 0, 0, 1], expr={"color": ["constant1.color.b * 0.5 + 0.1", "constant1.color", None, "mod(7, 4) / 3"]}),
                              N("transform", 1, ["constant2"], expr={"translate": ["'constant1'.color.g * 10 + 2", "max(1, 2, 3) - atan2(1, 1)"], "scale": ["1 + 0.1 * (frame > 2)", None]}),
                              out("transform1")]), "frame": 3}, {}))
+    # Points linked across units (Sebastian 2026-12-04): a Tracker's point and middle read in pixels, a Transform's
+    # translate (fractions of the comp) read into pixels with "* width", and a pixel point read into a pivot.
+    keys = [[f, 5 + f, 4 + f * 0.5] for f in range(10)]
+    tr = N("tracker", 1, ["Read1"], points={"points": [{"keys": keys}, {"keys": [[f, x + 6, y] for f, x, y in keys]}]})
+    mm = N("transform", 2, ["Read1"], translate=[0, 0], tracks={"translate": [{"f": 0, "v": [0, 0], "ease": "linear"}, {"f": 9, "v": [0.3, 0.25], "ease": "linear"}]})
+    crop = N("crop", 1, ["transform1"], topleft=[0, 0], bottomright=[20, 12],
+             expr={"topleft": ["tracker1.point1.x - 3", "tracker1.track.y"], "bottomright": ["transform2.translate.x * width + 20", "transform2.translate.y / height * 12"]})
+    tf = N("transform", 1, ["Read1"], center=[0.5, 0.5], rotate=10, expr={"center": ["tracker1.point2.x / width", "tracker1.track.y / height"]})
+    for f in (0, 6):
+        c.append(({"comp": comp([read(1), tr, mm, tf, crop, out("crop1")]), "frame": f}, sources))
     return c
 
 

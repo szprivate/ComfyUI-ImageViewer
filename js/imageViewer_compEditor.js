@@ -1247,6 +1247,8 @@ export function createCompEditor(host, opts = {}) {
     /** A centre / position left empty, as its numbers stand: a Transform's are fractions of the comp on its canvas
      *  (C.transformMid), the others pixels of their input. */
     const midOf = (n) => (n && n.type === "transform" ? C.transformMid(inFmt(n), fmt()) : [inFmt(n).width / 2, inFmt(n).height / 2]);
+    /** Where a point left empty is drawn: a PhysicalFlare's light a third in from the top left (as renderNode), the rest the middle. */
+    const pointDefault = (n, p) => (n && n.type === "physflare" && p === "position" ? [inFmt(n).width / 3, inFmt(n).height / 3] : midOf(n));
     /** How far down the picture on screen a picture of size f lies (both laid with their bottom lefts together). */
     const downBy = (f) => viewFmt().height - f.height;
     function scaleNow() {
@@ -3019,7 +3021,7 @@ export function createCompEditor(host, opts = {}) {
             sw.onclick = () => mutate(() => {
                 for (const t of tg) {
                     if (!!Mo.isAnimated(t, p) !== !!animated) continue;
-                    if (!animated && (t[p] === undefined || t[p] === null)) t[p] = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" || p === "focal_point" ? midOf(t) : d.def);
+                    if (!animated && (t[p] === undefined || t[p] === null)) t[p] = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" || p === "focal_point" ? pointDefault(t, p) : d.def);
                     Mo.toggleAnimated(keyHost(), t, p, st.frame);
                 }
             }, { structure: false });
@@ -3249,7 +3251,8 @@ export function createCompEditor(host, opts = {}) {
         scale.value = "1"; off.value = "0"; scale.title = "× scale"; off.title = "+ offset";
         const known = parseLink(parts.find(Boolean) || "");
         nodeSel.append(new Option("Link to…", ""));
-        const others = gc().nodes.filter((m) => m !== n && Object.keys((C.NODE_TYPES[m.type] || {}).params || {}).some((q) => C.exprable(m.type, q)));
+        // Any node with a keyable number, and Trackers / PlanarTrackers for their tracked points (C.linkOutputs).
+        const others = gc().nodes.filter((m) => m !== n && C.NODE_TYPES[m.type] && Object.keys(C.linkables(m)).length);
         for (const m of others) nodeSel.append(new Option(m.name ? `${m.name} (${m.id})` : m.id, m.id));
         const fill = () => {
             parSel.replaceChildren(); compSel.replaceChildren();
@@ -3257,41 +3260,55 @@ export function createCompEditor(host, opts = {}) {
             parSel.style.display = compSel.style.display = scale.style.display = off.style.display = m ? "" : "none";
             go.style.display = m ? "" : "none";
             if (!m) return;
-            for (const [q, dd] of Object.entries(C.NODE_TYPES[m.type].params)) if (C.exprable(m.type, q)) parSel.append(new Option(dd.label || q, q));
+            for (const [q, dd] of Object.entries(C.linkables(m))) parSel.append(new Option(dd.label || q, q));
             if (!parSel.value) return;
             fillComp();
         };
         const fillComp = () => {
             compSel.replaceChildren();
             const m = node(nodeSel.value);
-            const dd = m && C.NODE_TYPES[m.type].params[parSel.value];
+            const dd = m && C.linkables(m)[parSel.value];
             const src = dd ? LETTERS[dd.kind] : null;
             if (!src) { compSel.style.display = "none"; return; }
             compSel.style.display = "";
             if (letters.length > 1) compSel.append(new Option("the same", ""));
             src.forEach((l, i) => compSel.append(new Option(l, String(i))));
         };
-        const go = btn("Link", "This number follows that one (× scale + offset)", () => {
+        // Fractions of the comp and pixels are converted, and a move linked to a place (or back) keeps the number
+        // where it is now (C.linkTerms). An offset read back from an existing link is already the whole offset.
+        let keptOffset = false;
+        const go = btn("Link", "This number follows that one (× scale + offset). Points convert between pixels and fractions of the comp", () => {
             const m = node(nodeSel.value);
             if (!m || !parSel.value) return;
             const sc = parseFloat(scale.value), of = parseFloat(off.value);
             const S = Number.isFinite(sc) ? sc : 1, O = Number.isFinite(of) ? of : 0;
             const pick = compSel.style.display === "none" ? null : compSel.value === "" ? "same" : Number(compSel.value);
-            if (letters.length === 1) put(0, E.linkExpr(m.id, parSel.value, pick === "same" ? 0 : pick, S, O));
+            const q = parSel.value, srcNow = C.linkValueAt(m, q, st.frame);
+            const one = (t, j, sk) => {
+                const own = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" || p === "focal_point" ? pointDefault(t, p) : d.def);
+                const dNow = Array.isArray(own) ? own[j ?? 0] : own, sNow = Array.isArray(srcNow) ? srcNow[sk ?? 0] : srcNow;
+                const lt = C.linkTerms(m, q, sk, t, p, j, sNow, dNow, fmt(), S);
+                const r = (v) => Math.round(v * 1e6) / 1e6;
+                return E.linkExpr(m.id, q, sk, S, r(keptOffset ? O : lt.offset + O), lt.unit);
+            };
+            if (letters.length === 1) put(0, one(n, null, pick === "same" ? 0 : pick));
             else mutate(() => {
                 for (const t of targetsOf(n)) {
-                    t.expr = Object.assign({}, t.expr || {}, { [p]: letters.map((_, j) => E.linkExpr(m.id, parSel.value, pick === null ? null : pick === "same" ? j : pick, S, O)) });
-                    if ((t[p] === undefined || t[p] === null) && !Mo.isAnimated(t, p)) t[p] = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" ? midOf(t) : d.def);
+                    if ((t[p] === undefined || t[p] === null) && !Mo.isAnimated(t, p)) t[p] = C.paramAt(t, p, st.frame) ?? (p === "center" || p === "position" || p === "focal_point" ? pointDefault(t, p) : d.def);
+                    t.expr = Object.assign({}, t.expr || {}, { [p]: letters.map((_, j) => one(t, j, pick === null ? null : pick === "same" ? j : pick)) });
                 }
             }, { structure: false });
         });
-        nodeSel.onchange = fill; parSel.onchange = fillComp;
+        nodeSel.onchange = () => { keptOffset = false; fill(); };
+        parSel.onchange = () => { keptOffset = false; fillComp(); };
+        compSel.onchange = () => { keptOffset = false; };
         lk.append(nodeSel, parSel, compSel, scale, off, go);
         if (known && node(known.node)) {
             nodeSel.value = known.node; fill();
             if ([...parSel.options].some((x) => x.value === known.param)) { parSel.value = known.param; fillComp(); }
             if (known.comp !== null && [...compSel.options].some((x) => x.value === String(known.comp))) compSel.value = String(known.comp);
             scale.value = String(known.scale); off.value = String(known.offset);
+            keptOffset = true;
         } else fill();
         line.append(lk);
         const has = parts.some(Boolean);
