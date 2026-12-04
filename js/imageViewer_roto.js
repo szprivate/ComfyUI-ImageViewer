@@ -1175,7 +1175,7 @@ export const RotoMixin = {
     // Unified edit + transform. Target-driven: handle → drag handle; box corner →
     // group scale; vertex → move (Ctrl+drag = feather); inside box → move group;
     // outside box → rotate group; empty → marquee select. Right-click deletes a
-    // vertex (else falls through to viewport zoom).
+    // vertex (else falls through to viewport zoom); Delete / Backspace the selected ones.
     _rotoEditDown(e, n) {
         const layer = this._rotoCurLayer();
         if (!layer) return false;
@@ -1186,12 +1186,7 @@ export const RotoMixin = {
         // Right-click: delete a hit vertex, else let the viewport zoom.
         if (e.button === 2) {
             const hit = this._rotoHitPoint(dpts, n);
-            if (hit >= 0) {
-                editPts.splice(hit, 1);
-                this._roto.selPts = new Set();
-                this._rotoSave(); this._rotoRefreshShapeControls?.(); this._toolRedraw();
-                return true;
-            }
+            if (hit >= 0) return this._rotoDeletePoints(layer, [hit]);
             return false;
         }
         if (e.button !== 0) return false;
@@ -1653,7 +1648,8 @@ export const RotoMixin = {
     /** The keys every mask tool takes while a shape is drawn: Enter closes it,
      *  Backspace takes the last point back, Esc drops it. True when taken. */
     rotoKeyDown(e) {
-        if (!this._roto || !this._roto.drawing || !this._toolState || this._toolState.active !== "roto") return false;
+        if (!this._roto || !this._toolState || this._toolState.active !== "roto") return false;
+        if (!this._roto.drawing) return this._rotoDeleteKey(e);
         const layer = this._roto.drawing, k = e.key;
         if (k === "Enter") this._rotoFinishDrawing();
         else if (k === "Escape") this._rotoDropDrawing(layer);
@@ -1663,6 +1659,40 @@ export const RotoMixin = {
         } else return false;
         e.preventDefault();
         e.stopImmediatePropagation();
+        return true;
+    },
+
+    /** Delete / Backspace with points selected and the pointer over the picture (the tool's stage: the
+     *  viewport, or the comp's stage for Comp's Roto node): the selected points go. Elsewhere (the node
+     *  graph, a panel) the key is left to its owner. True when taken. */
+    _rotoDeleteKey(e) {
+        const k = e.key;
+        if ((k !== "Delete" && k !== "Backspace") || e.ctrlKey || e.metaKey || e.altKey) return false;
+        if (!this._roto.selPts || !this._roto.selPts.size) return false;
+        const host = this._toolDraw && this._toolDraw.parentNode, over = this._hoverTarget;
+        if (!host || !over || !(over === host || host.contains(over))) return false;
+        if (!this._rotoDeletePoints(this._rotoCurLayer(), [...this._roto.selPts])) return false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return true;
+    },
+
+    /** Points `idx` (indices into the shape) out of `layer`: from its points AND every key, so the keys still
+     *  match point for point. A shape left with under 3 points goes. True when anything changed. */
+    _rotoDeletePoints(layer, idx) {
+        if (!layer || !idx.length) return false;
+        const drop = new Set(idx);
+        const keep = (pts) => (Array.isArray(pts) ? pts.filter((_, i) => !drop.has(i)) : pts);
+        const left = keep(layer.points || []);
+        this._roto.selPts = new Set();
+        this._roto.selAngle = 0;
+        if (left.length < 3) {
+            const i = this._roto.layers.indexOf(layer);
+            if (i >= 0) { this._rotoDeleteLayer(i); return true; }
+        }
+        layer.points = left;
+        if (layer.keyframes) for (const f of Object.keys(layer.keyframes)) layer.keyframes[f] = keep(layer.keyframes[f]);
+        this._rotoSave(); this._rotoRefreshShapeControls?.(); this._rotoRefreshPanel(); this._toolRedraw();
         return true;
     },
 

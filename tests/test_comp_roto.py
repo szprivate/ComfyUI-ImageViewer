@@ -49,6 +49,18 @@ class CompRoto(unittest.TestCase):
         self.assertGreater(b[10, 8, 0], 0.99)
         self.assertEqual(float(a[10, 25, 1]), 0.0)      # the input's colour, cut by the matte
 
+    def test_premult_is_off_for_a_new_roto_and_on_for_an_older_one(self):
+        self.assertEqual(M.NODE_TYPES["roto"]["params"]["premult"]["def"], "off")
+        older, _ = M.normalize(comp(ROTO, "Constant1"))
+        self.assertEqual(M.node_by_id(older, "Roto1")["premult"], "on")      # saved without it: it cut out
+        c = comp(ROTO, "Constant1")
+        c["nodes"][0]["premult"] = "off"
+        kept, _ = M.normalize(c)
+        self.assertEqual(M.node_by_id(kept, "Roto1")["premult"], "off")
+        img = M.render_node(kept, "Roto1", 0)
+        self.assertGreater(float(img[2, 2, 0]), 0.99)    # outside the shape the colour stays
+        self.assertEqual(float(img[2, 2, 3]), 0.0)       # the matte is the alpha
+
     def test_no_shapes_is_an_empty_matte(self):
         for roto in (None, {"layers": []}):
             self.assertEqual(float(M.render_node(comp(roto), "Roto1", 0).sum()), 0.0)

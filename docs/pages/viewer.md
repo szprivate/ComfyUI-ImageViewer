@@ -67,5 +67,6 @@ Roto (in the viewer and in Comp's Roto node), Paint's pen and Matchmove's plate 
 - Click to place a point. Drag while placing it to pull out its tangents; they show as you drag and stay up for the last points while the shape is open.
 - Click the first point, double-click or press <kbd>Enter</kbd> to close the shape. <kbd>Backspace</kbd> takes the last point back, <kbd>Esc</kbd> drops the shape.
 - <kbd>Alt</kbd>+click an edge to add a point, right-click a point to remove it.
+- In Roto, click a point, <kbd>Shift</kbd>+click more or drag a box round them to select points; <kbd>Delete</kbd> or <kbd>Backspace</kbd> with the pointer over the picture removes them, on every key of the shape. A shape left with fewer than three points goes.
 
 Each shape is **Bezier** (the curve passes through its points, shaped by their tangents) or **B-spline** (the points are control points that pull a smooth curve towards them; no tangents to manage). The switch sits with each tool's options. It turns the selected shape, and new shapes in every tool start as the kind picked last. Turning a B-spline into a Bezier keeps the curve exactly; the other way round the points become control points and the curve gets smoother. Masks render as drawn.
