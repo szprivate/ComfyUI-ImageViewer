@@ -1525,6 +1525,33 @@ textarea.param-input {
 .rd-progress { height: 4px; margin-top: 8px; background: #222; border-radius: 2px; overflow: hidden; display: none; }
 .rd-box.rendering .rd-progress { display: block; }
 .rd-bar { height: 100%; width: 0; background: #f60; transition: width 0.15s; }
+/* The run card (openExportDialog's spec.run; the Kimodo dialogs): the agent panel's run row - a live dot, the
+   status line, the time, a thin rounded bar; it sweeps while the share is not known. */
+.rd-run { display: none; margin-top: 10px; padding: 8px 10px; background: #1b1b1b; border: 1px solid #2e2e2e;
+          border-left: 3px solid #f60; border-radius: 6px; }
+.rd-box.rendering .rd-run, .rd-run.failed { display: block; }
+.rd-run.failed { border-left-color: #e5736f; }
+.rd-run-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rd-run-dot { width: 8px; height: 8px; border-radius: 50%; background: #666; flex-shrink: 0; }
+.rd-run.live .rd-run-dot { background: #f60; animation: rd-run-pulse 1.4s ease-in-out infinite; }
+.rd-run.failed .rd-run-dot { background: #e5736f; }
+@keyframes rd-run-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.rd-run-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #ddd; }
+.rd-run-time { color: #888; font-variant-numeric: tabular-nums; font-weight: 600; flex-shrink: 0; }
+.rd-run-log { background: none; border: 1px solid #3a3a3a; border-radius: 999px; color: #aaa; font: inherit;
+              font-size: 11px; line-height: 16px; height: 20px; min-height: 0; min-width: 0; padding: 0 9px; cursor: pointer; flex-shrink: 0; }
+.rd-run-log:hover { color: #fff; border-color: #f60; }
+.rd-run .rd-progress.rd-run-track { display: block; height: 4px; margin-top: 7px; background: #2a2a2a; border-radius: 4px; position: relative; }
+.rd-run .rd-bar { transition: width 0.3s; border-radius: 4px; }
+.rd-run.failed .rd-bar { background: #e5736f; }
+.rd-run.live.sweep .rd-bar { width: 30% !important; position: absolute; left: 0; animation: rd-run-sweep 1.6s ease-in-out infinite; }
+@keyframes rd-run-sweep { 0% { left: -30%; } 100% { left: 100%; } }
+/* A tidy dialog (the Kimodo ones): the prompt full width, short rows, the rarer choices folded. */
+.rd-box .rd-prompt { width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; margin-top: 10px; }
+.rd-more { margin-top: 6px; }
+.rd-more > summary { cursor: pointer; color: #888; font-size: 11px; user-select: none; padding: 2px 0; }
+.rd-more > summary:hover { color: #ccc; }
+.rd-model { color: #777; font-size: 11px; margin-left: auto; }
 .rd-message { min-height: 16px; margin-top: 6px; color: #bbb; white-space: pre-line; }
 .rd-message.error { color: #e88; }
 .rd-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }

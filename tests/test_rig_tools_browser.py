@@ -516,6 +516,83 @@ class RigToolsBrowserTests(unittest.TestCase):
         box.locator("button.rd-go").click()
         box.wait_for(state="detached", timeout=30000)
 
+    def test_the_kimodo_dialog_is_tidy_and_its_run_shows_a_card_and_the_log(self):
+        """Sebastian 2026-12-07: the Kimodo window less cluttered; its output in a log window; the progress bar
+        like the agent panel's. No Name / Format rows, the rarer options folded; while it runs a card with the
+        status line, the time and a bar (tqdm's step count as its share), and the viewer's log window open."""
+        pg = self.page()
+        polls = {"n": 0}
+
+        def motion(route, request):
+            body = json.loads(request.post_data or "{}")
+            self.requests.append(("motion", body))
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"job": "k1", "state": "running", "log": [], "log_id": "k1", "seconds": 0}))
+
+        def job(route, request):
+            polls["n"] += 1
+            if polls["n"] < 6:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps(
+                    {"job": "k1", "state": "running", "log_id": "k1", "seconds": 3 + polls["n"],
+                     "log": ["Sampling:  45%|####5     | 45/100 [00:10<00:12,  4.50it/s]"]}))
+                return
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(
+                {"job": "k1", "state": "done", "log": ["done"], "log_id": "k1",
+                 "result": fake_motion(int(self.requests[-1][1]["frames"]))}))
+
+        def ilog(route, request):
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(
+                {"id": "k1", "title": "Kimodo motion from text: A person waves.", "kind": "kimodo", "state": "running",
+                 "lines": ["Kimodo motion from text, 61 frames at 30 fps: A person waves.", "Kimodo ready",
+                           "Sampling:  45%|####5     | 45/100"], "next": 3, "dropped": 0, "can_stop": True}))
+        shots = os.environ.get("KIMODO_SHOTS")
+        try:
+            pg.evaluate(OPEN, ["statue.glb", "Statue"])
+            pg.evaluate("async () => window.__panel.previzAutoRig(window.__hero, { seed: 7 })")
+            pg.route("**/imageviewer/rig/motion", motion)
+            pg.route("**/imageviewer/rig/job*", job)
+            pg.route("**/imageviewer/install_log*", ilog)
+            pg.evaluate("() => window.__panel.setFrame(0)")
+            self._menu(pg, "Generate motion from text")
+            box = pg.locator('.rd-box[aria-label="Motion from text (Kimodo)"]')
+            box.wait_for(state="visible", timeout=10000)
+            labels = box.evaluate("(b) => [...b.querySelectorAll(':scope > .rd-row > .rd-label')].map((n) => n.textContent)")
+            folded = box.evaluate("(b) => [...b.querySelectorAll('details.rd-more .rd-label')].map((n) => n.textContent)")
+            model = box.locator(".rd-model").text_content()
+            if shots:
+                box.screenshot(path=os.path.join(shots, "kimodo-dialog.png"))
+            box.locator("textarea").first.fill("A person waves.")
+            box.locator("button.rd-go").click()
+            pg.wait_for_function("""() => { const t = document.querySelector('.rd-run-text')
+                || window.__panel.container.querySelector('.rd-run-text'); return t && /step 45 of 100/.test(t.textContent); }""",
+                                 timeout=10000)
+            card = box.evaluate("""(b) => { const r = b.querySelector('.rd-run'), bar = r.querySelector('.rd-bar');
+                return { shown: getComputedStyle(r).display !== 'none', live: r.classList.contains('live'),
+                         sweep: r.classList.contains('sweep'), width: bar.style.width,
+                         time: r.querySelector('.rd-run-time').textContent,
+                         log: getComputedStyle(r.querySelector('.rd-run-log')).display !== 'none',
+                         logEnabled: !r.querySelector('.rd-run-log').disabled }; }""")
+            pg.wait_for_function("() => !!document.querySelector('.ivlog-title')", timeout=10000)
+            title = pg.evaluate("() => document.querySelector('.ivlog-title').textContent")
+            if shots:
+                pg.screenshot(path=os.path.join(shots, "kimodo-running.png"))
+                box.screenshot(path=os.path.join(shots, "kimodo-run-card.png"))
+            box.wait_for(state="detached", timeout=30000)
+        finally:
+            pg.close()
+        self.assertNotIn("Name", labels)
+        self.assertNotIn("Format", labels)
+        self.assertEqual(labels, ["Frames", "Start", "Take"])
+        self.assertEqual(folded, ["Seed", "Feet", "Layer"])
+        self.assertEqual(model, "Kimodo-SOMA-RP-v1.2")
+        self.assertTrue(card["shown"] and card["live"], card)
+        self.assertFalse(card["sweep"], "a known step count fills the bar instead of sweeping")
+        self.assertEqual(card["width"], "45%")
+        self.assertRegex(card["time"], r"^\d+s$")
+        self.assertTrue(card["log"] and card["logEnabled"], card)
+        self.assertIn("Kimodo", title)
+        self.assertEqual(self.errors, [])
+
     def test_motion_from_text_on_an_imported_skeleton_adds_the_controls_first(self):
         """Sebastian 2026-12-07: an imported FBX with bones, no controls - the AI motion entries were off and only
         said "Not for what is selected". Now they add the controls and go on; a model without bones says why."""

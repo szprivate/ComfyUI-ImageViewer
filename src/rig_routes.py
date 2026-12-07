@@ -332,7 +332,8 @@ class _Job:
         self.share = None
         self.log_path = None
         self._fh = None
-        self.ilog = None          # install_log.Log the page's log window follows (installs)
+        self.ilog = None          # install_log.Log the page's log window follows (installs, Kimodo runs)
+        self.echo = None          # a name: every line also goes to ComfyUI's own log as "[name] line"
 
     def open_log(self):
         """Everything the job prints also goes to a file (the page only sees the last lines):
@@ -369,6 +370,12 @@ class _Job:
                 pass
         if self.ilog:
             self.ilog.say(line)
+        if line and self.echo:
+            # ComfyUI's Logs panel shows what the server prints (Sebastian 2026-12-07: Kimodo's output there).
+            try:
+                print(f"[{self.echo}] {line}", flush=True)
+            except Exception:  # noqa: BLE001 - a closed or odd stdout never stops the job
+                pass
         if line:
             self.log.append(line)
             del self.log[:-LOG_LINES]
@@ -868,6 +875,13 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
         if not request_doc["prompt"]:
             return err("describe the motion")
         job = new_job("motion")
+        # Everything Kimodo prints: in the viewer's log window (the job's id) and in ComfyUI's log.
+        job.echo = "Kimodo"
+        what = {"text": "motion from text", "inbetween": "in-between", "restyle": "restyle"}[mode]
+        brief = request_doc["prompt"][:60] + ("…" if len(request_doc["prompt"]) > 60 else "")
+        job.ilog = install_log.new(f"Kimodo {what}: {brief}", "kimodo", stop=lambda: (setattr(job, "cancelled", True), kimodo.stop()),
+                                   log_id=job.id)
+        job.say(f"Kimodo {what}, {frames} frames at 30 fps: {request_doc['prompt']}")
 
         def work():
             with tempfile.TemporaryDirectory(prefix="kimodo_") as tmp:

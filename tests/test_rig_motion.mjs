@@ -160,3 +160,14 @@ test("motion frames are resampled onto the scene's rate", () => {
     near(out[1].rot[0], quat.axisAngle([0, 1, 0], deg(45)), 1e-9);
     near(out[2].root, [3, 0, 0], 1e-9);
 });
+
+test("kimodoStatus turns the job's lines into the run card's words and share", () => {
+    const a = M.kimodoStatus("Sampling:  45%|████▌     | 45/100 [00:10<00:12,  4.50it/s]");
+    assert.equal(a.text, "Sampling, step 45 of 100");
+    assert.equal(a.share, 0.45);
+    const b = M.kimodoStatus(" 30%|███       | 30/100 [00:01<00:03]");
+    assert.equal(b.text, "Generating, step 30 of 100");
+    assert.equal(M.kimodoStatus("generating 61 frames: A person waves. (1 constrained frames)").text, "Generating 61 frames");
+    assert.equal(M.kimodoStatus("Kimodo ready").share, null);
+    assert.equal(M.kimodoStatus("something else").text, "something else");
+});

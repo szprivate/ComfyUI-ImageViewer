@@ -153,13 +153,14 @@ export const PrevizRigToolsMixin = {
     },
 
     /** Start a job on the server and wait for it: answers its last state. */
-    async _previzRigJob(path, body, { progress, until } = {}) {
+    async _previzRigJob(path, body, { progress, until, onStart } = {}) {
         const res = await fetch(api.apiURL(path), {
             method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
         });
         let job = await res.json().catch(() => ({}));
         if (!res.ok) return { state: "error", error: job.error || `HTTP ${res.status}` };
         this._previzRigRunning = job.job;
+        if (onStart) onStart(job);
         let n = 0;
         while (job.state === "running") {
             await sleep(Math.min(1500, 300 + n++ * 150));
@@ -170,10 +171,30 @@ export const PrevizRigToolsMixin = {
             }
             const r = await fetch(api.apiURL(`/imageviewer/rig/job?job=${encodeURIComponent(job.job)}`));
             job = await r.json().catch(() => ({ state: "error", error: `HTTP ${r.status}` }));
-            if (progress && job.log && job.log.length) progress(job.log[job.log.length - 1], job.seconds);
+            if (progress && job.log && job.log.length) progress(job.log[job.log.length - 1], job.seconds, job);
         }
         this._previzRigRunning = null;
         return job;
+    },
+
+    /**
+     * What a Kimodo dialog hands its motion job (Sebastian 2026-12-07): the run card follows the job's lines
+     * (`kimodoStatus`), and everything Kimodo prints is in the viewer's log window, opened as the job starts
+     * (the server writes it there and into ComfyUI's own log, under "[Kimodo]").
+     */
+    _kimodoRun(status) {
+        let logId = null;
+        return {
+            onStart: (job) => {
+                logId = job.log_id || null;
+                status({ text: "Starting Kimodo\u2026", share: null, seconds: job.seconds || 0, logId });
+                if (logId) showInstallLog(logId, { host: this.container });
+            },
+            progress: (line, seconds) => {
+                const st = M.kimodoStatus(line);
+                status({ text: st.text || null, share: st.share, seconds, logId });
+            },
+        };
     },
 
     // ── Setting the tools up ──────────────────────────────────────────────
@@ -469,36 +490,47 @@ export const PrevizRigToolsMixin = {
             a = before[before.length - 1]; b = after[0];
         }
         let prompt, from, to, seed, feet, start, onLayer, asClip;
+        // Tidy (Sebastian 2026-12-07: "a more cleaned up look"): the prompt, the frames and the two choices that
+        // matter on top; seed, feet and layer folded under "More"; the model a small line, not a Format row.
         await openExportDialog(this.container, {
             title: mode === "inbetween" ? "AI in-between (Kimodo)" : "Motion from text (Kimodo)",
             kind: "character",
             where: false,
-            name: model.name,
+            plain: true,
+            run: true,
+            onLog: (id) => showInstallLog(id, { host: this.container }),
             go: "Generate",
-            fixed: [{ value: tools.kimodo.model, label: tools.kimodo.model }],
             rows: ({ el, row }) => {
-                prompt = Object.assign(el("textarea", "rd-in rd-text"), { rows: 3, spellcheck: true,
+                prompt = Object.assign(el("textarea", "rd-in rd-prompt"), { rows: 3, spellcheck: true,
                     placeholder: mode === "inbetween" ? "Optional: how it moves between the poses (a person walks, then turns)" : "A person walks forward, stops and waves." });
-                prompt.style.width = "100%";
                 from = Object.assign(el("input", "rd-in rd-num"), { type: "number", value: a, min: 0 });
                 to = Object.assign(el("input", "rd-in rd-num"), { type: "number", value: b, min: 0 });
+                const secs = el("span", "rd-sub");
+                const len = () => { const n = Number(to.value) - Number(from.value); secs.textContent = n > 0 ? `${(n / fps).toFixed(1)} s` : ""; };
+                from.addEventListener("input", len); to.addEventListener("input", len); len();
+                const model = el("span", "rd-model", tools.kimodo.model || "");
+                model.title = "The Kimodo model the server runs";
                 seed = Object.assign(el("input", "rd-in rd-num"), { type: "number", value: "", placeholder: "random" });
                 feet = Object.assign(el("input"), { type: "checkbox", checked: true });
-                const lf = el("label", "rd-sub"); lf.append(feet, " Pin the feet where they stand, keep them above the floor");
-                const rows = [row("Motion", prompt), row("Frames", from, el("span", "rd-sub", "to"), to), row("Seed", seed), row("Feet", lf)];
-                if (this.previzLayersAvailable && this.previzLayersAvailable()) rows.push(row("Layer", (onLayer = this._previzLayerBox(el, true)).label));
+                const lf = el("label", "rd-check"); lf.append(feet, " Pin them, keep them above the floor");
+                const rows = [prompt, row("Frames", from, el("span", "rd-sub", "to"), to, secs, model)];
                 if (mode === "text") {
                     start = Object.assign(el("input"), { type: "checkbox", checked: true });
-                    const ls = el("label", "rd-sub"); ls.append(start, " Start from the pose on the first frame");
+                    const ls = el("label", "rd-check"); ls.append(start, " From the pose on the first frame");
+                    ls.title = "Unticked: only where the character stands and faces goes to Kimodo, not its pose";
                     rows.push(row("Start", ls));
                     // A take as a clip of the Clip Sequencer (imageViewer_previzClips.js) instead of keys.
                     // Off (greyed) when the scene has no Clip Sequencer to land it in.
                     const canClip = typeof this.previzClipsLandTake === "function";
                     asClip = Object.assign(el("input"), { type: "checkbox", checked: canClip && !!this._rigTakeAsClip, disabled: !canClip });
-                    const lc = el("label", "rd-sub"); lc.append(asClip, " Land as a clip in the Clip Sequencer (each take a clip you can blend, loop and compare)");
-                    if (!canClip) lc.title = "This 3D space has no Clip Sequencer";
+                    const lc = el("label", "rd-check"); lc.append(asClip, " As a clip in the Clip Sequencer");
+                    lc.title = canClip ? "Each take a clip you can blend, loop and compare, instead of keys" : "This 3D space has no Clip Sequencer";
                     rows.push(row("Take", lc));
                 }
+                const more = el("details", "rd-more");
+                more.append(el("summary", "", "More options"), row("Seed", seed), row("Feet", lf));
+                if (this.previzLayersAvailable && this.previzLayersAvailable()) more.append(row("Layer", (onLayer = this._previzLayerBox(el, true)).label));
+                rows.push(more);
                 // Options that cannot apply are greyed instead of looking switched on:
                 // a take landed as a clip is not keyed on a layer, so the Layer box is off then.
                 const sync = () => {
@@ -515,16 +547,17 @@ export const PrevizRigToolsMixin = {
                 return rows;
             },
             note: mode === "inbetween"
-                ? "Fills the frames between the keyed poses with motion that hits every key in the range. The keys are replaced by the result, keyed on the controls."
-                : "Generates the motion and keys it on the controls over the frames, from where the character stands.",
-            onExport: async (v, { progress }) => {
+                ? "Fills the frames between the keyed poses; the result is keyed on the controls."
+                : "Keys the motion on the controls, from where the character stands.",
+            onExport: async (v, { status }) => {
+                const run = this._kimodoRun(status);
                 const out = await this.previzRigGenerateMotion(modelId, {
                     mode, prompt: prompt.value, from: Number(from.value), to: Number(to.value),
                     seed: seed.value === "" ? null : Number(seed.value), feet: feet.checked, fromPose: !start || start.checked,
                     // (The dialog disables every field while it runs: read the choices, not `disabled`.)
                     layer: onLayer && onLayer.box.checked && !(asClip && asClip.checked) ? "new" : null,
                     asClip: !!(asClip && asClip.checked),
-                    progress: (line) => progress(0.5, 1, line),
+                    progress: run.progress, onStart: run.onStart,
                 });
                 if (!out.ok) return { ok: false, message: out.message };
                 if (asClip && typeof this.previzClipsLandTake === "function") this._rigTakeAsClip = asClip.checked;
@@ -543,7 +576,7 @@ export const PrevizRigToolsMixin = {
      * alone, starting where (and, with fromPose, as) the character is at `from`.
      */
     async previzRigGenerateMotion(modelId, { mode = "text", prompt = "", from = 0, to = 48, seed = null, feet = true,
-                                             fromPose = true, progress = null, samples = 1, sample = 0, layer = null, asClip = false } = {}) {
+                                             fromPose = true, progress = null, onStart = null, samples = 1, sample = 0, layer = null, asClip = false } = {}) {
         const scene = this.previzScene();
         const info = this._previzRigMotionRest(modelId);
         if (!info) return { ok: false, message: "The character needs humanoid controls." };
@@ -570,7 +603,7 @@ export const PrevizRigToolsMixin = {
         const job = await this._previzRigJob("/imageviewer/rig/motion", {
             mode, prompt: String(prompt || "").trim() || (mode === "inbetween" ? "A person moves naturally." : ""),
             frames, keys, seed, samples, heading,
-        }, { progress });
+        }, { progress, onStart });
         if (job.state !== "done") return { ok: false, message: `The motion was not generated: ${job.error || job.state}` };
         return this.previzRigApplyMotion(modelId, job.result, { from, to, origin, feet, sample, mode, layer,
             asClip: asClip && mode === "text", name: String(prompt || "").trim() });

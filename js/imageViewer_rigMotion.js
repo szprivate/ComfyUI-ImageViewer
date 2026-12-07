@@ -323,3 +323,28 @@ export function restyleRequest(poses, rest, scale, fps, strength = "medium") {
     }
     return { keys, path, origin, heading: headingOf(keys[0]), frames };
 }
+
+/**
+ * A line the motion job printed, as the Kimodo dialogs' run card shows it: { text, share }.
+ * A progress line (tqdm's "45%|████    | 45/100 [00:10<00:12, 4.5it/s]") becomes "Generating, step 45 of 100"
+ * with its share; anything else is the line itself and share null (the bar sweeps).
+ */
+export function kimodoStatus(line) {
+    const s = String(line == null ? "" : line).trim();
+    if (!s) return { text: "", share: null };
+    const steps = s.match(/(\d+)\s*\/\s*(\d+)\s*\[/);
+    const pct = s.match(/(\d{1,3})%\s*\|/);
+    if (steps || pct) {
+        const n = steps ? Number(steps[1]) : null, of = steps ? Number(steps[2]) : null;
+        const share = of ? n / of : Number(pct[1]) / 100;
+        const what = s.slice(0, (pct || steps).index).replace(/[:\s]+$/, "");
+        const label = what && !/^[\d%|]+$/.test(what) ? what : "Generating";
+        return { text: of ? `${label}, step ${n} of ${of}` : `${label}, ${Math.round(share * 100)} %`,
+                 share: Math.max(0, Math.min(1, share)) };
+    }
+    if (/^starting Kimodo/i.test(s)) return { text: "Loading Kimodo (the first run takes a while)", share: null };
+    if (/^Kimodo on /i.test(s)) return { text: "Loading the model", share: null };
+    if (/^Kimodo ready/i.test(s)) return { text: "Kimodo is ready", share: null };
+    if (/^generating \d+ frames/i.test(s)) return { text: s.replace(/^generating (\d+) frames:.*$/i, "Generating $1 frames"), share: null };
+    return { text: s.replace(/^!!\s*/, ""), share: null };
+}
