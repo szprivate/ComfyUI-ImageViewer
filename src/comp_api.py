@@ -42,7 +42,7 @@ LABELS = {"read": "Read", "constant": "Constant", "roto": "Roto", "paint": "Pain
           "output": "Output", "dot": "Dot", "group": "Group", "group_input": "Input", "group_output": "GroupOutput",
           "backdrop": "Backdrop", "sticky": "StickyNote"}
 LABELS.update(M._X.EXTRA_LABELS)   # the rest of the node set (comp_extra)
-EASES = ["smooth", "linear", "hold", "easeIn", "easeOut", "easeInOut", "backOut", "expoOut"]
+EASES = ["smooth", "linear", "hold", "auto", "easeIn", "easeOut", "easeInOut", "backOut", "expoOut"]
 NODE_GAP = 60
 
 

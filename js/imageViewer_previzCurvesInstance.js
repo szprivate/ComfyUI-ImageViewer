@@ -197,8 +197,9 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         if (opts.euler !== false) btn("Euler", EULER_TIP, () => eulerFilter());
         ui.fitBtn = btn("Fit", "Show the whole timeline and every curve again (F). Wheel zooms, " +
             "middle or Alt+drag pans, Alt+right drag zooms", () => fit());
-        btn("Tangents \u25be", "Give every selected key this tangent",
-            (b) => menuAt(b, [["smooth", "Smooth"], ["linear", "Linear"], ["hold", "Stepped"], ["flat", "Flat"]]
+        btn("Tangents \u25be", "Give every selected key this tangent. Auto runs the curve smoothly through " +
+            "the keys on either side and follows them when they move",
+            (b) => menuAt(b, [["smooth", "Smooth"], ["auto", "Auto"], ["linear", "Linear"], ["hold", "Stepped"], ["flat", "Flat"]]
                 .map(([mode, name]) => ({ label: name, run: () => setTangents(mode) }))));
         ui.sub.parentNode.insertBefore(bar, ui.sub);
         ui.tools = bar;
@@ -796,7 +797,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
     }
 
     /**
-     * Smooth / Linear / Stepped (the key's ease, its hand-set handles go) or
+     * Smooth / Auto / Linear / Stepped (the key's ease, its hand-set handles go) or
      * Flat (a level handle on the selected axis) on every selected key.
      */
     function setTangents(m) {

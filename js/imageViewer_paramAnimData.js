@@ -9,8 +9,15 @@
 //
 // the same key shape as a previz track (imageViewer_scene3d.js): `f` the frame
 // (the image's index in the batch — the viewer's frame for a clip), `v` the
-// value, `ease` how the curve leaves the key ("smooth" | "linear" | "hold"),
-// `ti` / `to` optional hand-set slopes in value per frame. The node's own
+// value, `ease` how the curve leaves the key ("smooth" | "linear" | "hold" |
+// "auto"), `ti` / `to` optional hand-set slopes in value per frame.
+//
+// "auto" (imageViewer_autoTangent.js: the slope from the keys on either side) is
+// written out as numbers: writeTracks puts the slopes an auto key has into its
+// `ti` / `to` with `baked: true`, again at every write, so the renderer in
+// bepic_templates (which knows only hand-set slopes) draws the same curve and
+// it follows when a key moves. A handle dragged by hand drops `baked`, and
+// then wins as any hand-set slope does; clearTangents gives the key back to auto. The node's own
 // widget stays the un-animated value; a parameter with keys follows its curve.
 //
 // bepic_anim.py in bepic_templates renders these. valueAt here and value_at
@@ -18,7 +25,9 @@
 // renders another.
 
 export const ANIM_WIDGET = "animation";
-export const EASES = ["smooth", "linear", "hold"];
+export const EASES = ["smooth", "linear", "hold", "auto"];
+
+import { AUTO, segmentSlopes } from "./imageViewer_autoTangent.js";
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
@@ -62,7 +71,7 @@ export function writeTracks(node, tracks) {
     const w = animWidget(node);
     if (!w) return;
     const clean = {};
-    for (const [name, keys] of Object.entries(tracks || {})) if (keys && keys.length) clean[name] = keys;
+    for (const [name, keys] of Object.entries(tracks || {})) if (keys && keys.length) clean[name] = bakeAuto(keys);
     const next = Object.keys(clean).length ? JSON.stringify({ v: 1, tracks: clean }) : "";
     if (w.value === next) return;
     w.value = next;
@@ -79,6 +88,35 @@ function hermite(p0, p1, m0, m1, t, span) {
          + (-2 * t3 + 3 * t2) * p1 + (t3 - t2) * span * m1;
 }
 
+/** The slopes segment i -> i + 1 has where no handle is hand-set (auto keys from their neighbours). */
+function segSlopes(keys, i) {
+    const a = keys[i], b = keys[i + 1];
+    return segmentSlopes(keys, i, (k) => k.v, (e) => autoSlope(e || "smooth", a.v, b.v, b.f - a.f));
+}
+
+const handSet = (k, side) => isNum(k[side]) && !k.baked;
+
+/**
+ * Write the slopes of every auto key into its ti / to (marked `baked`), from the
+ * keys around it as they stand now. Keys with hand-set handles are left alone.
+ * Returns the same list.
+ */
+export function bakeAuto(keys) {
+    if (!Array.isArray(keys) || !keys.some((k) => k && k.ease === AUTO)) {
+        for (const k of keys || []) if (k && k.baked) { delete k.ti; delete k.to; delete k.baked; }
+        return keys;
+    }
+    for (const k of keys) if (k.baked) { delete k.ti; delete k.to; delete k.baked; }
+    const out = keys.map((k, i) => {
+        if (k.ease !== AUTO || handSet(k, "ti") || handSet(k, "to") || !isNum(k.v)) return null;
+        const ti = i > 0 && isNum(keys[i - 1].v) ? segSlopes(keys, i - 1)[1] : 0;
+        const to = i < keys.length - 1 && isNum(keys[i + 1].v) ? segSlopes(keys, i)[0] : 0;
+        return { ti, to };
+    });
+    out.forEach((t, i) => { if (t) Object.assign(keys[i], t, { baked: true }); });
+    return keys;
+}
+
 /** A track's value at `frame`; `stat` when it has no keys. */
 export function valueAt(keys, frame, stat) {
     if (!keys || !keys.length) return stat;
@@ -92,8 +130,9 @@ export function valueAt(keys, frame, stat) {
     const ease = a.ease || "smooth";
     if (ease === "hold" || span <= 0 || !isNum(a.v) || !isNum(b.v)) return a.v;
     const t = (frame - a.f) / span;
-    const m0 = isNum(a.to) ? a.to : autoSlope(ease, a.v, b.v, span);
-    const m1 = isNum(b.ti) ? b.ti : autoSlope(ease, a.v, b.v, span);
+    const [s0, s1] = segSlopes(keys, i);
+    const m0 = isNum(a.to) ? a.to : s0;
+    const m1 = isNum(b.ti) ? b.ti : s1;
     return hermite(a.v, b.v, m0, m1, t, span);
 }
 
@@ -106,8 +145,7 @@ export function tangentAt(keys, frame, side) {
     if (isNum(own)) return own;
     const other = side === "in" ? keys[i - 1] : keys[i + 1];
     if (!other) return 0;
-    const [from, to] = side === "in" ? [other, key] : [key, other];
-    return autoSlope(from.ease || "smooth", from.v, to.v, to.f - from.f);
+    return side === "in" ? segSlopes(keys, i - 1)[1] : segSlopes(keys, i)[0];
 }
 
 /** Put a key on a track (a new array), keeping the ease and handles of a key it replaces. */
@@ -119,6 +157,7 @@ export function setKey(keys, frame, value, ease) {
     const key = { f, v: value, ease: ease || (old ? old.ease : "smooth") };
     if (old && old.ti !== undefined) key.ti = old.ti;
     if (old && old.to !== undefined) key.to = old.to;
+    if (old && old.baked) key.baked = true;
     if (at >= 0) list[at] = key; else list.push(key);
     return list.sort((a, b) => a.f - b.f);
 }
@@ -131,13 +170,14 @@ export function removeKey(keys, frame) {
 export function setTangent(keys, frame, slope, side, broken) {
     const key = (keys || []).find((k) => k.f === Math.round(frame));
     if (!key) return;
+    if (key.baked) delete key.baked;          // hand-set from now on (clearTangents: auto again)
     key[side === "in" ? "ti" : "to"] = slope;
     if (!broken) key[side === "in" ? "to" : "ti"] = slope;
 }
 
 export function clearTangents(keys, frame) {
     const key = (keys || []).find((k) => k.f === Math.round(frame));
-    if (key) { delete key.ti; delete key.to; }
+    if (key) { delete key.ti; delete key.to; delete key.baked; }
 }
 
 /** Every frame any of the tracks has a key on, sorted. */

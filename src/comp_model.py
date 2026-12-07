@@ -38,6 +38,7 @@ def _sibling(name):
 
 
 G3 = _sibling("comp_3d")
+AT = _sibling("auto_tangent")
 RL = _sibling("comp_relight")
 FL = _sibling("comp_flare")
 DP = _sibling("comp_deep")
@@ -947,7 +948,7 @@ def _comp(v, axis):
     return v[axis] if isinstance(v, list) else v
 
 
-def _interpolate(a, b, frame):
+def _interpolate(a, b, frame, keys=None, ki=0):
     span = b["f"] - a["f"]
     if a.get("ease") == "hold" or span <= 0:
         return copy.deepcopy(a["v"])
@@ -967,9 +968,17 @@ def _interpolate(a, b, frame):
 
     def each(axis):
         p0, p1 = _comp(va, axis), _comp(vb, axis)
-        if has_tan or a.get("ease") in ("smooth", None):
-            m0 = _comp(a["to"], axis) if "to" in a else _auto_slope(a.get("ease"), p0, p1, span)
-            m1 = _comp(b["ti"], axis) if "ti" in b else _auto_slope(a.get("ease"), p0, p1, span)
+        if has_tan or a.get("ease") in ("smooth", "auto", None):
+            if keys is not None and a.get("ease") in ("smooth", "auto", None):
+                # "auto" keys take their slope from the keys on either side (auto_tangent.py).
+                m0, m1 = AT.segment_slopes(keys, ki, lambda k: _comp(k["v"], axis),
+                                           lambda e: _auto_slope(e, p0, p1, span))
+            else:
+                m0 = m1 = _auto_slope(a.get("ease"), p0, p1, span)
+            if "to" in a:
+                m0 = _comp(a["to"], axis)
+            if "ti" in b:
+                m1 = _comp(b["ti"], axis)
             return _hermite(p0, p1, m0, m1, t, span)
         if bez is not None:
             return p0 + (p1 - p0) * bez
@@ -987,7 +996,7 @@ def value_at(keys, own, frame):
     i = 0
     while i < len(keys) - 1 and keys[i + 1]["f"] <= frame:
         i += 1
-    return _interpolate(keys[i], keys[i + 1], frame)
+    return _interpolate(keys[i], keys[i + 1], frame, keys, i)
 
 
 INFINITY_MODES = ("constant", "linear", "cycle", "offset", "oscillate")

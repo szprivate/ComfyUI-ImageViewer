@@ -20,7 +20,8 @@
 //     anchor, position, scale, rotation, opacity, ...type fields..., tracks }
 //   tracks  { prop: [ {f, v, ease, ti, to} ] }  f = COMP frame, v the value.
 //   ease    how the segment AFTER the key goes: "linear" | "smooth" (default,
-//           flat at both ends) | "hold" | "easeIn" | "easeOut" | "easeInOut" |
+//           flat at both ends) | "hold" | "auto" (the key's slope from the keys
+//           on either side, imageViewer_autoTangent.js) | "easeIn" | "easeOut" | "easeInOut" |
 //           "backOut" | "expoOut" | [x1,y1,x2,y2] (a css cubic-bezier).
 //   ti/to   hand-set tangents (value units per frame, same shape as v) - the
 //           previz curve editor's model; when present the segment is the Hermite
@@ -36,13 +37,15 @@
 // The SVG a layer draws is built here as a string (layerSvg), so the preview and
 // the render are the same markup in the same engine.
 
+import { AUTO, segmentSlopes } from "./imageViewer_autoTangent.js";
+
 export const SCENE_VERSION = 1;
 export const LAYER_TYPES = ["text", "shape", "image", "video", "group", "component"];
 export const SHAPES = ["rect", "ellipse", "path"];
 export const ALIGNS = ["left", "center", "right"];
 export const FITS = ["contain", "cover", "fill"];
 export const REVEAL_DIRS = ["right", "left", "down", "up"];
-export const EASES = ["linear", "smooth", "hold", "easeIn", "easeOut", "easeInOut", "backOut", "expoOut"];
+export const EASES = ["linear", "smooth", "hold", "auto", "easeIn", "easeOut", "easeInOut", "backOut", "expoOut"];
 export const BLENDS = {
     normal: "normal", multiply: "multiply", screen: "screen", overlay: "overlay",
     add: "plus-lighter", darken: "darken", lighten: "lighten", "color-dodge": "color-dodge",
@@ -175,8 +178,10 @@ export function tangentAt(layer, prop, frame, axis = 0, side = "out") {
     if (own !== undefined) return comp(own, axis);
     const other = side === "in" ? keys[i - 1] : keys[i + 1];
     if (!other) return 0;
-    const [from, to] = side === "in" ? [other, keys[i]] : [keys[i], other];
-    return autoSlope(from.ease, comp(from.v, axis), comp(to.v, axis), to.f - from.f);
+    const j = side === "in" ? i - 1 : i;
+    const [m0, m1] = segmentSlopes(keys, j, (k) => comp(k.v, axis),
+        (e) => autoSlope(e, comp(keys[j].v, axis), comp(keys[j + 1].v, axis), keys[j + 1].f - keys[j].f));
+    return side === "in" ? m1 : m0;
 }
 
 function toVec(kind, v) {
@@ -189,7 +194,7 @@ function fromVec(kind, v) {
     return v;
 }
 
-function interpolate(kind, a, b, frame) {
+function interpolate(kind, a, b, frame, keys, ki) {
     const span = b.f - a.f;
     if (a.ease === "hold" || span <= 0) return clone(a.v);
     const t = (frame - a.f) / span;
@@ -207,9 +212,13 @@ function interpolate(kind, a, b, frame) {
     }
     const each = (axis) => {
         const p0 = comp(va, axis), p1 = comp(vb, axis);
-        if (hasTan || a.ease === "smooth" || a.ease === undefined) {
-            const m0 = a.to !== undefined ? comp(a.to, axis) : autoSlope(a.ease, p0, p1, span);
-            const m1 = b.ti !== undefined ? comp(b.ti, axis) : autoSlope(a.ease, p0, p1, span);
+        if (hasTan || a.ease === "smooth" || a.ease === AUTO || a.ease === undefined) {
+            // "auto" keys take their slope from the keys on either side (imageViewer_autoTangent.js).
+            let [m0, m1] = keys && (a.ease === "smooth" || a.ease === AUTO || a.ease === undefined)
+                ? segmentSlopes(keys, ki, (k) => comp(toVec(kind, k.v), axis), (e) => autoSlope(e, p0, p1, span))
+                : [autoSlope(a.ease, p0, p1, span), autoSlope(a.ease, p0, p1, span)];
+            if (a.to !== undefined) m0 = comp(a.to, axis);
+            if (b.ti !== undefined) m1 = comp(b.ti, axis);
             return hermite(p0, p1, m0, m1, t, span);
         }
         if (bez !== null) return p0 + (p1 - p0) * bez;
@@ -233,7 +242,7 @@ export function valueAt(layer, prop, frame) {
     if (frame >= last.f) return clone(last.v);
     let i = 0;
     while (i < keys.length - 1 && keys[i + 1].f <= frame) i++;
-    return interpolate(def ? def.kind : "num", keys[i], keys[i + 1], frame);
+    return interpolate(def ? def.kind : "num", keys[i], keys[i + 1], frame, keys, i);
 }
 
 function clampProp(prop, v) {

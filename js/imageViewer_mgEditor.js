@@ -120,7 +120,7 @@ const GROUPS = {
     Transform: ["anchor", "position", "scale", "rotation", "opacity"],
     Appearance: ["size", "radius", "fill", "stroke", "strokeWidth", "fontSize", "tracking", "reveal", "trimStart", "trimEnd"],
 };
-const EASE_CHOICES = ["smooth", "linear", "hold", "easeIn", "easeOut", "easeInOut", "backOut", "expoOut"];
+const EASE_CHOICES = ["smooth", "auto", "linear", "hold", "easeIn", "easeOut", "easeInOut", "backOut", "expoOut"];
 
 export function createMgEditor(host, opts = {}) {
     const doc = host.ownerDocument;
