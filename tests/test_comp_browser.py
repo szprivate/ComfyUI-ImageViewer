@@ -474,14 +474,17 @@ class CompBrowserTests(unittest.TestCase):
             X.openExportDialog(__panel.container, { title: 'Export picture', kind: 'image', name: 'still',
                 fixed: [{ value: 'png', label: 'PNG' }], onExport: async (v) => { window.__v = v; return { ok: true }; } }); }""")
         d = dialog("export-dlg")
-        pg.wait_for_function(f"() => !!{d} && !!{d}.querySelector('.export-savein')", timeout=5000)
-        # The usual place first: the rule's folder, and no browser.
+        # Sebastian 2026-12-04: an export IS a Save as - the folder browser on top, always there.
+        pg.wait_for_function(f"() => !!{d} && !!{d}.querySelector('.export-usual') && !!{d}.querySelector('.pick-path').value", timeout=5000)
+        self.assertTrue(pg.evaluate(f"() => !!{d}.querySelector('.pick-newdir') && !!{d}.querySelector('.pick-jump')"))
+        # The usual place first: ticked, the rule's folder.
+        self.assertTrue(pg.evaluate(f"() => {d}.querySelector('.export-usual').checked"))
         pg.wait_for_function(f"() => /imageviewer\\/images\\/still_v001\\.png$/.test({d}.querySelector('.export-where').textContent)", timeout=5000)
-        self.assertEqual(pg.evaluate(f"() => {d}.querySelector('.export-browse').style.display"), "none")
-        pg.evaluate(f"() => {{ const s = {d}.querySelector('.export-savein'); s.value = 'folder'; s.dispatchEvent(new Event('change')); }}")
         folder = os.path.join(self.dirs["output"], "deliveries")
         browse_to(pg, "export-dlg", folder)                     # made with the dialog's New folder
         self.assertTrue(os.path.isdir(folder))
+        # Opening another folder in it is choosing it: the usual place is no longer ticked.
+        self.assertFalse(pg.evaluate(f"() => {d}.querySelector('.export-usual').checked"))
         want = os.path.join(folder, "still_v001.png")
         pg.wait_for_function(f"(w) => {d}.querySelector('.export-where').textContent.endsWith('deliveries/still_v001.png')", arg=want, timeout=5000)
         if SHOTS:
@@ -521,6 +524,24 @@ class CompBrowserTests(unittest.TestCase):
         if SHOTS:
             pg.screenshot(path=os.path.join(SHOTS, "save-as.png"))
         pg.keyboard.press("Escape")
+        self.assertEqual(self.errors, [])
+
+    def test_a_writes_path_is_chosen_in_the_save_dialog(self):
+        """Sebastian 2026-12-04: exports use the general save dialog - a Write's "..." too: the folder
+        and a name in the shared Save as, nothing written until it renders."""
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        pg.evaluate(f"() => {{ const e = {ED}; const w = e.addNode('write'); e.refresh(); e.select([w.id]); window.__w = w; }}")
+        btn = "__panel.container.querySelector('.cp-outfile')"
+        pg.wait_for_function(f"() => !!{btn}", timeout=5000)
+        pg.evaluate(f"() => {btn}.click()")
+        folder = os.path.join(self.dirs["output"], "renders")
+        save_as(pg, folder, "plate")
+        pg.wait_for_function(f"() => !{dialog('saveas-dlg')}", timeout=5000)
+        got = pg.evaluate(f"() => {ED}.comp().nodes.find((n) => n.id === window.__w.id).file")
+        self.assertEqual(got.replace("\\", "/"), folder.replace("\\", "/") + "/plate.####.exr")
+        self.assertEqual(os.listdir(folder), [], "nothing is written before it renders")
         self.assertEqual(self.errors, [])
 
     def test_a_value_shows_while_it_is_typed_and_the_timeline_scrub_redraws(self):
