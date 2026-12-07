@@ -49,8 +49,8 @@ class CompRoto(unittest.TestCase):
         self.assertGreater(b[10, 8, 0], 0.99)
         self.assertEqual(float(a[10, 25, 1]), 0.0)      # the input's colour, cut by the matte
 
-    def test_premult_is_on_for_a_new_roto_and_a_saved_off_stays(self):
-        self.assertEqual(M.NODE_TYPES["roto"]["params"]["premult"]["def"], "on")
+    def test_premult_is_off_for_a_new_roto_and_on_for_an_older_one(self):
+        self.assertEqual(M.NODE_TYPES["roto"]["params"]["premult"]["def"], "off")
         older, _ = M.normalize(comp(ROTO, "Constant1"))
         self.assertEqual(M.node_by_id(older, "Roto1")["premult"], "on")      # saved without it: it cut out
         c = comp(ROTO, "Constant1")
@@ -58,8 +58,18 @@ class CompRoto(unittest.TestCase):
         kept, _ = M.normalize(c)
         self.assertEqual(M.node_by_id(kept, "Roto1")["premult"], "off")
         img = M.render_node(kept, "Roto1", 0)
-        self.assertGreater(float(img[2, 2, 0]), 0.99)    # outside the shape the colour stays
-        self.assertEqual(float(img[2, 2, 3]), 0.0)       # the matte is the alpha
+        self.assertGreater(float(img[2, 2, 0]), 0.99)    # outside the shape the input stays as it is
+        self.assertEqual(float(img[2, 2, 1]), 0.0)
+        # Sebastian 2026-12-07: premult off, yet the shape is drawn into the channels picked (rgba: white over it).
+        np.testing.assert_allclose(img[10, 20], [1, 1, 1, 1], atol=1e-6)
+        c["nodes"][0]["write"] = "a"
+        img = M.render_node(M.normalize(c)[0], "Roto1", 0)
+        np.testing.assert_allclose(img[10, 20], [1, 0, 0, 1], atol=1e-6)     # into the alpha only
+        c2 = comp(ROTO)
+        c2["nodes"][0]["premult"] = "off"
+        img = M.render_node(c2, "Roto1", 0)                                   # nothing in: the white shape
+        np.testing.assert_allclose(img[10, 20], [1, 1, 1, 1], atol=1e-6)
+        self.assertEqual(float(img[2, 2, 3]), 0.0)
 
     def test_no_shapes_is_an_empty_matte(self):
         for roto in (None, {"layers": []}):

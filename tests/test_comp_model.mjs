@@ -681,13 +681,13 @@ test("channel rules: names, lists, a write into one channel or a layer, the Roto
     [img] = CH.rotoWrite(Float64Array.from([0.5]), 1, 1, src, {}, "rgba", true);
     assert.deepEqual(Array.from(img.data).map((v) => +v.toFixed(3)), [0.4, 0.3, 0.2, 0.5]);
     [img] = CH.rotoWrite(Float64Array.from([0.5]), 1, 1, src, {}, "rgba", false);
-    assert.deepEqual(Array.from(img.data).map((v) => +v.toFixed(3)), [0.8, 0.6, 0.4, 0.5], "premult off: the colour stays, the matte is the alpha");
+    assert.deepEqual(Array.from(img.data).map((v) => +v.toFixed(3)), [0.9, 0.8, 0.7, 1], "premult off: the white shape is drawn over what comes in, all four channels");
     [img, ex] = CH.rotoWrite(Float64Array.from([0.5]), 1, 1, src, {}, "mask.a", false);
     assert.deepEqual(Array.from(img.data).map((v) => +v.toFixed(3)), [0.8, 0.6, 0.4, 1]);
     assert.equal(ex["mask.a"][0], 0.5);
-    // A new Roto cuts out (premult on, Sebastian 2026-12-06: with off a Merge showed no alpha); a saved off stays off.
+    // A new Roto leaves the colour alone (premult off); one saved before the switch was kept still cuts out.
     const rc = C.newComp();
-    assert.equal(C.makeNode(rc, "roto").premult, "on");
+    assert.equal(C.makeNode(rc, "roto").premult, "off");
     const raw = { comp: 1, nodes: [{ id: "Roto1", type: "roto", inputs: [null] }, { id: "Roto2", type: "roto", inputs: [null], premult: "off" }] };
     const norm = C.normalizeComp(raw).comp;
     assert.equal(C.nodeById(norm, "Roto1").premult, "on");

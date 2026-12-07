@@ -351,7 +351,7 @@ NODE_TYPES = {
     "roto": {"inputs": ["src"], "params": {
         "roto": {"kind": "roto", "def": None},
         "write": {"kind": "target", "def": "rgba"},
-        "premult": {"kind": "enum", "def": "on", "choices": ["on", "off"]},
+        "premult": {"kind": "enum", "def": "off", "choices": ["on", "off"]},
     }},
     "paint": {"inputs": ["src", "reveal"], "params": {
         "strokes": {"kind": "strokes", "def": []},
@@ -784,7 +784,7 @@ def _normalize_level(raw, errors, where, depth):
                 node.pop(k, None)
             node.update(up_set)
         if n["type"] == "roto" and "premult" not in n:
-            # A Roto saved without the switch cuts out (premult on, the default again since 2026-12-07).
+            # A Roto saved before premult went "off" by default (2026-12-04) and without the switch kept: it cut out.
             node["premult"] = "on"
         node["inputs"] = [ins[i] if i < len(ins) and isinstance(ins[i], str) else None for i in range(len(inputs_of(node)))]
         if "expr" in node and not isinstance(node["expr"], dict):
@@ -3139,9 +3139,9 @@ def roto_write(m, src, sex, target, premult, defs=None):
             return P, ex
         if premult:
             return (src.astype(np.float64) * m[..., None]).astype(np.float32), ex
-        out = src.copy()
-        out[..., 3] = m
-        return out, ex
+        k = 1.0 - m.astype(np.float64)
+        out = m[..., None].astype(np.float64) + src.astype(np.float64) * k[..., None]
+        return out.astype(np.float32), ex
     base = src if src is not None else blank(w, h)
     if src is not None and premult:
         base = src.copy()
