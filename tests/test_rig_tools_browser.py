@@ -233,9 +233,16 @@ class RigToolsBrowserTests(unittest.TestCase):
 
         def install(route, request):
             self.requests.append(("install", json.loads(request.post_data or "{}")))
+            self.installed = True                     # the job below says done; the tools are ready then
+            state["result"] = {}
             route.fulfill(status=200, content_type="application/json",
-                          body=json.dumps({"command": "python -u install_rig_tools.py --root D:/AI/rigtools",
-                                           "root": "D:/AI/rigtools", "only": None}))
+                          body=json.dumps({"job": "inst1", "state": "running", "log": [], "log_id": "inst1",
+                                           "command": "python -u install_rig_tools.py --root D:/AI/rigtools"}))
+
+        def install_log(route, request):
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(
+                {"id": "inst1", "title": "Installing the rig tools", "kind": "install", "state": "done",
+                 "lines": ["$ pip install torch", "-- done --"], "next": 2, "dropped": 0, "can_stop": False}))
 
         def start(kind):
             def handler(route, request):
@@ -265,6 +272,7 @@ class RigToolsBrowserTests(unittest.TestCase):
         pg.route("**/imageviewer/rig/export", export)
         pg.route("**/imageviewer/rig/tools", tools)
         pg.route("**/imageviewer/rig/install", install)
+        pg.route("**/imageviewer/install_log*", install_log)
         pg.route("**/imageviewer/rig/autorig", start("autorig"))
         pg.route("**/imageviewer/rig/motion", start("motion"))
         pg.route("**/imageviewer/rig/job*", job)
@@ -488,38 +496,38 @@ class RigToolsBrowserTests(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
     def test_install_from_the_auto_rig_dialog(self):
-        """Not set up: Auto-rig… shows the install command to run; Check again opens Auto-rig once it is set up.
-        The viewer never runs the installer itself (the registry's standards forbid pip at run time)."""
+        """Not set up: Auto-rig… offers Install, which the server runs (the install log opens); once it is done
+        Auto-rig opens. The command line for a terminal is folded away under "Run it by hand"."""
         self.installed = False
         pg = self.page()
         try:
             pg.evaluate(OPEN, ["statue.glb", "Statue"])
             self._menu(pg, "Auto-rig")
-            box = pg.locator('.rd-box[aria-label="Set up AI rigging / motion models"]')
+            box = pg.locator('.rd-box[aria-label="Install AI rigging / motion models"]')
             box.wait_for(state="visible", timeout=10000)
             text = box.inner_text()
+            go = box.locator("button.rd-go").inner_text()
             command = box.locator(".rig-install-cmd").first.input_value()
-            self.assertEqual(box.locator('input[type="password"]').count(), 1)
+            folded = box.locator(".rig-install-cmd").first.is_visible()
             box.locator('input[type="password"]').fill("hf_" + "b" * 30)
-            box.locator("button.rd-go").click()
-            box.locator(".rd-message", has_text="Not set up yet").wait_for(state="visible", timeout=10000)
-            still = box.count()
-            self.installed = True
             box.locator("button.rd-go").click()
             rig = pg.locator('.rd-box[aria-label="Auto-rig"]')
             rig.wait_for(state="visible", timeout=20000)
+            log_shown = pg.evaluate("() => !!document.querySelector('[class*=ivlog]')")
             gone = box.count()
         finally:
             pg.close()
             self.installed = True
         self.assertIn("not set up on this machine", text)
+        self.assertEqual(go.strip(), "Install")
         self.assertIn("install_rig_tools.py", command)
         self.assertIn("--root D:/AI/rigtools", command)
-        self.assertEqual(still, 1)                            # not ready yet: the dialog stays
+        self.assertFalse(folded)
         body = [b for k, b in self.requests if k == "install"][0]
         self.assertEqual(body["root"], "D:/AI/rigtools")                # the server's suggestion
         self.assertEqual(body["hf_token"], "hf_" + "b" * 30)
         self.assertIsNone(body["only"])                       # "also AI motion" was ticked
+        self.assertTrue(log_shown)
         self.assertEqual(gone, 0)
         self.assertEqual(self.errors, [])
 

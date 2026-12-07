@@ -500,12 +500,15 @@ class RigRoutes(unittest.TestCase):
         self.assertEqual(status, 403, out)
         self.assertIn(pa.INSTALL_REMOTE_ENV, out["error"])
 
-    def test_install_answers_the_command_and_keeps_the_token(self):
-        """Install runs nothing (no runtime pip from a node pack): it answers the line to run and keeps the token."""
+    def test_install_runs_the_installer_and_keeps_the_token(self):
+        """Install runs the installer as a job (its output in the install log) and keeps the token;
+        it answers the same line for a terminal too. Sebastian 2026-12-07: automatic again."""
         marker = os.path.join(self.tmp, "installer_ran")
         fake = os.path.join(self.tmp, "fake_install.py")
         with open(fake, "w") as fh:
-            fh.write(f"open({marker!r}, 'w').write('ran')\n")
+            fh.write("import sys\n"
+                     f"open({marker!r}, 'w').write(' '.join(sys.argv[1:]))\n"
+                     "print('$ pip install something')\nprint('== done')\n")
         token_file = os.path.join(self.tmp, "hf", "token")
         old = (self.routes.INSTALLER, os.environ.get("HF_TOKEN_PATH"), os.environ.get("HF_TOKEN"))
         self.routes.INSTALLER = fake
@@ -519,11 +522,17 @@ class RigRoutes(unittest.TestCase):
             r = await c.post("/imageviewer/rig/install", json={"root": root, "only": "kimodo",
                                                                "hf_token": "hf_" + "a" * 30})
             out = await r.json()
+            job = out
+            for _ in range(100):
+                if job.get("state") != "running":
+                    break
+                await asyncio.sleep(0.1)
+                job = await (await c.get(f"/imageviewer/rig/job?job={out['job']}")).json()
+            log = await (await c.get(f"/imageviewer/install_log?id={out['job']}")).json()
             t1 = await (await c.get("/imageviewer/rig/tools")).json()
-            return t0, bad.status, r.status, out, t1
+            return t0, bad.status, r.status, out, job, log, t1
         try:
-            t0, bad, status, out, t1 = self.run_c(go)
-            time.sleep(0.3)
+            t0, bad, status, out, job, log, t1 = self.run_c(go)
         finally:
             self.routes.INSTALLER = old[0]
             for k, v in (("HF_TOKEN_PATH", old[1]), ("HF_TOKEN", old[2])):
@@ -533,18 +542,18 @@ class RigRoutes(unittest.TestCase):
                     os.environ[k] = v
         self.assertFalse(t0["install"]["hf_token"])
         self.assertIsNone(t0["install"]["running"])
-        self.assertEqual(t0["install"]["python"], sys.executable)
         self.assertEqual(bad, 400)
         self.assertEqual(status, 200, out)
-        self.assertNotIn("job", out)
-        self.assertFalse(os.path.exists(marker))                    # nothing was started
+        self.assertEqual(job["state"], "done", job)
+        with open(marker) as fh:
+            self.assertEqual(fh.read(), f"--root {root} --only kimodo")
+        self.assertIn("== done", log["lines"])
         self.assertIn(fake, out["command"])
-        self.assertIn("--only kimodo", out["command"])
-        self.assertEqual(out["root"], root)
         self.assertNotIn("hf_", json.dumps(out))                    # the token is never answered
         with open(token_file) as fh:
             self.assertEqual(fh.read(), "hf_" + "a" * 30)
         self.assertTrue(t1["install"]["hf_token"])
+        self.assertIsNone(t1["install"]["running"])
 
     def test_install_command_quotes_for_each_shell(self):
         import shlex
@@ -553,10 +562,6 @@ class RigRoutes(unittest.TestCase):
         win = self.routes.install_command(r"D:\AI\rig tools", None, python=r"C:\Py\python.exe", script=r"D:\v\i.py", windows=True)
         self.assertEqual(win["command"], r'C:\Py\python.exe -u D:\v\i.py --root "D:\AI\rig tools"')
         self.assertEqual(win["powershell"], r"& C:\Py\python.exe -u D:\v\i.py --root 'D:\AI\rig tools'")
-
-    def test_no_route_starts_the_installer(self):
-        src = open(os.path.join(os.path.dirname(__file__), "..", "src", "rig_routes.py"), encoding="utf-8").read()
-        self.assertNotIn("Popen(cmd, cwd=os.path.dirname(script)", src)
 
     def test_autorig_runs_unirig_steps(self):
         async def go(c):
