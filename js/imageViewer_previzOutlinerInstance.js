@@ -18,6 +18,7 @@ import {
     OUTLINER_KINDS, cleanOutlinerFilter, outlinerKindOf, boneRows, searchNeedle, matchRange, descendantIds,
 } from "./imageViewer_outlinerData.js";
 import { outlinerIcon } from "./imageViewer_outlinerIcons.js";
+import { notice } from "./imageViewer_exportUI.js";
 
 /**
  * Make an Outliner view in `host`. `st` holds what this view keeps of its own (the viewer itself for the first
@@ -273,6 +274,11 @@ export function createOutlinerInstance(v, host, st, saved) {
             warn.className = "previz-warn";
             warn.textContent = "!";
             warn.title = `This file could not be loaded:\n${failed}`;
+            // A tooltip can be slow or missing (Safari): a click says it too.
+            warn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                notice("error", `${item.name} could not be loaded`, failed);
+            });
             end.append(warn);
         }
         // Its mesh comes in as a payload in the saved scene (P); unloaded, it is dimmed.

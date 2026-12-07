@@ -2191,7 +2191,10 @@ export const PrevizMixin = {
         const picked = this._selectedBrowserFiles ? (this._selectedBrowserFiles() || []) : [];
         const models = picked.filter((f) => f && f.kind === "model");
         if (models.length) {
-            return this.previzAddModels(models.map((f) => ({ path: f.path, name: f.name, kind: "model" })));
+            // `external`: an absolute path the user picked, served by view_file. Without it
+            // the URL went to raw_view, which serves temp and output only - a model from
+            // input or an added folder (a Mixamo download) answered 403 and never drew.
+            return this.previzAddModels(models.map((f) => ({ path: f.path, name: f.name, kind: "model", external: true })));
         }
         await openFilePicker(this.container, {
             id: "model",
@@ -2202,7 +2205,7 @@ export const PrevizMixin = {
             go: "Import",
             note: "Adds the models to the scene in this tab. Ctrl or Shift + click picks several.",
             onPick: async (files) => {
-                const n = await this.previzAddModels(files.map((f) => ({ path: f.path, name: f.name, kind: "model" })));
+                const n = await this.previzAddModels(files.map((f) => ({ path: f.path, name: f.name, kind: "model", external: true })));
                 if (!n) return { ok: false, message: "None of these could be added to the scene." };
                 return { ok: true };
             },
