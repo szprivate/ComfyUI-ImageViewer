@@ -109,6 +109,38 @@ class SkinTokensInstallTests(unittest.TestCase):
             with open(cfg) as fh:
                 self.assertEqual(json.load(fh), {"unirig": {"python": "u", "repo": "r"},
                                                  "skintokens": {"python": "s", "repo": "t"}})
+    def test_a_mac_holds_open3d_below_0_20(self):
+        # open3d 0.20's macOS wheel links Homebrew's libusb (2026-12-07); 0.19's links nothing of Homebrew's.
+        self.assertEqual(I.mac_requirements(["bpy>=4.2", "open3d", "open3d>=0.17", "trimesh"]),
+                         ["bpy>=4.2", I.MAC_OPEN3D, I.MAC_OPEN3D, "trimesh"])
+        self.assertEqual(I.MAC_OPEN3D, "open3d<0.20")
+
+    def test_on_a_mac_an_open3d_that_will_not_load_does_not_stop_the_install(self):
+        import tempfile
+        from unittest import mock
+        calls, said = [], []
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = os.path.join(tmp, "SkinTokens")
+            os.makedirs(os.path.join(repo, ".git"))
+            with open(os.path.join(repo, "requirements.txt"), "w") as fh:
+                fh.write("bpy>=4.2\nopen3d\ntrimesh\n")
+            with mock.patch.object(I, "run", lambda cmd, **k: calls.append([str(c) for c in cmd])), \
+                 mock.patch.object(I, "find_python", lambda *a: "py311"), \
+                 mock.patch.object(I, "make_venv", lambda *a: "venvpy"), \
+                 mock.patch.object(I, "py_tag", lambda *a: "cp311"), \
+                 mock.patch.object(I, "install_shims", lambda *a: None), \
+                 mock.patch.object(I.subprocess, "call", lambda *a, **k: 1), \
+                 mock.patch("builtins.print", lambda *a, **k: said.append(" ".join(map(str, a)))):
+                out = I.install_skintokens(tmp, "python", "cpu", "", "mac")
+        self.assertEqual(out["device"], "mps")
+        pip = next(c for c in calls if "bpy>=4.2" in c)
+        self.assertIn("open3d<0.20", pip)
+        self.assertNotIn("open3d", pip)
+        check = next(c for c in calls if c[1] == "-c" and "scipy" in c)
+        self.assertNotIn("open3d", check)                    # the other modules are still checked
+        self.assertIn("bpy", check)
+        self.assertTrue(any("brew install libusb" in s for s in said))
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -215,11 +247,36 @@ class MainTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"IMAGE_VIEWER_RIG_TOOLS": cfg}), \
                  mock.patch.object(I, "install_unirig", lambda *a: {"python": "u", "repo": "r"}), \
                  mock.patch.object(I, "install_kimodo", kimodo), \
+                 mock.patch.object(I, "install_posetrack", lambda *a: {"python": "p", "model": "m"}), \
                  mock.patch.object(sys, "argv", ["x", "--root", tmp, "--cuda", "cpu"]):
-                with self.assertRaises(subprocess.CalledProcessError):
+                with self.assertRaises(SystemExit) as stop:
+                    I.main()
+            self.assertIn("Kimodo", str(stop.exception.code))
+            with open(cfg) as fh:
+                # the tool after the failed one still went in
+                self.assertEqual(json.load(fh), {"unirig": {"python": "u", "repo": "r"}, "posetrack": {"python": "p", "model": "m"}})
+
+    def test_a_failed_unirig_does_not_keep_kimodo_out(self):
+        import json
+        import subprocess
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "rig_tools.json")
+
+            def unirig(*_a):
+                raise subprocess.CalledProcessError(1, "pip")
+            with mock.patch.dict(os.environ, {"IMAGE_VIEWER_RIG_TOOLS": cfg}), \
+                 mock.patch.object(I, "install_unirig", unirig), \
+                 mock.patch.object(I, "install_kimodo", lambda *a: {"python": "k"}), \
+                 mock.patch.object(I, "install_kimodo_text", lambda root, k, llama: {**k, "text_encoder_base": "x/y"}), \
+                 mock.patch.object(I, "install_posetrack", lambda *a: {"python": "p"}), \
+                 mock.patch.object(sys, "argv", ["x", "--root", tmp, "--cuda", "cpu"]):
+                with self.assertRaises(SystemExit):
                     I.main()
             with open(cfg) as fh:
-                self.assertEqual(json.load(fh), {"unirig": {"python": "u", "repo": "r"}})
+                got = json.load(fh)
+            self.assertEqual(sorted(got), ["kimodo", "posetrack"])
 
 
 import json  # noqa: E402

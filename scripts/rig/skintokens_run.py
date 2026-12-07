@@ -194,6 +194,123 @@ def sdpa_instead_of_flash():
 
 # ── Rigging ──────────────────────────────────────────────────────────────────
 
+# ── Voxels without open3d ─────────────────────────────────────────────────────
+# SkinTokens voxelizes the mesh with open3d (Asset.voxel) for its weight smoothing. open3d 0.20's macOS wheel
+# needs Homebrew's libusb and does not import without it (Sebastian's Mac, 2026-12-07), so when open3d is
+# missing the same grid is made here with numpy: the voxels the mesh's surface touches, indexed from open3d's
+# origin (the mesh's lower corner less half a voxel). Written from the separating axis test, not open3d's code.
+
+def triangles_touch_boxes(a, b, c, centre, half):
+    """Per row: does triangle (a, b, c) touch the cube at `centre` with half-size `half`? The separating axis
+    test (the box's 3 axes, the triangle's normal, the 9 crossings of their edges); arrays (K, 3)."""
+    import numpy as np
+    v0, v1, v2 = a - centre, b - centre, c - centre
+    eps = 1e-12 * max(half, 1.0)
+    # The box's own axes.
+    lo = np.minimum(np.minimum(v0, v1), v2)
+    hi = np.maximum(np.maximum(v0, v1), v2)
+    hit = np.all((lo <= half + eps) & (hi >= -half - eps), axis=1)
+    e0, e1, e2 = v1 - v0, v2 - v1, v0 - v2
+    # The triangle's plane.
+    n = np.cross(e0, e1)
+    r = half * np.abs(n).sum(axis=1)
+    d = np.einsum("ij,ij->i", n, v0)
+    hit &= np.abs(d) <= r + eps
+    # Box axis x triangle edge.
+    for e in (e0, e1, e2):
+        for k in range(3):
+            axis = np.zeros_like(e)
+            # unit axis k crossed with e
+            if k == 0:
+                axis[:, 1], axis[:, 2] = -e[:, 2], e[:, 1]
+            elif k == 1:
+                axis[:, 0], axis[:, 2] = e[:, 2], -e[:, 0]
+            else:
+                axis[:, 0], axis[:, 1] = -e[:, 1], e[:, 0]
+            p0 = np.einsum("ij,ij->i", v0, axis)
+            p1 = np.einsum("ij,ij->i", v1, axis)
+            p2 = np.einsum("ij,ij->i", v2, axis)
+            rad = half * np.abs(axis).sum(axis=1)
+            hit &= ~((np.minimum(np.minimum(p0, p1), p2) > rad + eps) | (np.maximum(np.maximum(p0, p1), p2) < -rad - eps))
+    return hit
+
+
+NEIGHBOURS = None
+
+
+def surface_voxels(vertices, faces, voxel_size, max_steps=64, chunk=1_500_000):
+    """-> (coords (M, 3) int, origin (3,)): every voxel a triangle of the mesh touches, as open3d's
+    VoxelGrid.create_from_triangle_mesh finds them. Each triangle is sampled on a barycentric grid finer than
+    half a voxel (at most `max_steps` steps along an edge); the voxels of its samples and their neighbours are
+    then kept where the triangle touches the voxel's box."""
+    import numpy as np
+    global NEIGHBOURS
+    if NEIGHBOURS is None:
+        NEIGHBOURS = np.stack(np.meshgrid([-1, 0, 1], [-1, 0, 1], [-1, 0, 1], indexing="ij"), -1).reshape(-1, 3)
+    v = np.asarray(vertices, dtype=np.float64)
+    f = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
+    size = float(voxel_size)
+    origin = v.min(axis=0) - size / 2
+    a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
+    longest = np.max(np.stack([np.linalg.norm(b - a, axis=1), np.linalg.norm(c - b, axis=1),
+                               np.linalg.norm(a - c, axis=1)]), axis=0)
+    steps = np.clip(np.ceil(longest / (size * 0.5)), 1, max_steps).astype(np.int64)
+    found = [np.floor((v - origin) / size).astype(np.int64)]
+    dims = np.floor((v.max(axis=0) - origin) / size).astype(np.int64) + 3          # cells from 1, a border each side
+    offsets = (NEIGHBOURS[:, 0] * dims[1] + NEIGHBOURS[:, 1]) * dims[2] + NEIGHBOURS[:, 2]
+    for n in np.unique(steps):
+        tri = np.nonzero(steps == n)[0]
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+        keep = (i + j) <= n
+        u, w = (i[keep] / n)[None, :, None], (j[keep] / n)[None, :, None]
+        per = u.shape[1] * 4
+        step = max(1, chunk // per)
+        for lo in range(0, len(tri), step):
+            t = tri[lo:lo + step]
+            aa, bb, cc = a[t][:, None, :], b[t][:, None, :], c[t][:, None, :]
+            pts = aa + (bb - aa) * u + (cc - aa) * w
+            cells = np.floor((pts - origin) / size).astype(np.int64) + 1                # (T, P, 3), from 1
+            rows = np.repeat(np.arange(len(t)), cells.shape[1])
+            cells = cells.reshape(-1, 3)
+            key = (rows * dims[0] + cells[:, 0]) * dims[1] + cells[:, 1]
+            key = np.unique(key * dims[2] + cells[:, 2])                              # a triangle's own cells
+            # ... and their neighbours, one test per (triangle, voxel).
+            key = np.unique((key[:, None] + offsets[None, :]).ravel())
+            cand = np.stack([key // (dims[1] * dims[2]) % dims[0], key // dims[2] % dims[1], key % dims[2]], 1) - 1
+            rows = key // (dims[0] * dims[1] * dims[2])
+            centre = origin + (cand + 0.5) * size
+            ok = triangles_touch_boxes(a[t][rows], b[t][rows], c[t][rows], centre, size / 2)
+            found.append(cand[ok])
+    coords = np.unique(np.concatenate(found), axis=0)
+    return np.maximum(coords, 0), origin
+
+
+def has_open3d():
+    try:
+        import open3d  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def voxels_without_open3d(asset_cls, voxel_cls):
+    """Put the numpy voxels in place of SkinTokens' Asset.voxel (same arguments and the same sizing)."""
+    import numpy as np
+
+    def voxel(self, resolution=128, voxel_size=None):
+        if self.vertices is None:
+            raise ValueError("do not have vertices")
+        if self.faces is None:
+            raise ValueError("do not have faces")
+        if voxel_size is None:
+            # As SkinTokens sizes it (its spread per vertex, axis=1), so the grid is the one it would make.
+            voxel_size = (self.vertices.max(axis=1) - self.vertices.min(axis=1)).max() / resolution
+        coords, origin = surface_voxels(self.vertices, self.faces, voxel_size)
+        return voxel_cls(origin=np.asarray(origin), voxel_size=voxel_size, coords=coords)
+
+    asset_cls.voxel = voxel
+
+
 def check_repo(repo):
     for rel in (CKPT, VAE_CKPT, os.path.join(LLM_DIR, "config.json")):
         if not os.path.isfile(os.path.join(repo, rel)):
@@ -246,6 +363,11 @@ def rig(a):
     from src.model.tokenrig import TokenRig
     from src.data.vertex_group import voxel_skin
     from src.rig_package.parser.bpy import BpyParser, transfer_rigging
+    if not has_open3d():
+        from src.rig_package.info.asset import Asset
+        from src.rig_package.info.voxel import Voxel
+        voxels_without_open3d(Asset, Voxel)
+        say("== open3d does not import here: the voxels come from the viewer's own step")
 
     t0 = time.time()
     model = TokenRig.load_from_system_checkpoint(checkpoint_path=CKPT).to(dev)

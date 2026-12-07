@@ -465,6 +465,28 @@ class RigToolsBrowserTests(unittest.TestCase):
         box.locator("button.rd-go").click()
         box.wait_for(state="detached", timeout=30000)
 
+    def test_motion_from_text_on_an_imported_skeleton_adds_the_controls_first(self):
+        """Sebastian 2026-12-07: an imported FBX with bones, no controls - the AI motion entries were off and only
+        said "Not for what is selected". Now they add the controls and go on; a model without bones says why."""
+        pg = self.page()
+        try:
+            pg.evaluate(OPEN, ["hero.glb", "Hero"])
+            before = pg.evaluate("() => window.__panel.previzScene().items.some((it) => it.kind === 'control')")
+            pg.evaluate("() => window.__panel.setFrame(0)")
+            self._menu(pg, "Generate motion from text")
+            self._go(pg, "Motion from text (Kimodo)", {"textarea": "A person waves."})
+            after = pg.evaluate("() => window.__panel.previzScene().items.filter((it) => it.kind === 'control').length")
+            entries = pg.evaluate("""() => { const P = window.__panel, e = P._previzRigMenuEntries();
+                return Object.fromEntries(e.filter((x) => x && x.label).map((x) => [x.label, [!!x.disabled, x.title || '']])); }""")
+        finally:
+            pg.close()
+        self.assertFalse(before)
+        self.assertGreater(after, 10)
+        self.assertEqual([b["prompt"] for k, b in self.requests if k == "motion"], ["A person waves."])
+        self.assertFalse(entries["Generate motion from text…"][0])
+        self.assertFalse(entries["Motion from video…"][0])
+        self.assertEqual(self.errors, [])
+
     def test_install_from_the_auto_rig_dialog(self):
         """Not set up: Auto-rig… shows the install command to run; Check again opens Auto-rig once it is set up.
         The viewer never runs the installer itself (the registry's standards forbid pip at run time)."""

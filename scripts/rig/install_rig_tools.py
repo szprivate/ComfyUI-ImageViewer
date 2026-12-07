@@ -297,9 +297,13 @@ def install_unirig(root, python, cuda, flash_wheel, sysname):
         else:
             run([py, "-m", "pip", "install", "torch", "torchvision", "--index-url", TORCH_INDEX.format(cuda="cpu")])
             device = "cpu"
+        if sysname == "mac":
+            reqs = mac_requirements(reqs)
         run([py, "-m", "pip", "install", *reqs, "psutil"])
         install_shims(py)
         run([py, "-m", "pip", "install", *PINS])
+        if sysname == "mac" and any(r.lower().startswith("open3d") for r in reqs):
+            mac_open3d(py, "UniRig")
         return {"python": py, "repo": repo, "device": device,
                 "env": {"UNIRIG_DEVICE": device, "PYTORCH_ENABLE_MPS_FALLBACK": "1"}}
 
@@ -368,6 +372,37 @@ SKINTOKENS_IMPORTS = ("scipy", "requests", "numpy", "trimesh", "open3d", "bpy", 
                       "diffusers.models.normalization:LayerNorm", "lightning", "omegaconf", "einops", "tqdm", "box", "addict", "fast_simplification")
 
 
+# open3d 0.20's macOS wheel links Homebrew's libusb (/opt/homebrew/opt/libusb/lib/libusb-1.0.0.dylib) and will not
+# import on a Mac without it (Sebastian's Mac, 2026-12-07); 0.19's universal2 wheel links nothing from Homebrew and
+# still takes numpy 2. SkinTokens uses open3d only to voxelize for its weight smoothing, UniRig as a fallback voxelizer.
+MAC_OPEN3D = "open3d<0.20"
+
+
+def mac_requirements(reqs):
+    """A Mac's copy of a requirements list: open3d held below 0.20 (see MAC_OPEN3D)."""
+    return [MAC_OPEN3D if re.split(r"[<>=!~\[ ;]", r, 1)[0].lower() == "open3d" else r for r in reqs]
+
+
+OPEN3D_CHECK = """
+try:
+    import open3d
+    print("== open3d", open3d.__version__, "imports", flush=True)
+except Exception as e:
+    print("!! open3d does not import:", type(e).__name__, str(e).splitlines()[0], flush=True)
+    raise SystemExit(1)
+"""
+
+
+def mac_open3d(py, tool):
+    """True when open3d imports in `py`. On a Mac open3d is optional: a failure is said, with what to do, and the
+    install goes on (SkinTokens then voxelizes with the viewer's own numpy step, UniRig keeps pyrender's)."""
+    if subprocess.call([py, "-c", OPEN3D_CHECK]) == 0:
+        return True
+    print(f"!! {tool} goes on without open3d. Its voxel step uses the viewer's stand-in instead. To get open3d "
+          f"itself: `brew install libusb` (Homebrew), or `{py} -m pip install \"{MAC_OPEN3D}\"`.", flush=True)
+    return False
+
+
 def skintokens_requirements(repo):
     """SkinTokens' requirements, less what the viewer does not run (its Gradio demo and the bpy server),
     plus what its code imports that only gradio pulled in."""
@@ -395,8 +430,9 @@ print("== SkinTokens' modules import", flush=True)
 """
 
 
-def check_skintokens(py):
-    run([py, "-c", SKINTOKENS_CHECK, *SKINTOKENS_IMPORTS])
+def check_skintokens(py, optional=()):
+    """Every module SkinTokens' runner needs imports; `optional` ones (open3d on a Mac) are checked apart."""
+    run([py, "-c", SKINTOKENS_CHECK, *[m for m in SKINTOKENS_IMPORTS if m not in optional]])
 
 
 def recent_torch(w):
@@ -436,9 +472,15 @@ def install_skintokens(root, python, cuda, flash_wheel, sysname):
             run([py, "-m", "pip", "install", "torch", "torchvision"])
         else:
             run([py, "-m", "pip", "install", "torch", "torchvision", "--index-url", TORCH_INDEX.format(cuda="cpu")])
+        if sysname == "mac":
+            reqs = mac_requirements(reqs)
         run([py, "-m", "pip", "install", *reqs, "hf_xet"])
         install_shims(py)
-        check_skintokens(py)
+        if sysname == "mac":
+            check_skintokens(py, optional=("open3d",))
+            mac_open3d(py, "SkinTokens")
+        else:
+            check_skintokens(py)
         download_skintokens(py, repo)
         return {"python": py, "repo": repo, "device": device,
                 "env": {"SKINTOKENS_DEVICE": device, "PYTORCH_ENABLE_MPS_FALLBACK": "1"}}
@@ -610,23 +652,40 @@ def main():
             json.dump(cfg, fh, indent=2)
         print(f"== written {path}", flush=True)
 
+    failed = []
+
+    def step(name, fn):
+        """One tool. With --only its failure stops the run as before; in a run of every tool it is said and
+        the next tool still goes in (a Mac whose UniRig failed still gets Kimodo, 2026-12-07)."""
+        if a.only:
+            return fn()
+        try:
+            return fn()
+        except (subprocess.CalledProcessError, SystemExit, OSError) as e:
+            why = e.code if isinstance(e, SystemExit) else e
+            print(f"!! {name} did not install: {why}", flush=True)
+            print(f"   The other tools go on; to try {name} again: --only {name.lower()}", flush=True)
+            failed.append(name)
+            return None
+
+    def keep(tool, got):
+        if got:
+            cfg[tool] = got
+            save()
+
     if a.only in (None, "unirig"):
-        cfg["unirig"] = install_unirig(root, a.python, cuda, a.flash_attn_wheel, sysname)
-        save()
+        keep("unirig", step("UniRig", lambda: install_unirig(root, a.python, cuda, a.flash_attn_wheel, sysname)))
     if a.only == "skintokens":
-        cfg["skintokens"] = install_skintokens(root, a.python, cuda, a.flash_attn_wheel, sysname)
-        save()
+        keep("skintokens", install_skintokens(root, a.python, cuda, a.flash_attn_wheel, sysname))
     elif a.only is None:
         ok, why = skintokens_in_full_run(cuda, sysname)
         if ok:
-            cfg["skintokens"] = install_skintokens(root, a.python, cuda, a.flash_attn_wheel, sysname)
-            save()
+            keep("skintokens", step("SkinTokens", lambda: install_skintokens(root, a.python, cuda, a.flash_attn_wheel, sysname)))
         else:
             print(f"== SkinTokens left out ({why}); --only skintokens installs it anyway", flush=True)
     if a.only in (None, "kimodo"):
-        cfg["kimodo"] = install_kimodo(root, a.python, cuda, a.kimodo_model, sysname)
-        save()
-    if a.only in (None, "kimodo", "kimodo-text"):
+        keep("kimodo", step("Kimodo", lambda: install_kimodo(root, a.python, cuda, a.kimodo_model, sysname)))
+    if a.only in (None, "kimodo", "kimodo-text") and "Kimodo" not in failed:
         if not (cfg.get("kimodo") or {}).get("python"):
             raise SystemExit("!! Kimodo is not set up yet: run with --only kimodo first")
         try:
@@ -638,12 +697,13 @@ def main():
             print("!! Kimodo's text encoder did not download: Kimodo will try Hugging Face on its first run "
                   "(rerun with --only kimodo-text).", flush=True)
     if a.only in (None, "posetrack"):
-        cfg["posetrack"] = install_posetrack(root, a.python, a.pose_model)
-        save()
+        keep("posetrack", step("Posetrack", lambda: install_posetrack(root, a.python, a.pose_model)))
     base = (cfg.get("kimodo") or {}).get("text_encoder_base")
     if base and base != "meta-llama/Meta-Llama-3-8B-Instruct":
         print(f"   Kimodo's Llama 3 weights are {base}'s copy. Once Meta grants you access: "
               "--only kimodo-text --llama meta.")
+    if failed:
+        raise SystemExit(f"!! Not set up: {', '.join(failed)} (see above). The rest is ready.")
 
 
 if __name__ == "__main__":
