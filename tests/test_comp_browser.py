@@ -1185,7 +1185,7 @@ class CompBrowserTests(unittest.TestCase):
         self.assertEqual(pg.evaluate(f"() => {ED}.node('{rid}').write || 'rgba'"), "rgba")
         self.assertEqual(self.errors, [])
 
-    def test_roto_points_selected_go_with_delete_and_premult_starts_off(self):
+    def test_roto_points_selected_go_with_delete_and_premult_starts_on(self):
         pg = self.page()
         self.new_comp(pg)
         ED = self.ED
@@ -1197,7 +1197,7 @@ class CompBrowserTests(unittest.TestCase):
                     keyframes: {{ '0': P, '10': P.map((p) => ({{ x: p.x + 0.05, y: p.y }})) }} }}] }};
             e.select([r.id]); return r.id; }}""")
         pg.wait_for_timeout(400)
-        self.assertEqual(pg.evaluate(f"() => {ED}.node('{rid}').premult"), "off")
+        self.assertEqual(pg.evaluate(f"() => {ED}.node('{rid}').premult"), "on")
         self.assertEqual(pg.evaluate("() => __panel._toolState.active"), "roto")
         pg.evaluate("() => { __panel._roto.selLayer = 0; __panel._roto.selPts = new Set([1, 2]); }")
         # Over the node graph the key is the graph's: the points stay.
@@ -1218,6 +1218,30 @@ class CompBrowserTests(unittest.TestCase):
         pg.keyboard.press("Backspace")
         pg.wait_for_timeout(300)
         self.assertEqual(pg.evaluate(f"() => {ED}.node('{rid}').roto.layers.length"), 0)
+        self.assertEqual(self.errors, [])
+
+    def test_a_new_roto_on_a_plate_cuts_it_out_and_writes_its_alpha(self):
+        # Sebastian 2026-12-06: "the roto node doesn't output any alpha at all anymore" (premult off by default left
+        # the plate's colour uncut, so the picture and a Merge over it showed the whole plate).
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        rid = pg.evaluate(f"""(file) => {{ const e = {ED}; e.comp().format.width = 160; e.comp().format.height = 90;
+            e.select([]); const rd = e.addNode('read', {{ file }}); e.select([rd.id]);
+            const P = [[0.1, 0.1], [0.3, 0.1], [0.3, 0.9], [0.1, 0.9]].map(([x, y]) => ({{ x, y }}));
+            const r = e.addNode('roto');
+            r.roto = {{ version: 1, global: {{ invert: false, blur: 0, dilate: 0, feather: 0 }},
+                layers: [{{ id: 'a', name: 'Shape', visible: true, mode: 'union', points: P }}] }};
+            e.refresh(); e.view(r.id); return r.id; }}""", self.png)
+        self.assertEqual(pg.evaluate(f"() => {ED}.node('{rid}').premult"), "on")
+        pg.wait_for_timeout(1200)
+        inside, outside = self.pixel(pg, 0.2, 0.5), self.pixel(pg, 0.4, 0.5)
+        self.assertGreater(inside[0], 200, inside)            # the plate inside the shape
+        self.assertLess(outside[0], 10, outside)              # cut away outside it
+        self.pick_chan(pg, "alpha")
+        pg.wait_for_timeout(400)
+        self.assertGreater(self.pixel(pg, 0.2, 0.5)[0], 200)   # the shape is the alpha
+        self.assertLess(self.pixel(pg, 0.4, 0.5)[0], 10)
         self.assertEqual(self.errors, [])
 
     def test_a_drag_lays_out_the_selection_and_y_stroke_cuts_wires(self):
