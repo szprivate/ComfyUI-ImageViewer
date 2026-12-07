@@ -42,6 +42,8 @@ function shade(hex, index) {
 }
 // How far a tangent handle reaches, as a share of the frame range on screen.
 const HANDLE_SPAN = 0.06;
+/** Above this many selected keys only the clicked key draws its tangent handles. */
+const MAX_HANDLE_KEYS = 2000;
 
 /**
  * Make a Curve Editor in `host`. `st` holds everything this editor keeps of its own (the viewer itself
@@ -668,6 +670,12 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         wrap.querySelectorAll(".kf-dot, .kf-tan, .kf-tan-line").forEach((d) => d.remove());
         const doc = wrap.ownerDocument;
         const drawn = [];
+        // Looked up per dot: a Set, not a scan of the selection (all keys of a rig).
+        const selIds = new Set(selList().map(selId));
+        // Handles for every selected key up to a sane count; past it only the
+        // key that was clicked shows them (a tangent drag still turns them all).
+        const p = st._previzCurveKey;
+        const allHandles = selIds.size <= MAX_HANDLE_KEYS;
 
         for (const ch of g.lines) {
             const item = ch.item;
@@ -675,7 +683,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
                 const val = S.componentOf(k.v, ch.axis);
                 const dot = doc.createElement("div");
                 const me = { id: item.id, prop: ch.prop, axis: ch.axis, f: k.f };
-                const chosen = isSel(me);
+                const chosen = selIds.has(selId(me));
                 if (chosen) drawn.push(me);
                 dot.className = "kf-dot" + (chosen ? " chosen" : "");
                 dot.style.left = g.X(k.f) + "%";
@@ -698,7 +706,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
                 };
                 wrap.append(dot);
 
-                if (chosen) layoutTangents(item, ch, k, g);
+                if (chosen && (allHandles || (p && selId(p) === selId(me)))) layoutTangents(item, ch, k, g);
             }
         }
         // What is selected but no longer on screen (another object picked, a

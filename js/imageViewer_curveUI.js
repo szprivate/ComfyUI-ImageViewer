@@ -109,6 +109,20 @@ export function svgLine(svg, attrs) {
     return n;
 }
 
+// The graph's box, measured once per run of code. Asking the browser for it
+// after every appended arm forces a fresh layout each time, so thousands of
+// selected keys (Ctrl+A on a whole rig) froze the page for minutes.
+const _rects = new WeakMap();
+function wrapRect(wrap) {
+    let r = _rects.get(wrap);
+    if (!r) {
+        r = wrap.getBoundingClientRect();
+        _rects.set(wrap, r);
+        queueMicrotask(() => _rects.delete(wrap));
+    }
+    return r;
+}
+
 /**
  * The arm from a key at (x1, y1) to its handle at (x2, y2), both in percent of
  * the graph. A rotated div rather than an SVG line: the SVG is stretched to the
@@ -117,7 +131,7 @@ export function svgLine(svg, attrs) {
 export function tangentArm(wrap, x1, y1, x2, y2, color) {
     const l = wrap.ownerDocument.createElement("div");
     l.className = "kf-tan-line";
-    const rect = wrap.getBoundingClientRect();
+    const rect = wrapRect(wrap);
     const dx = ((x2 - x1) / 100) * (rect.width || 1);
     const dy = ((y2 - y1) / 100) * (rect.height || 1);
     l.style.left = x1 + "%";

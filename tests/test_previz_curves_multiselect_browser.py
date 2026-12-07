@@ -371,6 +371,37 @@ class CurveMultiSelectTests(unittest.TestCase):
         finally:
             pg.close()
 
+    def test_select_all_on_a_whole_rig_stays_quick(self):
+        """Sebastian 2026-12-07: Ctrl+A on every key of a character rig froze the Curve Editor.
+        Each tangent arm measured the graph after the last one was appended (a fresh layout per
+        key, minutes for a rig) and each dot scanned the whole selection."""
+        pg = self._page()
+        try:
+            n = pg.evaluate("""async () => {
+              const P = window.__panel;
+              const ids = [P.previzSelectedItem().id];
+              for (let c = 0; c < 7; c++) {
+                await P.previzAddPrimitive('box');
+                const it = P.previzSelectedItem(); ids.push(it.id);
+                for (let f = 0; f < 40; f++) { P.setFrame(f); P.previzKeyAll('position'); P.previzKeyAll('rotation'); }
+                for (const p of ['position', 'rotation']) for (const k of it.tracks[p]) k.v = [Math.sin(k.f / 5 + c), k.f / 9, c];
+              }
+              ids.forEach((id, i) => P.previzSelect(id, { add: i > 0 }));
+              P.previzRefreshCurves();
+              return P.curvesPanel.querySelectorAll('.kf-dot').length;
+            }""")
+            self.assertGreater(n, 1500)
+            t = time.time()
+            got = pg.evaluate("() => window.__panel.previzCurveSelectAll()")
+            took = time.time() - t
+            self.assertEqual(got, n)
+            self.assertLess(took, 5.0)
+            st = pg.evaluate(STATE)
+            self.assertEqual(st["sel"], n)
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
+
 
 if __name__ == "__main__":
     unittest.main()
