@@ -475,6 +475,8 @@ class RigToolsBrowserTests(unittest.TestCase):
             take.uncheck()
             off = box.evaluate(state)
             take.check()
+            # Start unticked: no pose of the character goes to Kimodo (only where it stands and faces).
+            box.locator('.rd-row:has(.rd-label:text-is("Start")) input[type=checkbox]').uncheck()
             box.locator("textarea").first.fill("A person walks forward.")
             box.locator("button.rd-go").click()
             box.wait_for(state="detached", timeout=30000)
@@ -488,6 +490,8 @@ class RigToolsBrowserTests(unittest.TestCase):
         self.assertEqual(off["layer"], [False, False], "Take unticked: the Layer box is back")
         self.assertEqual(landed["tracks"], ["AI takes"])
         self.assertEqual(landed["layers"], 0, "a take landed as a clip makes no layer")
+        sent = [b for k, b in self.requests if k == "motion"][-1]
+        self.assertEqual(sent["keys"], [], "Start unticked: the first frame's pose is not a constraint")
         self.assertEqual(self.errors, [])
 
     def _menu(self, pg, label):
