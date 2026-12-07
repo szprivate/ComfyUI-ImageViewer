@@ -637,6 +637,17 @@ export function seedDefaultCameras(scene) {
     return scene;
 }
 
+/**
+ * Whether the scene holds nothing but its default view cameras - what "an empty
+ * scene" means since every scene is seeded with them (2026-11-22). The first
+ * model into such a scene is what the view should frame; testing
+ * `items.length === 0` never held any more, so a Mixamo character dropped in
+ * stayed unframed, 100x too big around the camera (Sebastian 2026-12-06).
+ */
+export function isEmptyScene(scene) {
+    return !(scene && scene.items || []).some((it) => it && !(it.kind === "camera" && it.view));
+}
+
 export function itemById(scene, id) {
     if (!scene || !id) return null;
     return (scene.items || []).find((it) => it && it.id === id) || null;
