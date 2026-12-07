@@ -681,7 +681,7 @@ test("channel rules: names, lists, a write into one channel or a layer, the Roto
     [img] = CH.rotoWrite(Float64Array.from([0.5]), 1, 1, src, {}, "rgba", true);
     assert.deepEqual(Array.from(img.data).map((v) => +v.toFixed(3)), [0.4, 0.3, 0.2, 0.5]);
     [img] = CH.rotoWrite(Float64Array.from([0.5]), 1, 1, src, {}, "rgba", false);
-    assert.deepEqual(Array.from(img.data).map((v) => +v.toFixed(3)), [0.8, 0.6, 0.4, 0.5], "premult off: the colour stays, the matte is the alpha");
+    assert.deepEqual(Array.from(img.data).map((v) => +v.toFixed(3)), [0.9, 0.8, 0.7, 1], "premult off: the white shape is drawn over what comes in, all four channels");
     [img, ex] = CH.rotoWrite(Float64Array.from([0.5]), 1, 1, src, {}, "mask.a", false);
     assert.deepEqual(Array.from(img.data).map((v) => +v.toFixed(3)), [0.8, 0.6, 0.4, 1]);
     assert.equal(ex["mask.a"][0], 0.5);

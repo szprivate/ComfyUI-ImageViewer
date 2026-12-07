@@ -295,7 +295,7 @@ export const NODE_TYPES = {
     roto: { label: "Roto", cat: "Draw", inputs: ["src"], params: {
         roto: { kind: "roto", def: null, help: "The shapes: drawn and edited on the picture with the viewer's Roto tool" },
         write: { kind: "target", def: "rgba", label: "channel", help: "What it writes into: rgba (its whole picture, as before), one channel, or a layer (its r g b a); the rest of what comes in passes" },
-        premult: { kind: "enum", def: "off", choices: ["on", "off"], help: "on: what comes in is multiplied by the matte (cut out); off (the default): it stays as it is, the matte only written" },
+        premult: { kind: "enum", def: "off", choices: ["on", "off"], help: "on: what comes in is multiplied by the matte (cut out); off (the default): the white shape is drawn over it, into the channels output picks" },
     } },
     paint: { label: "Paint", cat: "Draw", inputs: ["src", "reveal"], params: {
         strokes: { kind: "strokes", def: [], help: "The strokes: painted on the picture while this node is in the Parameters panel" },

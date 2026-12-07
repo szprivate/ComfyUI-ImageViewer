@@ -1241,6 +1241,40 @@ class CompBrowserTests(unittest.TestCase):
         self.assertEqual(pg.evaluate(f"() => {ED}.node('{rid}').roto.layers.length"), 0)
         self.assertEqual(self.errors, [])
 
+    def test_a_new_roto_on_a_plate_draws_its_shape_into_the_channels_picked(self):
+        # Sebastian 2026-12-06: "the roto node doesn't output any alpha at all anymore"; 2026-12-07: premult stays
+        # off by default, "but the shape should still be drawn into the channels that are selected".
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        rid = pg.evaluate(f"""(file) => {{ const e = {ED}; e.comp().format.width = 160; e.comp().format.height = 90;
+            e.select([]); const rd = e.addNode('read', {{ file }}); e.select([rd.id]);
+            const P = [[0.1, 0.1], [0.3, 0.1], [0.3, 0.9], [0.1, 0.9]].map(([x, y]) => ({{ x, y }}));
+            const r = e.addNode('roto');
+            r.roto = {{ version: 1, global: {{ invert: false, blur: 0, dilate: 0, feather: 0 }},
+                layers: [{{ id: 'a', name: 'Shape', visible: true, mode: 'union', points: P }}] }};
+            e.refresh(); e.view(r.id); return r.id; }}""", self.png)
+        self.assertEqual(pg.evaluate(f"() => {ED}.node('{rid}').premult"), "off")
+        pg.wait_for_timeout(1200)
+        inside, outside = self.pixel(pg, 0.2, 0.5), self.pixel(pg, 0.4, 0.5)
+        self.assertTrue(all(v > 245 for v in inside[:3]), inside)          # the white shape, drawn over the plate
+        self.assertGreater(outside[0], 200, outside)                       # the plate as it is outside it
+        self.assertLess(outside[1], 60, outside)
+        self.pick_chan(pg, "alpha")
+        pg.wait_for_timeout(400)
+        self.assertGreater(self.pixel(pg, 0.2, 0.5)[0], 245)                # the shape is in the alpha
+        # Into the alpha only: the plate's colour stays inside the shape too.
+        pg.evaluate(f"() => {{ const e = {ED}; e.node('{rid}').write = 'a'; e.refresh(); }}")
+        self.pick_chan(pg, "rgba")
+        pg.wait_for_timeout(800)
+        inside = self.pixel(pg, 0.2, 0.5)
+        self.assertGreater(inside[0], 200, inside)
+        self.assertLess(inside[1], 60, inside)
+        self.pick_chan(pg, "alpha")
+        pg.wait_for_timeout(400)
+        self.assertGreater(self.pixel(pg, 0.2, 0.5)[0], 245)
+        self.assertEqual(self.errors, [])
+
     def test_a_drag_lays_out_the_selection_and_y_stroke_cuts_wires(self):
         pg = self.page()
         self.new_comp(pg)

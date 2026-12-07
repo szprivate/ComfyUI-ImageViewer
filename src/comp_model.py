@@ -3148,9 +3148,9 @@ def roto_write(m, src, sex, target, premult, defs=None):
             return P, ex
         if premult:
             return (src.astype(np.float64) * m[..., None]).astype(np.float32), ex
-        out = src.copy()
-        out[..., 3] = m
-        return out, ex
+        k = 1.0 - m.astype(np.float64)
+        out = m[..., None].astype(np.float64) + src.astype(np.float64) * k[..., None]
+        return out.astype(np.float32), ex
     base = src if src is not None else blank(w, h)
     if src is not None and premult:
         base = src.copy()

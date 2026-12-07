@@ -354,8 +354,8 @@ export function layersOf(names) {
 /**
  * The Roto node: matte ``m`` (w*h numbers) written into ``target`` of what comes in (``src`` - or nothing -
  * with its extras ``sex``). The shapes' own picture is white cut by the matte. "rgba": with an input, premult
- * on cuts it by the matte (all four), off keeps its colour and makes the matte its alpha; without one, the
- * white shapes. Any other target: the matte goes into it (writeTarget), and premult on multiplies what comes
+ * on cuts it by the matte (all four), off draws the white shapes over it (rgba = m + in x (1 - m)); without
+ * one, the white shapes. Any other target: the matte goes into it (writeTarget), and premult on multiplies what comes
  * in's rgb by the matte first.
  */
 export function rotoWrite(m, w, h, src, sex, target, premult, defs = null) {
@@ -369,7 +369,7 @@ export function rotoWrite(m, w, h, src, sex, target, premult, defs = null) {
         for (let i = 0; i < n; i++) {
             const v = m[i], j = i * 4;
             if (premult) { o[j] = s[j] * v; o[j + 1] = s[j + 1] * v; o[j + 2] = s[j + 2] * v; o[j + 3] = s[j + 3] * v; }
-            else { o[j] = s[j]; o[j + 1] = s[j + 1]; o[j + 2] = s[j + 2]; o[j + 3] = v; }
+            else { const k = 1 - v; o[j] = v + s[j] * k; o[j + 1] = v + s[j + 1] * k; o[j + 2] = v + s[j + 2] * k; o[j + 3] = v + s[j + 3] * k; }
         }
         return [out, ex];
     }

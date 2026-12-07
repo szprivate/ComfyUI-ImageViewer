@@ -58,8 +58,18 @@ class CompRoto(unittest.TestCase):
         kept, _ = M.normalize(c)
         self.assertEqual(M.node_by_id(kept, "Roto1")["premult"], "off")
         img = M.render_node(kept, "Roto1", 0)
-        self.assertGreater(float(img[2, 2, 0]), 0.99)    # outside the shape the colour stays
-        self.assertEqual(float(img[2, 2, 3]), 0.0)       # the matte is the alpha
+        self.assertGreater(float(img[2, 2, 0]), 0.99)    # outside the shape the input stays as it is
+        self.assertEqual(float(img[2, 2, 1]), 0.0)
+        # Sebastian 2026-12-07: premult off, yet the shape is drawn into the channels picked (rgba: white over it).
+        np.testing.assert_allclose(img[10, 20], [1, 1, 1, 1], atol=1e-6)
+        c["nodes"][0]["write"] = "a"
+        img = M.render_node(M.normalize(c)[0], "Roto1", 0)
+        np.testing.assert_allclose(img[10, 20], [1, 0, 0, 1], atol=1e-6)     # into the alpha only
+        c2 = comp(ROTO)
+        c2["nodes"][0]["premult"] = "off"
+        img = M.render_node(c2, "Roto1", 0)                                   # nothing in: the white shape
+        np.testing.assert_allclose(img[10, 20], [1, 1, 1, 1], atol=1e-6)
+        self.assertEqual(float(img[2, 2, 3]), 0.0)
 
     def test_no_shapes_is_an_empty_matte(self):
         for roto in (None, {"layers": []}):
