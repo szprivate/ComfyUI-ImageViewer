@@ -468,12 +468,16 @@ export const PrevizRigAIMixin = {
     },
 
     /** The Rig menu's entries for this file (inserted after the AI motion ones). */
-    previzRigAIEntries(modelId, { rigged, bones = rigged, aiWhy = () => undefined }) {
+    previzRigAIEntries(modelId, { rigged, bones = rigged, aiWhy = () => undefined, keyed = null }) {
+        // Restyle needs motion on the controls: off with fewer than two keyed frames.
+        const moving = !keyed || keyed.length >= 2;
         // A skeleton without controls yet (an imported FBX): the controls are made first (previzRigEnsure).
         const ensured = (fn) => async () => (await this.previzRigEnsure(modelId)) && fn();
         return [
             ...(this.previzPoseDialog ? [{ label: "Pose…", disabled: !bones, title: aiWhy(), run: ensured(() => this.previzPoseDialog(modelId)) }] : []),
-            { label: "Restyle motion…", disabled: !rigged, title: aiWhy("needs motion on its controls first: Rig › Add controls, then animate it"),
+            { label: "Restyle motion…", disabled: !rigged || !moving,
+              title: aiWhy("needs motion on its controls first: Rig › Add controls, then animate it")
+                  || (moving ? undefined : "Key or generate some motion on the character first."),
               run: () => this.previzRestyleDialog(modelId) },
             { label: "Motion from video…", disabled: !bones, title: aiWhy(), run: ensured(() => this.previzVideoMotionDialog(modelId)) },
             { label: "Lip sync from audio…", disabled: !modelId, run: () => this.previzLipSyncDialog(modelId) },

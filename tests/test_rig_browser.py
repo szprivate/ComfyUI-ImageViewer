@@ -402,7 +402,10 @@ class RigBrowserTests(unittest.TestCase):
         self.assertAlmostEqual(drag["during"][1] - drag["before"][1], 0.25, places=2)
         # Nothing selected, one character in the scene: the menu works on it.
         self.assertIn("AI in-between…", menu, menu)
-        self.assertFalse(menu["AI in-between…"])
+        self.assertFalse(menu["Generate motion from text…"])
+        # No keyed poses around the playhead: the in-between and restyle are greyed (off), not falsely on.
+        self.assertTrue(menu["AI in-between…"])
+        self.assertTrue(menu["Restyle motion…"])
         self.assertFalse(menu["Auto-rig…"])
         # Two menus: Rig builds the character, Animation moves it.
         self.assertIn("Auto-rig…", menus["rig"])

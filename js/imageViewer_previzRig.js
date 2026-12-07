@@ -488,6 +488,11 @@ export const PrevizRigMixin = {
         const aiWhy = (rigNeed = null) => (!model ? "Select a character first (a model with a skeleton)."
             : !bones ? `${model.name} has no skeleton yet: Rig › Auto-rig… first.`
             : !rigged && rigNeed ? `${model.name} ${rigNeed}.` : undefined);
+        // Keyed frames on the controls: the in-between needs one at or before the playhead and
+        // one after it, a restyle needs motion (two keyed frames or more).
+        const keyed = rigged && this.previzRigKeyedFrames ? this.previzRigKeyedFrames(modelId) : [];
+        const now = Math.round(this.currentFrame || 0);
+        const between = keyed.some((f) => f <= now) && keyed.some((f) => f > now);
         const entries = [
             { label: model ? `Add controls to ${model.name}` : "Add controls", disabled: !bones,
               run: () => this.previzRigCharacter(modelId) },
@@ -506,13 +511,16 @@ export const PrevizRigMixin = {
               disabled: !ik, run: () => this.previzRigSwitchIkFk(sel.id) },
             { label: "Bake file's animation to controls", disabled: !rigged, run: () => this.previzRigBakeClip(modelId) },
             "-",
-            { label: "AI in-between…", disabled: !rigged, title: aiWhy("needs keyed poses on its controls: Rig › Add controls, key two poses"),
+            // Off until it can run: keyed poses on the controls before and after the playhead.
+            { label: "AI in-between…", disabled: !rigged || !between,
+              title: aiWhy("needs keyed poses on its controls: Rig › Add controls, key two poses")
+                  || (between ? undefined : "Put the playhead between two keyed poses of the character."),
               run: () => this.previzMotionDialog && this.previzMotionDialog(modelId, "inbetween") },
             // A character with a skeleton but no controls yet (an imported FBX) gets them first, then the dialog.
             { label: "Generate motion from text…", disabled: !bones, title: aiWhy(),
               run: async () => (await this.previzRigEnsure(modelId)) && this.previzMotionDialog && this.previzMotionDialog(modelId, "text") },
             { label: "Clean up feet", disabled: !rigged, run: () => this.previzRigCleanFeet && this.previzRigCleanFeet(modelId) },
-            ...(this.previzRigAIEntries ? this.previzRigAIEntries(modelId, { rigged, model, bones, aiWhy }) : []),
+            ...(this.previzRigAIEntries ? this.previzRigAIEntries(modelId, { rigged, model, bones, aiWhy, keyed }) : []),
             "-",
             { label: "Add motion from file…", disabled: !bones, run: () => this.previzAddMotionDialog && this.previzAddMotionDialog(modelId) },
             { label: "Export FBX…", disabled: !bones, run: () => this.previzExportCharacter && this.previzExportCharacter(modelId, "fbx") },

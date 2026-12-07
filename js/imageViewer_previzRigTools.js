@@ -492,10 +492,26 @@ export const PrevizRigToolsMixin = {
                     const ls = el("label", "rd-sub"); ls.append(start, " Start from the pose on the first frame");
                     rows.push(row("Start", ls));
                     // A take as a clip of the Clip Sequencer (imageViewer_previzClips.js) instead of keys.
-                    asClip = Object.assign(el("input"), { type: "checkbox", checked: !!this._rigTakeAsClip });
+                    // Off (greyed) when the scene has no Clip Sequencer to land it in.
+                    const canClip = typeof this.previzClipsLandTake === "function";
+                    asClip = Object.assign(el("input"), { type: "checkbox", checked: canClip && !!this._rigTakeAsClip, disabled: !canClip });
                     const lc = el("label", "rd-sub"); lc.append(asClip, " Land as a clip in the Clip Sequencer (each take a clip you can blend, loop and compare)");
+                    if (!canClip) lc.title = "This 3D space has no Clip Sequencer";
                     rows.push(row("Take", lc));
                 }
+                // Options that cannot apply are greyed instead of looking switched on:
+                // a take landed as a clip is not keyed on a layer, so the Layer box is off then.
+                const sync = () => {
+                    if (onLayer) {
+                        const off = !!(asClip && asClip.checked);
+                        onLayer.box.disabled = off;
+                        onLayer.label.classList.toggle("rd-off", off);
+                        onLayer.label.title = off ? "A take landed as a clip goes on the Clip Sequencer, not on a layer" : "";
+                    }
+                    if (asClip) asClip.parentNode.classList.toggle("rd-off", asClip.disabled);
+                };
+                if (asClip) asClip.addEventListener("change", sync);
+                sync();
                 return rows;
             },
             note: mode === "inbetween"
@@ -505,12 +521,13 @@ export const PrevizRigToolsMixin = {
                 const out = await this.previzRigGenerateMotion(modelId, {
                     mode, prompt: prompt.value, from: Number(from.value), to: Number(to.value),
                     seed: seed.value === "" ? null : Number(seed.value), feet: feet.checked, fromPose: !start || start.checked,
-                    layer: onLayer && onLayer.box.checked ? "new" : null,
+                    // (The dialog disables every field while it runs: read the choices, not `disabled`.)
+                    layer: onLayer && onLayer.box.checked && !(asClip && asClip.checked) ? "new" : null,
                     asClip: !!(asClip && asClip.checked),
                     progress: (line) => progress(0.5, 1, line),
                 });
                 if (!out.ok) return { ok: false, message: out.message };
-                if (asClip) this._rigTakeAsClip = asClip.checked;
+                if (asClip && typeof this.previzClipsLandTake === "function") this._rigTakeAsClip = asClip.checked;
                 notice("success", mode === "inbetween" ? "In-between generated" : "Motion generated",
                     out.clip ? `${out.frames} frames, a clip on the Clip Sequencer's “${out.clip}” track.`
                              : `${out.frames} frames keyed on ${model.name} (${out.keys} keys).`);
