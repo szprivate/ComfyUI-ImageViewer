@@ -232,6 +232,32 @@ class FbxImportBrowserTests(unittest.TestCase):
         self.assertTrue(drawn["loaded"], drawn)
         self.assertTrue(drawn["drawn"], drawn)
 
+    def test_file_import_model_asks_for_the_picked_file_where_any_allowed_folder_is_served(self):
+        # Sebastian 2026-12-07: File > Import Model of a Mixamo FBX on the Mac drew
+        # nothing and the Outliner showed "!", while a File Browser drop worked. The
+        # picked path went to raw_view (temp and output only) and answered 403.
+        pg = self.page()
+        try:
+            asked = pg.evaluate("""async () => {
+              const P = window.__panel;
+              const { app } = await import('/scripts/app.js');
+              app.graph.nodes = app.graph.nodes || []; app.graph.links = app.graph.links || {};
+              P.setViewerToggleState(true);
+              await P.spaceOpen('3d');
+              P._selectedBrowserFiles = () => [{ path: '/Users/me/Downloads/char.fbx', name: 'char.fbx', kind: 'model' }];
+              const urls = [];
+              const view = P._modelView(), was = view.hooks.srcUrl;
+              view.hooks.srcUrl = (src) => { const u = was(src); urls.push(u); return u; };
+              await P.previzImportModel();
+              const item = P.previzScene().items.filter((it) => it.kind === 'model').pop();
+              return { external: item.src.external, urls };
+            }""")
+        finally:
+            pg.close()
+        self.assertTrue(asked["external"], asked)
+        self.assertTrue(any("/imageviewer/view_file?" in u for u in asked["urls"]), asked)
+        self.assertFalse(any("/imageviewer/raw_view?" in u for u in asked["urls"]), asked)
+
 
 if __name__ == "__main__":
     unittest.main()
