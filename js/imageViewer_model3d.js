@@ -1213,6 +1213,11 @@ export class Model3DView {
             const name = decodeURIComponent(u.slice(RES_PREFIX.length));
             return (this.hooks.resolveResource && this.hooks.resolveResource(name, frame)) || u;
         });
+        // An FBX's textures (a Mixamo character's are embedded, 2-4k each) are decoded AFTER the model is
+        // in the scene, and the view draws only when asked: without a frame on their arrival the model
+        // stayed black until the view was moved (Sebastian 2026-12-06).
+        manager.onProgress = () => this.requestRender();
+        manager.onLoad = () => this.requestRender();
 
         if (format === "obj") {
             const group = new OBJLoader(manager).parse(await res.text());

@@ -503,7 +503,7 @@ export const PrevizMixin = {
         const scene = this.previzScene();
         if (!scene || !items || !items.length) return 0;
         this.previzSnapshot(items.length > 1 ? "add models" : "add model");
-        const wasEmpty = scene.items.length === 0;
+        const wasEmpty = S.isEmptyScene(scene);
         let added = 0;
         for (const it of items) {
             const src = await this._previzSrcFor(it);
@@ -512,18 +512,29 @@ export const PrevizMixin = {
             item.name = S.uniqueName(scene, item.name);
             scene.items.push(item);
             this._previzSelection = item.id;
-            // An FBX says what its unit is: once it has loaded, one in centimetres is scaled to metres.
-            if (/\.fbx$/i.test(String(src.path || src.filename || src.url || src.name || ""))) {
-                (this._previzUnitPending || (this._previzUnitPending = new Map())).set(item.id, wasEmpty);
-            }
+            this._previzFbxUnitMark(item, src, wasEmpty);
             added++;
         }
         if (!added) return 0;
         await this.previzChanged({ reload: true });
-        if (this._previzUnitPending) for (const id of [...this._previzUnitPending.keys()]) this.previzFbxUnitMaybe(id);
+        this._previzFbxUnitsNow();
         // The first model in an empty scene is what the camera should frame.
         if (wasEmpty && this._model3d) this._model3d.resetView();
         return added;
+    },
+
+    /** An FBX says what its unit is: once it has loaded, one in centimetres is scaled to metres
+     *  (previzFbxUnitMaybe) - from File > Import Model and from a drop alike. */
+    _previzFbxUnitMark(item, src, wasEmpty) {
+        const s = src || {};
+        if (!/\.fbx$/i.test(String(s.path || s.filename || s.name || s.url || ""))
+            && String(s.format || "").toLowerCase() !== "fbx") return;
+        (this._previzUnitPending || (this._previzUnitPending = new Map())).set(item.id, wasEmpty);
+    },
+
+    /** The FBX models already loaded get their unit now; the rest when they load (onModelLoaded). */
+    _previzFbxUnitsNow() {
+        if (this._previzUnitPending) for (const id of [...this._previzUnitPending.keys()]) this.previzFbxUnitMaybe(id);
     },
 
     /**
@@ -562,7 +573,7 @@ export const PrevizMixin = {
         const scene = this.previzScene();
         if (!scene) return null;
         this.previzSnapshot(`add ${type}`);
-        const wasEmpty = scene.items.length === 0;
+        const wasEmpty = S.isEmptyScene(scene);
         const item = S.makePrimitiveItem(type);
         item.name = S.uniqueName(scene, item.name);
         scene.items.push(item);
@@ -1515,7 +1526,7 @@ export const PrevizMixin = {
             const n = models.length + planes.length;
             this.previzSnapshot(n > 1 ? `add ${n} items` : (models.length ? "add model" : "add image plane"));
         }
-        const wasEmpty = scene.items.length === 0;
+        const wasEmpty = S.isEmptyScene(scene);
         let added = 0, last = null;
         for (const it of models) {
             const src = await this._previzSrcFor(it);
@@ -1523,6 +1534,7 @@ export const PrevizMixin = {
             const item = S.makeModelItem(src, src.name);
             item.name = S.uniqueName(scene, item.name);
             scene.items.push(item);
+            this._previzFbxUnitMark(item, src, wasEmpty);
             last = item; added++;
         }
         const view = this._modelView();
@@ -1548,6 +1560,7 @@ export const PrevizMixin = {
         if (last) this._previzSelection = last.id;
         if (added) {
             await this.previzChanged({ reload: true });
+            this._previzFbxUnitsNow();
             if (wasEmpty && this._model3d) this._model3d.resetView();
         }
         const left = list.length - added;
