@@ -239,6 +239,25 @@ def has_infinity(item):
     return False
 
 
+def _auto_tangent():
+    """auto_tangent.py beside this file, also when this one is loaded by its path (the tests)."""
+    import importlib
+    if __package__:
+        try:
+            return importlib.import_module(f"{__package__}.auto_tangent")
+        except ImportError:
+            pass
+    import importlib.util
+    import sys
+    key = "_usd_io_auto_tangent"
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, os.path.join(os.path.dirname(os.path.abspath(__file__)), "auto_tangent.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules[key] = mod
+    return sys.modules[key]
+
+
 def _tangent_at(keys, i, axis, side):
     """scene3d.js ``tangentAt`` for key i: hand-set, else what the ease implies."""
     key = keys[i]
@@ -331,9 +350,14 @@ def _inside(item, prop, keys, frame):
         p0 = _component(a["v"], axis)
         # The short way round for angles, exactly as the viewer draws it.
         p1 = p0 + _angle_delta(p0, _component(b["v"], axis)) if angles else _component(b["v"], axis)
-        # Hand-set tangents win; otherwise the ease says what they are.
-        m0 = _component(a["to"], axis) if a.get("to") is not None else _auto_slope(ease, p0, p1, span)
-        m1 = _component(b["ti"], axis) if b.get("ti") is not None else _auto_slope(ease, p0, p1, span)
+        # Hand-set tangents win; otherwise the ease says what they are ("auto": from the neighbours).
+        m0, m1 = _auto_tangent().segment_slopes(
+            keys, i, lambda k: _component(k["v"], axis), lambda e: _auto_slope(e, p0, p1, span),
+            _angle_delta if angles else (lambda x, y: y - x))
+        if a.get("to") is not None:
+            m0 = _component(a["to"], axis)
+        if b.get("ti") is not None:
+            m1 = _component(b["ti"], axis)
         return _hermite(p0, p1, m0, m1, t, span)
 
     if isinstance(a["v"], (list, tuple)):

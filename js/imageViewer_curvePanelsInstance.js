@@ -428,6 +428,38 @@ export function createParamCurvesInstance(v, host, st, saved) {
     });
     st._paramCurveUI = ui;
 
+    // The chosen key's tangent: the same words as the 3D space's Curve Editor (Auto = smooth through the
+    // keys on either side, following them when they move; paramAnimData bakes it for the renderer).
+    const tanSel = doc.createElement("select");
+    tanSel.className = "curves-tan-sel";
+    tanSel.title = "The chosen key's tangent. Auto runs the curve smoothly through the keys on either side " +
+                   "and follows them when they move";
+    for (const [val, label] of [["", "Tangent\u2026"], ["smooth", "Smooth"], ["auto", "Auto"],
+                                ["linear", "Linear"], ["hold", "Stepped"]]) {
+        tanSel.append(Object.assign(doc.createElement("option"), { value: val, textContent: label }));
+    }
+    tanSel.onchange = () => {
+        const ease = tanSel.value;
+        tanSel.value = "";
+        if (ease) setChosenEase(ease);
+    };
+    ui.sub.after(tanSel);
+
+    /** Give the chosen key an ease; its hand-set handles go. */
+    function setChosenEase(ease) {
+        const sel = st._paramCurveKey;
+        const node = boundNode();
+        if (!sel || !node || sel.node !== String(node.id)) return false;
+        const tracks = A.readTracks(node);
+        const key = (tracks[sel.name] || []).find((k) => k.f === sel.f);
+        if (!key) return false;
+        key.ease = ease;
+        delete key.ti; delete key.to; delete key.baked;
+        v.paramAnimWrite(node, tracks);
+        v.paramAnimChanged();
+        return true;
+    }
+
     const offDrag = new Set();
     const drag = makeDrag(offDrag);
 
@@ -482,6 +514,8 @@ export function createParamCurvesInstance(v, host, st, saved) {
             ? `${node.title || node.type} · ${animated} animated`
             : `${node.title || node.type} · no keys yet — ◇ beside a parameter keys it`;
         drawCurves(node, lines);
+        const sel = st._paramCurveKey;
+        tanSel.disabled = !(sel && sel.node === String(node.id));
     }
 
     /** The node's curves: the animated parameters, or the ones picked in the list. */
@@ -734,6 +768,7 @@ export function createParamCurvesInstance(v, host, st, saved) {
         el: host,
         ui,
         refresh,
+        setEase: setChosenEase,
         wake() { refresh(); },
         save() {
             const shown = st._paramCurveShown

@@ -256,6 +256,8 @@ const ACTION_DEFS = [
       enabled: _previz, run: (p) => p.previzSetEase("linear") },
     { key: "PrevizEaseHold",  label: "Previz: Keys Ease Hold",
       enabled: _previz, run: (p) => p.previzSetEase("hold") },
+    { key: "PrevizEaseAuto",  label: "Previz: Keys Ease Auto (smooth through the neighbouring keys)",
+      enabled: _previz, run: (p) => p.previzSetEase("auto") },
 
     // Putting things in, and taking the shot out.
     { key: "PrevizNewScene",  label: "Previz: New Scene",

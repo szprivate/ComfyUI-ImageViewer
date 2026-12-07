@@ -471,7 +471,7 @@ export const PrevizMixin = {
         return this._previzAutokey;
     },
 
-    /** How new keys leave their frame: smooth, linear or hold. */
+    /** How new keys leave their frame: smooth, auto, linear or hold. */
     previzSetEase(ease) {
         this._previzEase = ease;
         const bar = this._previzKeyBar;
@@ -930,7 +930,7 @@ export const PrevizMixin = {
                             () => this._keyBarAct("auto"));
         const ease = doc.createElement("select");
         ease.className = "previz-sel previz-ease";
-        for (const [v, label] of [["smooth", "Smooth"], ["linear", "Linear"], ["hold", "Hold"]]) {
+        for (const [v, label] of [["smooth", "Smooth"], ["auto", "Auto"], ["linear", "Linear"], ["hold", "Hold"]]) {
             ease.append(Object.assign(doc.createElement("option"), { value: v, textContent: label }));
         }
         ease.title = "How new keys leave their frame";

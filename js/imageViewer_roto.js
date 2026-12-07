@@ -30,6 +30,7 @@
 import { svgEl, toolHelp } from "./imageViewer_tools.js";
 import { readToolStore, writeToolStore, ROTO_WIDGET } from "./imageViewer_nodeTools.js";
 import * as MS from "./imageViewer_maskShape.js";
+import { autoKeySlope } from "./imageViewer_autoTangent.js";
 
 const HIT = 9;             // screen-px hit radius
 
@@ -134,6 +135,9 @@ export const RotoMixin = {
     _rotoSave() {
         const node = this._toolState.node;
         if (!node) return;
+        // Auto keys carry their handles as numbers too, worked out from the keys as they stand now,
+        // so the render (roto_raster.py reads only the numbers) draws what the viewer draws.
+        for (const layer of this._roto.layers || []) this._rotoBakeAuto(layer);
         const payload = {
             version: 1,
             layers: this._roto.layers,
@@ -552,8 +556,9 @@ export const RotoMixin = {
     // `hold` on a key: the shape stays as it is until the next key (a step).
     _rotoKeyTangent(layer, frame) {
         const t = layer && layer.tangents && layer.tangents[String(frame)];
+        if (t && t.auto && !t.hold) return Object.assign({ hold: false, auto: true }, this._rotoAutoHandles(layer, frame));
         if (t) return { ox: num(t.ox, 1 / 3), oy: num(t.oy, 1 / 3), ix: num(t.ix, 2 / 3), iy: num(t.iy, 2 / 3),
-                        hold: !!t.hold };
+                        hold: !!t.hold, auto: false };
         const e = Math.max(0, Math.min(1, +((layer || {}).ease) || 0));   // migrate old global ease
         return { ox: 1 / 3, oy: (1 - e) / 3, ix: 2 / 3, iy: 2 / 3 + e / 3, hold: false };
     },
@@ -564,9 +569,33 @@ export const RotoMixin = {
      * previz's keys, so the one menu means the same thing in both.
      */
     _rotoEasePreset(name) {
-        if (name === "hold") return { hold: true };
-        if (name === "linear") return { ox: 1 / 3, oy: 1 / 3, ix: 2 / 3, iy: 2 / 3, hold: false };
-        return { ox: 1 / 3, oy: 0, ix: 2 / 3, iy: 1, hold: false };       // smooth: ease out and in
+        if (name === "hold") return { hold: true, auto: false };
+        if (name === "auto") return { hold: false, auto: true };          // from the keys on either side
+        if (name === "linear") return { ox: 1 / 3, oy: 1 / 3, ix: 2 / 3, iy: 2 / 3, hold: false, auto: false };
+        return { ox: 1 / 3, oy: 0, ix: 2 / 3, iy: 1, hold: false, auto: false };   // smooth: ease out and in
+    },
+
+    /**
+     * An auto key's handles (imageViewer_autoTangent.js): the shapes' progress is k / (K - 1) at the k-th
+     * key, so the slope through the key from its neighbours, put into each segment's 0..1 square, is where
+     * the handles go - the timing runs on through the key instead of stopping on it.
+     */
+    _rotoAutoHandles(layer, frame) {
+        const frames = Object.keys((layer && layer.keyframes) || {}).map(Number).sort((a, b) => a - b);
+        const i = frames.indexOf(Number(frame));
+        const tans = (layer && layer.tangents) || {};
+        const keys = frames.map((f, k) => ({ f, v: k, ease: tans[String(f)] && tans[String(f)].hold ? "hold" : "smooth" }));
+        const m = i < 0 ? 0 : autoKeySlope(keys, i, (k) => k.v);
+        const h1 = i > 0 ? frames[i] - frames[i - 1] : 0, h2 = i >= 0 && i < frames.length - 1 ? frames[i + 1] - frames[i] : 0;
+        return { ox: 1 / 3, oy: (m * h2) / 3, ix: 2 / 3, iy: 1 - (m * h1) / 3 };
+    },
+
+    /** Write every auto key's handles into its tangents (what is saved and rendered). */
+    _rotoBakeAuto(layer) {
+        if (!layer || !layer.tangents) return;
+        for (const [f, t] of Object.entries(layer.tangents)) {
+            if (t && t.auto && !t.hold) Object.assign(t, this._rotoAutoHandles(layer, Number(f)));
+        }
     },
 
     /** The menu's choice: for new keys, and for the key under the playhead if there is one. */
@@ -585,7 +614,8 @@ export const RotoMixin = {
 
     _rotoSetKeyTangent(layer, frame, patch) {
         layer.tangents = layer.tangents || {};
-        layer.tangents[String(frame)] = Object.assign(this._rotoKeyTangent(layer, frame), patch);
+        // A handle set by hand: the key is no longer auto (the menu's Auto gives it back).
+        layer.tangents[String(frame)] = Object.assign(this._rotoKeyTangent(layer, frame), { auto: false }, patch);
     },
 
     // Eased parameter for the segment lo→hi at time fraction x (0..1).

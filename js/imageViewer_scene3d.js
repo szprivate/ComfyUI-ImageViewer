@@ -21,7 +21,9 @@
 // OPTIONAL — a key without them behaves exactly as its `ease` says, because
 // the ease shapes are the same cubic with the tangents those words imply:
 // "smooth" is flat at both ends, "linear" is the straight line between the
-// keys, "hold" is not a curve at all. So dragging a handle does not switch a
+// keys, "hold" is not a curve at all; "auto" is a slope read off the keys on
+// either side (imageViewer_autoTangent.js), worked out afresh whenever the
+// curve is read, so it follows when a neighbour moves. So dragging a handle does not switch a
 // scene into some other mode; it writes down the number the word was standing
 // in for.
 //
@@ -82,8 +84,12 @@ import { readUsdFields } from "./imageViewer_usdData.js";
 import { cleanShade, SHADED_KINDS } from "./imageViewer_shadeData.js";
 import { readCameraMask, readLensFields } from "./imageViewer_cameraLens.js";
 import { cleanMesh, meshFromPrimitive } from "./imageViewer_meshData.js";
+import { segmentSlopes } from "./imageViewer_autoTangent.js";
 import { cleanSubdiv, cleanUv } from "./imageViewer_meshModel.js";
 import { cleanShading, RENDER_SHADING } from "./imageViewer_shadingModes.js";
+
+/** The words a key's `ease` may be (see TANGENTS above). */
+export const KEY_EASES = ["smooth", "linear", "hold", "auto"];
 
 export const SCENE_VERSION = 1;
 export const DEFAULT_RESOLUTION = [1920, 1080];
@@ -942,11 +948,11 @@ export function clearTangents(item, prop, frame) {
  * What the editor draws its handles from.
  */
 export function tangentAt(item, prop, frame, axis, side = "out") {
-    return _keysTangent(track(item, prop), frame, axis, side);
+    return _keysTangent(track(item, prop), frame, axis, side, prop);
 }
 
 /** tangentAt on a key list of its own (the base's, for infinity, whatever layer is edited). */
-function _keysTangent(keys, frame, axis, side = "out") {
+function _keysTangent(keys, frame, axis, side = "out", prop) {
     const i = keys.findIndex((k) => k.f === Math.round(frame));
     if (i < 0) return 0;
     const key = keys[i];
@@ -955,10 +961,11 @@ function _keysTangent(keys, frame, axis, side = "out") {
     // Implied: read it off the segment this side of the key.
     const other = side === "in" ? keys[i - 1] : keys[i + 1];
     if (!other) return 0;
-    const [from, to] = side === "in" ? [other, key] : [key, other];
-    const span = to.f - from.f;
-    const ease = from.ease;
-    return _autoSlope(ease, componentOf(from.v, axis), componentOf(to.v, axis), span);
+    const j = side === "in" ? i - 1 : i;
+    const [m0, m1] = segmentSlopes(keys, j, (k) => componentOf(k.v, axis),
+        (ease) => _autoSlope(ease, componentOf(keys[j].v, axis), componentOf(keys[j + 1].v, axis), keys[j + 1].f - keys[j].f),
+        prop === "rotation" ? _angleDelta : undefined);
+    return side === "in" ? m1 : m0;
 }
 
 /** Drop the key at `frame` (all properties when `prop` is omitted). */
@@ -1180,8 +1187,13 @@ export function keysValueAt(keys, prop, frame, stat) {
         // turn, so 350° to 10° is 20° rather than 340°.
         const p1 = angles ? p0 + _angleDelta(p0, componentOf(b.v, axis))
                           : componentOf(b.v, axis);
-        const m0 = a.to !== undefined ? componentOf(a.to, axis) : _autoSlope(a.ease, p0, p1, span);
-        const m1 = b.ti !== undefined ? componentOf(b.ti, axis) : _autoSlope(a.ease, p0, p1, span);
+        let m0, m1;
+        if (a.to === undefined || b.ti === undefined) {
+            [m0, m1] = segmentSlopes(keys, i, (k) => componentOf(k.v, axis),
+                (ease) => _autoSlope(ease, p0, p1, span), angles ? _angleDelta : undefined);
+        }
+        if (a.to !== undefined) m0 = componentOf(a.to, axis);
+        if (b.ti !== undefined) m1 = componentOf(b.ti, axis);
         return _hermite(p0, p1, m0, m1, t, span);
     };
     return Array.isArray(a.v) ? a.v.map((_, axis) => each(axis)) : each(0);
@@ -1411,7 +1423,7 @@ export function readAnimLayers(data) {
         for (const k of wk) {
             if (!k || !Number.isFinite(Number(k.f)) || !Number.isFinite(Number(k.v))) continue;
             keys.push({ f: Math.round(Number(k.f)), v: Math.max(0, Math.min(1, Number(k.v))),
-                        ease: k.ease === "linear" || k.ease === "hold" ? k.ease : "smooth" });
+                        ease: KEY_EASES.includes(k.ease) ? k.ease : "smooth" });
         }
         if (keys.length) layer.tracks.weight = keys.sort((a, b) => a.f - b.f);
         out.push(layer);
@@ -1600,7 +1612,7 @@ export function parseScene(raw) {
                         : isExtraProp(prop) ? num(k.v, 0)
                         : vec(k.v, item[prop]);
                     const key = { f: Math.round(Number(k.f)), v,
-                                  ease: k.ease === "linear" || k.ease === "hold" ? k.ease : "smooth" };
+                                  ease: KEY_EASES.includes(k.ease) ? k.ease : "smooth" };
                     // Hand-set tangents, in the same shape as the value. Anything
                     // else is left off, and the ease speaks for the key again.
                     const zero = _isScalar(prop) ? 0 : [0, 0, 0];

@@ -95,7 +95,7 @@ function _keys(list) {
     for (const k of list) {
         if (!k || !Number.isFinite(Number(k.f))) continue;
         const v = Array.isArray(k.v) ? k.v.map((x) => num(x, 0)) : num(k.v, 0);
-        const key = { f: Number(k.f), v, ease: k.ease === "linear" || k.ease === "hold" ? k.ease : "smooth" };
+        const key = { f: Number(k.f), v, ease: k.ease === "linear" || k.ease === "hold" || k.ease === "auto" ? k.ease : "smooth" };
         for (const side of ["ti", "to"]) {
             if (k[side] === undefined) continue;
             key[side] = Array.isArray(k[side]) ? k[side].map((x) => num(x, 0)) : num(k[side], 0);

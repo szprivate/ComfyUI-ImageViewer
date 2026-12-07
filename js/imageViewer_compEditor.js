@@ -4641,7 +4641,7 @@ export function createCompEditor(host, opts = {}) {
         ltCloseMenu();
         const m = el(doc, "div", "mg-ctx cp-pop");
         const item = (label, fn) => { const it = el(doc, "div", "", label); it.onclick = (ev) => { ev.stopPropagation(); ltCloseMenu(); fn(); }; m.append(it); };
-        for (const [ease, label] of [["smooth", "Smooth"], ["linear", "Linear"], ["hold", "Hold (stepped)"]]) {
+        for (const [ease, label] of [["smooth", "Smooth"], ["auto", "Auto"], ["linear", "Linear"], ["hold", "Hold (stepped)"]]) {
             item(label, () => mutate(() => { for (const s of st.lkeys) { const n = topNode(s.id); if (n) Mo.setEase(n, s.prop, s.f, ease); } }, { structure: false }));
         }
         m.append(el(doc, "hr"));

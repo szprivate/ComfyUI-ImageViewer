@@ -16,7 +16,7 @@ const PROPS = [
 ];
 const PAD = 7;          // px inside each lane's ends, so a key on the last frame is whole
 const DRAG_SLOP = 3;
-const EASES = [["smooth", "Smooth"], ["linear", "Linear"], ["hold", "Hold (stepped)"]];
+const EASES = [["smooth", "Smooth"], ["auto", "Auto"], ["linear", "Linear"], ["hold", "Hold (stepped)"]];
 
 /**
  * The objects on a sheet: the selection in scene order, or - with `all` - every animated one.

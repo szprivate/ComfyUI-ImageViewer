@@ -232,6 +232,34 @@ class CurveMultiSelectTests(unittest.TestCase):
         finally:
             pg.close()
 
+    def test_auto_tangents_run_through_the_neighbours_and_follow_a_moved_key(self):
+        """Tangents > Auto (Sebastian 2026-12-04): a key's slope from the keys on either side."""
+        pg = self._page()
+        try:
+            pg.evaluate("() => window.__panel.previzCurveSelectAll()")
+            b = pg.evaluate("""() => { const h = window.__panel.curvesPanel;
+                const b = [...h.querySelectorAll('button')].find((n) => n.textContent.startsWith('Tangents'));
+                const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }""")
+            pg.mouse.click(b["x"], b["y"])
+            pg.locator(".previz-menu-item", has_text="Auto").first.click()
+            got = pg.evaluate("""async () => {
+                const S = await import('/extensions/viewer/imageViewer_scene3d.js');
+                const P = window.__panel, it = P.previzSelectedItem();
+                const read = () => [0, 1, 2].map((a) => S.tangentAt(it, 'position', 10, a, 'out'));
+                const before = read();
+                it.tracks.position[2].v = [9, 1, 0];      // the next key moves: the slope follows
+                const after = read();
+                return { eases: it.tracks.position.map((k) => k.ease), before, after,
+                         mid: S.keysValueAt(it.tracks.position, 'position', 15, [0, 0, 0]) }; }""")
+            self.assertEqual(got["eases"], ["auto", "auto", "auto"])
+            # x: 0 -> 1 -> 3 over 10 frames each: the slope through frame 10 is 0.15; y peaks at 10: flat.
+            self.assertAlmostEqual(got["before"][0], 0.15)
+            self.assertAlmostEqual(got["before"][1], 0)
+            self.assertAlmostEqual(got["after"][0], 0.3, msg="capped at three times the gentler side")
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
+
     def test_the_wheel_zooms_the_middle_button_pans_and_f_fits(self):
         pg = self._page()
         try:

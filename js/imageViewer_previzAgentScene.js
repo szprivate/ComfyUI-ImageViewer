@@ -698,7 +698,7 @@ export const PrevizAgentSceneMixin = {
                 if (Array.isArray(v)) v = v.map(Number);
                 else v = Number(v);
                 if (Array.isArray(v) ? v.some((x) => !Number.isFinite(x)) : !Number.isFinite(v)) throw new Error(`a key on frame ${f} has no number`);
-                const ease = ["smooth", "linear", "hold"].includes(k.ease) ? k.ease : undefined;
+                const ease = S.KEY_EASES.includes(k.ease) ? k.ease : undefined;
                 // A vector channel keyed with one axis: that axis only, the others as they stand.
                 if (k.axis !== undefined && k.axis !== null && !Array.isArray(v)) {
                     const cur = S.currentValue(scene, it, prop, f);
