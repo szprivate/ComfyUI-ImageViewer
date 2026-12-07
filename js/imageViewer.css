@@ -1499,6 +1499,7 @@ textarea.param-input {
 .rd-label { flex: 0 0 92px; color: #aaa; text-align: right; }
 .rd-inline { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .rd-sub { color: #888; }
+.rd-off { opacity: 0.45; cursor: default; }
 .rd-hint { color: #888; font-size: 11px; }
 .rd-hint.warn { color: #e0b050; }
 .rd-hint.error { color: #e06060; }

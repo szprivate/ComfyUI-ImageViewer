@@ -451,6 +451,49 @@ class RigToolsBrowserTests(unittest.TestCase):
         self.assertEqual(second, ["AI takes", "AI takes 2"], "a second take stacks above the first")
         self.assertEqual(self.errors, [])
 
+    def test_motion_dialog_greys_the_options_that_cannot_apply(self):
+        """Sebastian 2026-12-07: the Kimodo options were never switched off. Ticking Take (land as a clip)
+        greys the Layer box, which a clip does not use; unticking it gives the box back. The take goes
+        on the Clip Sequencer, not onto a new layer."""
+        pg = self.page()
+        try:
+            pg.evaluate(OPEN, ["statue.glb", "Statue"])
+            pg.evaluate("async () => window.__panel.previzAutoRig(window.__hero, { seed: 7 })")
+            pg.evaluate("() => window.__panel.setFrame(0)")
+            self._menu(pg, "Generate motion from text")
+            box = pg.locator('.rd-box[aria-label="Motion from text (Kimodo)"]')
+            box.wait_for(state="visible", timeout=10000)
+            state = """(b) => {
+                const rows = [...b.querySelectorAll('.rd-row')], of = (n) => rows.find((r) => r.querySelector('.rd-label')?.textContent === n);
+                const box = (n) => of(n) && of(n).querySelector('input[type=checkbox]');
+                return { layer: box('Layer') && [box('Layer').disabled, box('Layer').parentNode.classList.contains('rd-off')],
+                         take: box('Take') && [box('Take').checked, box('Take').disabled] }; }"""
+            first = box.evaluate(state)
+            take = box.locator('.rd-row:has(.rd-label:text-is("Take")) input[type=checkbox]')
+            take.check()
+            on = box.evaluate(state)
+            take.uncheck()
+            off = box.evaluate(state)
+            take.check()
+            # Start unticked: no pose of the character goes to Kimodo (only where it stands and faces).
+            box.locator('.rd-row:has(.rd-label:text-is("Start")) input[type=checkbox]').uncheck()
+            box.locator("textarea").first.fill("A person walks forward.")
+            box.locator("button.rd-go").click()
+            box.wait_for(state="detached", timeout=30000)
+            landed = pg.evaluate("""() => { const sc = window.__panel.previzScene();
+                return { layers: (sc.animLayers || []).length, tracks: ((sc.sequencer || {}).tracks || []).map((t) => t.name) }; }""")
+        finally:
+            pg.close()
+        self.assertEqual(first["take"], [False, False])
+        self.assertEqual(first["layer"], [False, False])
+        self.assertEqual(on["layer"], [True, True], "Take ticked: the Layer box is greyed")
+        self.assertEqual(off["layer"], [False, False], "Take unticked: the Layer box is back")
+        self.assertEqual(landed["tracks"], ["AI takes"])
+        self.assertEqual(landed["layers"], 0, "a take landed as a clip makes no layer")
+        sent = [b for k, b in self.requests if k == "motion"][-1]
+        self.assertEqual(sent["keys"], [], "Start unticked: the first frame's pose is not a constraint")
+        self.assertEqual(self.errors, [])
+
     def _menu(self, pg, label):
         """Click an entry of the Rig menu, the Animation menu or File's Export character."""
         for btn in ("button.previz-rig", "button.previz-anim", "button.previz-mb-file"):
