@@ -70,6 +70,22 @@ export const PrevizRigMixin = {
         return rig;
     },
 
+    /**
+     * The character's controls, made when it has a skeleton but none yet (an imported FBX): AI motion
+     * works on controls. -> true when the character is rigged afterwards.
+     */
+    async previzRigEnsure(modelId = this.previzRigModelOf()) {
+        if (!modelId) return false;
+        if (R.isRigged(this.previzScene(), modelId)) return true;
+        if (!this.previzHasSkeleton(modelId)) {
+            const model = S.itemById(this.previzScene(), modelId);
+            notice("info", `${model ? model.name : "This model"} has no skeleton yet`, "Rig › Auto-rig… gives it one; then AI motion can move it.");
+            return false;
+        }
+        const rig = await this.previzRigCharacter(modelId);
+        return !!rig && R.isRigged(this.previzScene(), modelId);
+    },
+
     /** Take a character's rig off; its bones go back to the file's own pose. */
     previzRemoveRig(modelId = this.previzRigModelOf()) {
         const scene = this.previzScene();
@@ -468,6 +484,10 @@ export const PrevizRigMixin = {
         const bones = !!(modelId && this.previzHasSkeleton(modelId));
         const sel = S.itemById(scene, this._previzSelection);
         const ik = sel && this._previzRigIkFor(sel.id);
+        // Why an AI motion entry is off, said when it is clicked (not "Not for what is selected").
+        const aiWhy = (rigNeed = null) => (!model ? "Select a character first (a model with a skeleton)."
+            : !bones ? `${model.name} has no skeleton yet: Rig › Auto-rig… first.`
+            : !rigged && rigNeed ? `${model.name} ${rigNeed}.` : undefined);
         const entries = [
             { label: model ? `Add controls to ${model.name}` : "Add controls", disabled: !bones,
               run: () => this.previzRigCharacter(modelId) },
@@ -486,10 +506,13 @@ export const PrevizRigMixin = {
               disabled: !ik, run: () => this.previzRigSwitchIkFk(sel.id) },
             { label: "Bake file's animation to controls", disabled: !rigged, run: () => this.previzRigBakeClip(modelId) },
             "-",
-            { label: "AI in-between…", disabled: !rigged, run: () => this.previzMotionDialog && this.previzMotionDialog(modelId, "inbetween") },
-            { label: "Generate motion from text…", disabled: !rigged, run: () => this.previzMotionDialog && this.previzMotionDialog(modelId, "text") },
+            { label: "AI in-between…", disabled: !rigged, title: aiWhy("needs keyed poses on its controls: Rig › Add controls, key two poses"),
+              run: () => this.previzMotionDialog && this.previzMotionDialog(modelId, "inbetween") },
+            // A character with a skeleton but no controls yet (an imported FBX) gets them first, then the dialog.
+            { label: "Generate motion from text…", disabled: !bones, title: aiWhy(),
+              run: async () => (await this.previzRigEnsure(modelId)) && this.previzMotionDialog && this.previzMotionDialog(modelId, "text") },
             { label: "Clean up feet", disabled: !rigged, run: () => this.previzRigCleanFeet && this.previzRigCleanFeet(modelId) },
-            ...(this.previzRigAIEntries ? this.previzRigAIEntries(modelId, { rigged, model }) : []),
+            ...(this.previzRigAIEntries ? this.previzRigAIEntries(modelId, { rigged, model, bones, aiWhy }) : []),
             "-",
             { label: "Add motion from file…", disabled: !bones, run: () => this.previzAddMotionDialog && this.previzAddMotionDialog(modelId) },
             { label: "Export FBX…", disabled: !bones, run: () => this.previzExportCharacter && this.previzExportCharacter(modelId, "fbx") },

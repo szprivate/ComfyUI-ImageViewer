@@ -150,3 +150,75 @@ class FlashAttnFuncShim(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SurfaceVoxelTests(unittest.TestCase):
+    """The numpy voxels used when open3d does not import (a Mac without Homebrew's libusb, 2026-12-07)."""
+
+    @staticmethod
+    def sphere():
+        import numpy as np
+        rows, cols = 24, 48
+        verts = [[0, 1, 0]]
+        for r in range(1, rows):
+            t = np.pi * r / rows
+            for c in range(cols):
+                p = 2 * np.pi * c / cols
+                verts.append([np.sin(t) * np.cos(p), np.cos(t), np.sin(t) * np.sin(p)])
+        verts.append([0, -1, 0])
+        faces, last = [], len(verts) - 1
+        ring = lambda r, c: 1 + (r - 1) * cols + c % cols  # noqa: E731
+        for c in range(cols):
+            faces.append([0, ring(1, c + 1), ring(1, c)])
+            faces.append([last, ring(rows - 1, c), ring(rows - 1, c + 1)])
+        for r in range(1, rows - 1):
+            for c in range(cols):
+                faces.append([ring(r, c), ring(r, c + 1), ring(r + 1, c)])
+                faces.append([ring(r, c + 1), ring(r + 1, c + 1), ring(r + 1, c)])
+        return np.array(verts, float), np.array(faces)
+
+    def test_one_triangle_touches_the_voxels_along_it(self):
+        import numpy as np
+        coords, origin = R.surface_voxels(np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float), np.array([[0, 1, 2]]), 0.25)
+        np.testing.assert_allclose(origin, [-0.125, -0.125, -0.125])
+        got = {tuple(c) for c in coords}
+        self.assertIn((0, 0, 0), got)
+        self.assertIn((4, 0, 0), got)
+        self.assertIn((0, 4, 0), got)
+        self.assertIn((2, 1, 0), got)          # the long edge passes through it
+        self.assertNotIn((3, 3, 0), got)       # beyond it
+        self.assertEqual({c[2] for c in got}, {0})
+
+    def test_matches_open3d_where_open3d_is(self):
+        try:
+            import open3d as o3d
+        except Exception:
+            self.skipTest("open3d does not import here")
+        import numpy as np
+        v, f = self.sphere()
+        size = 2 / 40
+        coords, origin = R.surface_voxels(v, f, size)
+        mesh = o3d.geometry.TriangleMesh(o3d.utility.Vector3dVector(v), o3d.utility.Vector3iVector(f))
+        grid = o3d.geometry.VoxelGrid.create_from_triangle_mesh(mesh, voxel_size=size)
+        np.testing.assert_allclose(origin, grid.origin, atol=1e-9)
+        theirs = {tuple(x.grid_index) for x in grid.get_voxels()}
+        ours = {tuple(c) for c in coords}
+        self.assertEqual(ours, theirs)
+
+    def test_stands_in_for_asset_voxel(self):
+        import numpy as np
+
+        class Voxel:
+            def __init__(self, coords, origin, voxel_size):
+                self.coords, self.origin, self.voxel_size = coords, origin, voxel_size
+
+        class Asset:
+            def __init__(self, v, f):
+                self.vertices, self.faces = v, f
+
+        R.voxels_without_open3d(Asset, Voxel)
+        v, f = self.sphere()
+        vox = Asset(v, f).voxel(resolution=64)
+        self.assertGreater(len(vox.coords), 100)
+        self.assertEqual(vox.coords.dtype.kind, "i")
+        self.assertAlmostEqual(vox.voxel_size, (v.max(axis=1) - v.min(axis=1)).max() / 64)
