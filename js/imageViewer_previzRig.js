@@ -493,6 +493,7 @@ export const PrevizRigMixin = {
         const keyed = rigged && this.previzRigKeyedFrames ? this.previzRigKeyedFrames(modelId) : [];
         const now = Math.round(this.currentFrame || 0);
         const between = keyed.some((f) => f <= now) && keyed.some((f) => f > now);
+        const anyKimodo = !modelId && !!(this.previzKimodoCharacters && this.previzKimodoCharacters("text").length);
         const entries = [
             { label: model ? `Add controls to ${model.name}` : "Add controls", disabled: !bones,
               run: () => this.previzRigCharacter(modelId) },
@@ -517,8 +518,10 @@ export const PrevizRigMixin = {
                   || (between ? undefined : "Put the playhead between two keyed poses of the character."),
               run: () => this.previzMotionDialog && this.previzMotionDialog(modelId, "inbetween") },
             // A character with a skeleton but no controls yet (an imported FBX) gets them first, then the dialog.
-            { label: "Generate motion from text…", disabled: !bones, title: aiWhy(),
-              run: async () => (await this.previzRigEnsure(modelId)) && this.previzMotionDialog && this.previzMotionDialog(modelId, "text") },
+            // With nothing selected and several characters, the dialog's Character list picks one.
+            { label: "Generate motion from text…", disabled: !bones && !anyKimodo, title: bones || !anyKimodo ? aiWhy() : undefined,
+              run: async () => (bones ? (await this.previzRigEnsure(modelId)) : true) && this.previzMotionDialog
+                  && this.previzMotionDialog(bones ? modelId : null, "text") },
             { label: "Clean up feet", disabled: !rigged, run: () => this.previzRigCleanFeet && this.previzRigCleanFeet(modelId) },
             ...(this.previzRigAIEntries ? this.previzRigAIEntries(modelId, { rigged, model, bones, aiWhy, keyed }) : []),
             "-",

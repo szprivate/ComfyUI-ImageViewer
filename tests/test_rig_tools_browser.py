@@ -494,6 +494,50 @@ class RigToolsBrowserTests(unittest.TestCase):
         self.assertEqual(sent["keys"], [], "Start unticked: the first frame's pose is not a constraint")
         self.assertEqual(self.errors, [])
 
+    def test_the_motion_dialog_picks_which_character_gets_the_motion(self):
+        """Sebastian 2026-12-08: a list in the Kimodo dialog of the scene's rigs. With nothing selected it
+        starts on the first; picking the second keys the motion on the second only. One rig: no list."""
+        pg = self.page()
+        try:
+            hero = pg.evaluate(OPEN, ["statue.glb", "Statue"])
+            pg.evaluate("async () => window.__panel.previzAutoRig(window.__hero, { seed: 7 })")
+            pg.evaluate("() => window.__panel.setFrame(0)")
+            self._menu(pg, "Generate motion from text")
+            box = pg.locator('.rd-box[aria-label="Motion from text (Kimodo)"]')
+            box.wait_for(state="visible", timeout=10000)
+            single = box.locator("select.rd-character").count()
+            box.locator("button.rd-btn", has_text="Cancel").first.click()
+            box.wait_for(state="detached", timeout=10000)
+            two = pg.evaluate("""async () => {
+              const P = window.__panel, S = await import('/extensions/viewer/imageViewer_scene3d.js');
+              const item = S.makeModelItem({ url: '/media/statue.glb', filename: 'statue.glb' }, 'Second');
+              item.position = [2, 0, 0];
+              P.previzScene().items.push(item);
+              await P.previzChanged({ reload: true });
+              await P._modelView().whenLoaded(20000);
+              await P.previzAutoRig(item.id, { seed: 7 });
+              P._previzSelection = null;
+              window.__second = item.id;
+              return item.id; }""")
+            self._menu(pg, "Generate motion from text")
+            box.wait_for(state="visible", timeout=10000)
+            who = box.locator("select.rd-character")
+            listed = who.evaluate("(s) => ({ value: s.value, names: [...s.options].map((o) => o.textContent) })")
+            who.select_option(two)
+            box.locator("textarea").first.fill("A person waves.")
+            box.locator("button.rd-go").click()
+            box.wait_for(state="detached", timeout=30000)
+            keyed = pg.evaluate("""() => { const P = window.__panel;
+              return [P.previzRigKeyedFrames(window.__hero).length, P.previzRigKeyedFrames(window.__second).length]; }""")
+        finally:
+            pg.close()
+        self.assertEqual(single, 0, "one rig: no Character list")
+        self.assertEqual(listed["names"], ["Statue", "Second"])
+        self.assertEqual(listed["value"], hero, "nothing selected: the first rig")
+        self.assertEqual(keyed[0], 0, "the first character is left alone")
+        self.assertGreater(keyed[1], 0, "the motion is keyed on the picked character")
+        self.assertEqual(self.errors, [])
+
     def _menu(self, pg, label):
         """Click an entry of the Rig menu, the Animation menu or File's Export character."""
         for btn in ("button.previz-rig", "button.previz-anim", "button.previz-mb-file"):
