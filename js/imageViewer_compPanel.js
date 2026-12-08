@@ -433,10 +433,14 @@ export const CompPanelMixin = {
         return c ? c.format.frames : 0;
     },
 
-    /** Key ticks on the main timeline for the selected node(s): only while a node is selected (Sebastian 2026-11-24). */
+    /**
+     * Key ticks on the main timeline for the selected node(s): only while a node is selected (Sebastian 2026-11-24),
+     * a Roto node's shape keys too (Sebastian 2026-12-08). A click goes to the frame, a drag moves every key of
+     * the selected nodes on it, a double-click deletes them (one undo step each).
+     */
     _cpKeyTicks() {
         const host = this.container && this.container.querySelector("#kf-ticks");
-        if (!host) return;
+        if (!host || this._cpTickDragging) return;
         const rec = this._cpOn ? this._cpActive() : null;
         const ed = rec && rec.editor;
         if (!ed) {
@@ -455,10 +459,44 @@ export const CompPanelMixin = {
             const tick = doc.createElement("div");
             tick.className = "kf-tick" + (f === cur ? " cur" : "");
             tick.style.left = `${((f - bounds.min) / span) * 100}%`;
-            tick.title = `Key at frame ${f} — click to go there`;
-            tick.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); this.stop(); this.setFrame(f); };
+            tick.title = `Key at frame ${f} — click to go there · drag to retime · double-click to delete`;
+            tick.onmousedown = (e) => this._cpTickDown(e, ed, f);
+            tick.ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); ed.deleteKeysAt(f); this._cpKeyTicks(); };
             host.appendChild(tick);
         }
+    },
+
+    /** A key tick pressed: a click goes to its frame, a drag (past a few pixels) moves its keys. */
+    _cpTickDown(e, ed, frame) {
+        if (e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        const tick = e.currentTarget, host = tick.parentElement;
+        const rect = host.getBoundingClientRect();
+        const bounds = this.getTimelineBounds();
+        const span = Math.max(1, bounds.max - bounds.min);
+        const win = tick.ownerDocument.defaultView || window;
+        const x0 = e.clientX;
+        let target = frame, moving = false;
+        const move = (ev) => {
+            ev.preventDefault();
+            if (!moving && Math.abs(ev.clientX - x0) < 4) return;
+            moving = true;
+            this._cpTickDragging = true;
+            const pct = Math.max(0, Math.min(1, (ev.clientX - rect.left) / (rect.width || 1)));
+            target = bounds.min + Math.round(pct * span);
+            tick.style.left = `${((target - bounds.min) / span) * 100}%`;
+            tick.title = `Key at frame ${target}`;
+        };
+        const up = () => {
+            win.removeEventListener("mousemove", move);
+            win.removeEventListener("mouseup", up);
+            this._cpTickDragging = false;
+            if (!moving) { this.stop(); this.setFrame(frame); return; }
+            if (target !== frame) ed.moveKeysAt(frame, target);
+            this._cpKeyTicks();
+        };
+        win.addEventListener("mousemove", move);
+        win.addEventListener("mouseup", up);
     },
 
     _cpSetFrame(idx) {

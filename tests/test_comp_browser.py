@@ -991,6 +991,104 @@ class CompBrowserTests(unittest.TestCase):
         self.assertEqual([k["f"] for k in pg.evaluate(state)["keys"]], [0, 40])
         self.assertEqual(self.errors, [])
 
+    def test_roto_shape_keys_are_in_the_curve_editor_dope_sheet_and_timeline(self):
+        """Sebastian 2026-12-08: a Roto node's shape keys show as editable ticks on the timeline while it is selected,
+        the separate Roto Curves panel is merged into the Curve Editor, and the Dope Sheet shows the keys too."""
+        pg = self.page()
+        self.new_comp(pg)
+        ED = self.ED
+        pts = [[0.2, 0.2], [0.5, 0.15], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+        rid = pg.evaluate(f"""() => {{ const e = {ED}; const P = {pts}.map(([x, y]) => ({{ x, y }}));
+            const mv = (d) => P.map((p) => ({{ x: p.x + d, y: p.y }}));
+            const r = e.addNode('roto');
+            r.roto = {{ version: 1, global: {{ invert: false, blur: 0, dilate: 0, feather: 0 }},
+                layers: [{{ id: 'a', name: 'Blob', visible: true, mode: 'union', points: P,
+                    keyframes: {{ '0': P, '10': mv(0.05), '30': mv(0.1) }} }}] }};
+            e.select([r.id]); return r.id; }}""")
+        pg.wait_for_timeout(400)
+        self.assertEqual(pg.evaluate("() => __panel._toolState.active"), "roto")
+        kfs = lambda: sorted(int(k) for k in pg.evaluate(f"() => Object.keys({ED}.node('{rid}').roto.layers[0].keyframes || {{}})"))
+        # 1) The timeline's ticks: the shape's keys, while the node is selected.
+        ticks = lambda: pg.evaluate("""() => [...__panel.container.querySelectorAll('#kf-ticks .kf-tick')].map((t) => {
+            const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })""")
+        tk = ticks()
+        self.assertEqual(len(tk), 3, tk)
+        host = pg.evaluate("() => { const r = __panel.container.querySelector('#kf-ticks').getBoundingClientRect(); return [r.left, r.width]; }")
+        b = pg.evaluate("() => __panel.getTimelineBounds()")
+        step = host[1] / max(1, b["max"] - b["min"])
+        x, y = sorted(tk)[1]
+        pg.mouse.move(x, y); pg.mouse.down()
+        for i in range(1, 6):
+            pg.mouse.move(x + step * 6 * i / 5, y)
+        pg.mouse.up()
+        self.assertEqual(kfs(), [0, 16, 30], "the tick at 10 was dragged to 16 (the shape keyed there with it)")
+        pg.evaluate(f"() => {ED}.undo()")
+        self.assertEqual(kfs(), [0, 10, 30], "one undo step")
+        # 2) The Curve Editor: the shape is a channel, its keys one step up each; no Roto Curves panel.
+        btns = pg.evaluate("() => [...__panel.compPropsPanel.querySelectorAll('.cp-roto-slot .imageviewer-act')].map((b) => b.textContent)")
+        self.assertIn("Curve Editor", btns)
+        self.assertNotIn("Roto Curves", btns)
+        pg.evaluate("() => __panel.rotoToggleCurves()")
+        pg.wait_for_timeout(300)
+        self.assertFalse(pg.evaluate("() => __panel.isPanelDocked('rotoCurves')"))
+        self.assertTrue(pg.evaluate("() => __panel.isPanelFront('compCurves')"))
+        H = "__panel.compCurvesPanel"
+        state = f"""() => {{ const h = {H}; return {{
+            chans: [...h.querySelectorAll('.curves-ch')].map((b) => b.dataset.ch),
+            dots: [...h.querySelectorAll('.kf-dot')].map((d) => {{ const r = d.getBoundingClientRect();
+                return {{ x: r.left + r.width / 2, y: r.top + r.height / 2, f: +d.dataset.f }}; }}),
+            tans: [...h.querySelectorAll('.kf-tan')].map((d) => {{ const r = d.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }}) }}; }}"""
+        st = pg.evaluate(state)
+        self.assertIn(f"{rid}|roto:a", st["chans"])
+        self.assertEqual(sorted(d["f"] for d in st["dots"]), [0, 10, 30], st)
+        ys = {d["f"]: d["y"] for d in st["dots"]}
+        self.assertTrue(ys[0] > ys[10] > ys[30], "each key one step up")
+        # A key dragged sideways moves the shape's key (its points along); one undo step.
+        d = next(d for d in st["dots"] if d["f"] == 10)
+        lane = pg.evaluate(f"() => {{ const r = {H}.querySelector('.curves-graph, .kf-wrap, svg').getBoundingClientRect(); return r.width; }}")
+        x0 = next(d for d in st["dots"] if d["f"] == 0)["x"]; x30 = next(d for d in st["dots"] if d["f"] == 30)["x"]
+        fstep = (x30 - x0) / 30
+        pg.mouse.move(d["x"], d["y"]); pg.mouse.down()
+        for i in range(1, 6):
+            pg.mouse.move(d["x"] + fstep * 5 * i / 5, d["y"])
+        pg.mouse.up()
+        self.assertEqual(kfs(), [0, 15, 30])
+        moved = pg.evaluate(f"() => {ED}.node('{rid}').roto.layers[0].keyframes['15'][0].x")
+        self.assertAlmostEqual(moved, 0.25, places=6)
+        self.assertFalse(pg.evaluate(f"() => JSON.stringify({ED}.node('{rid}').tracks || {{}}).includes('roto:')"), "nothing roto in tracks")
+        pg.evaluate(f"() => {ED}.undo()")
+        self.assertEqual(kfs(), [0, 10, 30])
+        # The key picked shows the shape's ease handles; the out handle dragged across and up is its ease.
+        st = pg.evaluate(state)
+        d = next(d for d in st["dots"] if d["f"] == 10)
+        pg.mouse.click(d["x"], d["y"])
+        st = pg.evaluate(state)
+        self.assertEqual(len(st["tans"]), 2, st["tans"])
+        out = max(st["tans"], key=lambda t: t[0])
+        pg.mouse.move(*out); pg.mouse.down()
+        pg.mouse.move(out[0] + fstep * 4, out[1] - 10, steps=4)
+        pg.mouse.up()
+        t = pg.evaluate(f"() => {ED}.node('{rid}').roto.layers[0].tangents['10']")
+        self.assertIsNotNone(t)
+        self.assertGreater(t["ox"], 0.4, t)
+        # 3) The Dope Sheet: a row for the shape, a diamond per key; Del on a key there removes the shape's key.
+        pg.evaluate("() => __panel.setPanelDocked('compDope', true)")
+        pg.wait_for_timeout(300)
+        D = "__panel.compDopePanel"
+        rows = pg.evaluate(f"() => [...{D}.querySelectorAll('.ds-row .ds-name')].map((n) => n.textContent.trim())")
+        self.assertTrue(any("Blob" in r for r in rows), rows)
+        n = pg.evaluate(f"""() => {{ const row = [...{D}.querySelectorAll('.ds-row')].find((r) => (r.querySelector('.ds-name')?.textContent || '').includes('Blob'));
+            return row ? row.querySelectorAll('.ds-key').length : -1; }}""")
+        self.assertEqual(n, 3)
+        pg.evaluate(f"""() => {{ const a = __panel._cpActive().editor.anim(); a.host._dsSetSelection([{{ id: '{rid}', prop: 'roto:a', f: 30 }}]);
+            a.host.previzDopeDelete(); }}""")
+        self.assertEqual(kfs(), [0, 10])
+        # The Roto tool on the node took every change (a point moved now does not bring the old keys back).
+        self.assertEqual(sorted(int(k) for k in pg.evaluate("() => Object.keys(__panel._roto.layers[0].keyframes)")), [0, 10])
+        self.assertGreater(pg.evaluate("() => __panel._roto.layers[0].tangents['10'].ox"), 0.4)
+        self.assertEqual(len(ticks()), 2, "the timeline's ticks followed")
+        self.assertEqual(self.errors, [])
+
     def test_several_selected_nodes_each_have_a_panel_of_their_own(self):
         """Nuke's Properties bin: a panel per selected node, the one picked last on top; a change is that node's."""
         pg = self.page()

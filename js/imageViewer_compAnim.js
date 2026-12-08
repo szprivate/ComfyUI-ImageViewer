@@ -22,11 +22,16 @@
 //   api.live()               keys changed while a drag goes on (the picture follows)
 //   api.end(changed)         the change is done; changed false = nothing changed, the step goes again
 //   api.win()                the window the editor is in
+//
+// A Roto node's shapes are channels too (Sebastian 2026-12-08, imageViewer_compRotoKeys.js): `roto:<shape>`,
+// the shape's timing - one step up per key - with the shape's own ease handles. The editors see a Roto node
+// through RK.rotoItem, whose tracks hold those keys and write them back into the node's roto data.
 import * as S3 from "./imageViewer_scene3d.js";
 import { infinityOf, setInfinity } from "./imageViewer_keyInfinity.js";
 import { createCurvesInstance } from "./imageViewer_previzCurvesInstance.js";
 import { createDopeSheetInstance } from "./imageViewer_previzDopeSheetInstance.js";
 import { PrevizDopeSheetMixin } from "./imageViewer_previzDopeSheet.js";
+import * as RK from "./imageViewer_compRotoKeys.js";
 
 const AXES = { vec2: ["x", "y"], vec3: ["x", "y", "z"], color: ["r", "g", "b", "a"] };
 const AXIS_COLOR = { x: "#ff6b6b", y: "#8ce26b", z: "#6bb6ff", r: "#ff6b6b", g: "#8ce26b", b: "#6bb6ff", a: "#d8d8dc" };
@@ -62,12 +67,23 @@ export function createCompAnim(viewer, api) {
     let curvesInst = null, dopeInst = null;
     let open = false, before = "", held = new Map(), dragging = false;
 
-    const nodes = () => api.allNodes().filter((n) => n && n.id);
-    const animatable = (n) => api.paramsOf(n).length > 0;
+    // A Roto node goes to the editors as its stand-in (its shapes' keys in its tracks); one per node object.
+    const rotoCache = new Map(), standIns = new WeakMap();
+    const frameNow = () => api.frame();
+    const wrap = (n) => {
+        if (!n || !RK.rotoLayers(n).length) return n;
+        let w = standIns.get(n);
+        if (!w) { w = RK.rotoItem(n, rotoCache, frameNow); standIns.set(n, w); }
+        return w;
+    };
+    const nodes = () => api.allNodes().filter((n) => n && n.id).map(wrap);
+    /** A node's keyable parameters, its roto shapes after them. */
+    const paramsOf = (n) => [...api.paramsOf(n), ...RK.rotoParams(n)];
+    const animatable = (n) => paramsOf(n).length > 0;
     const shownProps = (n) => api.paramsOf(n).filter(([p]) => S3.isAnimated(n, p));
 
-    // What an undo step compares: every node's keys and infinity.
-    const keyState = () => JSON.stringify(nodes().map((n) => [n.id, n.tracks || null, n.infinity || null]));
+    // What an undo step compares: every node's keys and infinity, and the roto shapes' keys.
+    const keyState = () => JSON.stringify(nodes().map((n) => [n.id, n.tracks || null, n.infinity || null, n.roto || null]));
 
     function begin() {
         if (open) return;
@@ -81,6 +97,7 @@ export function createCompAnim(viewer, api) {
     }
 
     function settle() {
+        RK.rotoFlush(rotoCache, api.frame());
         for (const [n, p, v] of held.values()) {
             if (!S3.isAnimated(n, p) && v !== undefined) n[p] = JSON.parse(JSON.stringify(v));
             if (n.tracks && !Object.keys(n.tracks).length) delete n.tracks;
@@ -94,12 +111,33 @@ export function createCompAnim(viewer, api) {
     }
 
     // The key functions: the 3D space's, with the comp's own numbers and infinity.
+    const shape = (n, p) => RK.rotoLayerOf(n, p);
     const keys = {
         ...S3,
-        editValueAt: (n, p, f) => api.valueAt(n, p, f),
-        valueAt: (n, p, f) => api.valueAt(n, p, f),
+        editValueAt: (n, p, f) => (RK.isRotoProp(p) ? RK.rotoTimingAt(shape(n, p), f) : api.valueAt(n, p, f)),
+        valueAt: (n, p, f) => (RK.isRotoProp(p) ? RK.rotoTimingAt(shape(n, p), f) : api.valueAt(n, p, f)),
         editLayer: () => null,
-        infinityOf, setInfinity,
+        // A shape's timing has no infinity: it holds its first and last key.
+        infinityOf: (n, p) => (RK.isRotoProp(p) ? { pre: "constant", post: "constant" } : infinityOf(n, p)),
+        setInfinity: (n, p, m) => (RK.isRotoProp(p) ? null : setInfinity(n, p, m)),
+        // A shape's handles are its own: across is how much ease, up is speed (imageViewer_compRotoKeys.js).
+        tangentAt: (n, p, f, axis, side) => (RK.isRotoProp(p) ? RK.rotoTangentAt(shape(n, p), f, side) : S3.tangentAt(n, p, f, axis, side)),
+        setTangent(n, p, f, axis, slope, o = {}) {
+            if (!RK.isRotoProp(p)) return S3.setTangent(n, p, f, axis, slope, o);
+            const l = shape(n, p);
+            return l && RK.rotoSetTangent(l, f, o.side || "out", slope, o) ? S3.track(n, p).find((k) => k.f === Math.round(f)) || true : null;
+        },
+        clearTangents(n, p, f) {
+            if (!RK.isRotoProp(p)) return S3.clearTangents(n, p, f);
+            const l = shape(n, p);
+            if (l) RK.rotoClearTangents(l, f);
+            return l || null;
+        },
+        handleAt: (n, p, f, axis, side) => (RK.isRotoProp(p) ? RK.rotoHandleAt(shape(n, p), f, side) : null),
+        setHandle(n, p, f, axis, side, df, dv, o = {}) {
+            const l = RK.isRotoProp(p) ? shape(n, p) : null;
+            return l ? RK.rotoSetHandle(l, f, side, df, dv, o) : false;
+        },
         keyframeFrames(n) {
             const out = new Set();
             for (const list of Object.values((n && n.tracks) || {})) for (const k of list || []) out.add(k.f);
@@ -117,12 +155,13 @@ export function createCompAnim(viewer, api) {
             const sel = new Set(api.nodes().map((n) => n.id));
             return nodes().filter((n) => sel.has(n.id) && animatable(n));
         },
-        _previzChannelsFor: (n) => compChannels(n, api.paramsOf(n)),
-        _dsPropsOf: (n) => api.paramsOf(n).map(([p, d]) => [p, (d && d.label) || p]),
+        _previzChannelsFor: (n) => compChannels(n, paramsOf(n)),
+        _dsPropsOf: (n) => paramsOf(n).map(([p, d]) => [p, (d && d.label) || p]),
         _dsNameOf: label,
         _dsEmpty: "Select nodes in the Node Graph (or press All) to see their keys.",
         _dsEmptyAll: "Nothing in the comp is animated yet.",
-        _dsPasteOpts: { canKey: (n, p) => api.paramsOf(n).some(([q]) => q === p) },
+        // A shape's keys are its points: they are not pasted as numbers.
+        _dsPasteOpts: { canKey: (n, p) => !RK.isRotoProp(p) && api.paramsOf(n).some(([q]) => q === p) },
         // ── time ──
         get currentFrame() { return api.frame(); },
         getTimelineBounds: () => api.range(),
