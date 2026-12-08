@@ -177,7 +177,7 @@ export function sceneFileMeshes(entries, ob) {
 /** A scene file of the 3D space (read by /imageviewer/scene): USD stages and the older JSON scenes. */
 export const SCENE_FILE_EXTS = [".usda", ".usdc", ".usd", ".json"];
 
-/** Is `path` a model a SceneFile opens on its own, as the 3D space's Import Model does (glTF, FBX, OBJ, STL, PLY,
+/** Is `path` a model a SceneFile opens on its own, as the 3D space's Import does (glTF, FBX, OBJ, STL, PLY,
  *  USDZ, Alembic, splats)? A .usd / .usda / .usdc is read as a scene instead (a foreign stage becomes its items). */
 export function isModelFile(path) {
     const m = /\.[^./\\]+$/.exec(String(path || "").trim().toLowerCase());

@@ -226,7 +226,7 @@ class OutlinerTests(unittest.TestCase):
             toggled_back = self._click(pg, "Boulder", "Control")
             added = self._click(pg, "shotCam", "Control", "Shift")  # anchor is now Boulder
             plain = self._click(pg, "Props")
-            # Right-click on the empty space below the tree: Create and Import Model.
+            # Right-click on the empty space below the tree: Create and Import.
             xy = pg.evaluate("""() => { const l = window.__panel.previzPanel.querySelector('.previz-list').getBoundingClientRect();
                 const rows = [...window.__panel.previzPanel.querySelectorAll('.previz-list > .previz-item')];
                 const last = rows[rows.length - 1].getBoundingClientRect();
@@ -256,7 +256,7 @@ class OutlinerTests(unittest.TestCase):
         self.assertEqual(toggled_back, ["Crate", "Set dressing"])
         self.assertEqual(added, ["Boulder", "Crate", "Props", "Set dressing", "Table", "shotCam"])
         self.assertEqual(plain, ["Props"])
-        self.assertEqual(labels, ["Create", "Import Model\u2026"])
+        self.assertEqual(labels, ["Create", "Import\u2026"])
         self.assertEqual(n1, n0 + 1)
         self.assertIn("Rename", row_menu)
         self.assertEqual(self.errors, [])

@@ -500,7 +500,7 @@ export const PrevizRigMixin = {
             { label: "Auto-rig…", disabled: !model,
               run: () => this.previzAutoRigDialog && this.previzAutoRigDialog(modelId) },
             { label: "Install AI rigging / motion models…", run: () => this.previzRigInstallDialog && this.previzRigInstallDialog() },
-            { label: "Install log…", run: () => openLatestInstallLog({ host: this.container }) },
+            { label: "Log Monitor…", run: () => openLatestInstallLog({ host: this.container }) },
             { label: "Remove rig", disabled: !rigged, run: () => this.previzRemoveRig(modelId) },
             "-",
             { label: "Select all controls", disabled: !rigged, run: () => this.previzRigSelectControls(modelId) },

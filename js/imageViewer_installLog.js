@@ -90,9 +90,9 @@ function build(doc) {
     const el = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const box = el("div", "ivlog-box");
     box.setAttribute("role", "dialog");
-    box.setAttribute("aria-label", "Install log");
+    box.setAttribute("aria-label", "Log Monitor");
     const head = el("div", "ivlog-head");
-    const title = el("div", "ivlog-title", "Install log");
+    const title = el("div", "ivlog-title", "Log Monitor");
     const state = el("span", "ivlog-state", "");
     const pick = el("select", "ivlog-pick");
     pick.title = "Earlier installs and downloads";
@@ -237,7 +237,7 @@ async function poll(w) {
     if (v.dropped > w.since) append(w, [`… ${v.dropped - w.since} earlier lines are only in the log file`]);
     append(w, v.lines || []);
     w.since = v.next;
-    w.title.textContent = v.title || "Install log";
+    w.title.textContent = v.title || "Log Monitor";
     w.title.title = v.title || "";
     const secs = Math.round(v.seconds || 0);
     w.state.textContent = `${v.state} · ${secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}`;
@@ -280,7 +280,7 @@ export function showInstallLog(id, { host = null } = {}) {
     return w;
 }
 
-/** Open the window on the newest log (the Rig menu's "Install log…"); says so when there is none yet. */
+/** Open the window on the newest log (the Animate menu's "Log Monitor…"); says so when there is none yet. */
 export async function openLatestInstallLog({ host = null } = {}) {
     let logs = [];
     try { logs = (await getJson("/imageviewer/install_log")).logs || []; } catch (_) { /* none */ }

@@ -23,7 +23,7 @@ except ImportError:  # pragma: no cover
     sync_playwright = None
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-# A folder to write screenshots of the grid options and File > Import Model… into (VIEW3D_SHOTS).
+# A folder to write screenshots of the grid options and File > Import… into (VIEW3D_SHOTS).
 SHOTS = os.environ.get("VIEW3D_SHOTS") or None
 
 SETUP = """async () => {
@@ -374,7 +374,7 @@ class MenuBarPaneTests(unittest.TestCase):
             pg.evaluate("() => window.__panel.previzMenuBarOpen('file')")
             pg.wait_for_timeout(50)
             self._shot(pg, "file-import-model.png")
-            pg.locator("button.previz-menu-item", has_text="Import Model").click()
+            pg.locator("button.previz-menu-item", has_text="Import…").click()
             pg.wait_for_timeout(300)
             picker = pg.evaluate("""() => { const d = window.__panel.container.querySelector('.pick-dlg');
                 return d && { title: d.querySelector('.rd-title').textContent, go: d.querySelector('.rd-go').textContent }; }""")
@@ -390,14 +390,14 @@ class MenuBarPaneTests(unittest.TestCase):
             pg.close()
         self.assertNotIn("Model…", create)
         self.assertIn("Camera", create)
-        self.assertIn("Import Model…", file_items)
-        self.assertLess(file_items.index("Open scene…"), file_items.index("Import Model…"))
+        self.assertIn("Import…", file_items)
+        self.assertLess(file_items.index("Open scene…"), file_items.index("Import…"))
         # the scene is USD: no separate USD open / export (Sebastian 2026-11-18)
         self.assertNotIn("Open USD / Alembic…", file_items)
         # (the one "Export USD…" left is the character's, under "Export character")
         self.assertEqual([i for i, t in enumerate(file_items) if t == "Export USD…"],
                          [file_items.index("Export character") + 2])
-        self.assertEqual(picker, {"title": "Import Model", "go": "Import"})
+        self.assertEqual(picker, {"title": "Import", "go": "Import"})
         self.assertEqual(added, ["robot.glb"])
         self.assertEqual(self.errors, [])
 

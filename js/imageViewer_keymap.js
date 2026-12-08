@@ -262,7 +262,7 @@ const ACTION_DEFS = [
     // Putting things in, and taking the shot out.
     { key: "PrevizNewScene",  label: "Previz: New Scene",
       enabled: _previz, run: (p) => p.previzNewScene() },
-    { key: "PrevizAddModel",  label: "Previz: Import Model…",
+    { key: "PrevizAddModel",  label: "Previz: Import…",
       enabled: _previz, run: (p) => p.previzImportModel() },
     { key: "PrevizAddCamera", label: "Previz: Add Camera",
       enabled: _previz, run: (p) => p.previzAddCamera() },
