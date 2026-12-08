@@ -577,6 +577,28 @@ class RigRoutes(unittest.TestCase):
         for step in ("reading the mesh", "predicting the skeleton", "predicting the skin weights", "merging onto the model"):
             self.assertIn(step, log)
 
+    def test_an_autorig_run_writes_the_log_window_and_comfyuis_log(self):
+        """Sebastian 2026-12-08: UniRig's output in the viewer's log window and ComfyUI's Logs, as Kimodo's."""
+        import contextlib
+        import io
+        install_log = importlib.import_module(self.pkg + ".install_log")
+
+        async def go(c):
+            r = await c.post("/imageviewer/rig/autorig", json={"src": {"filename": "statue.glb", "type": "input"},
+                                                              "name": "statue"})
+            return await self.wait(c, await r.json())
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            done = self.run_c(go)
+        self.assertEqual(done["state"], "done", done)
+        self.assertEqual(done["log_id"], done["job"])
+        log = install_log.get(done["job"]).view()
+        self.assertEqual(log["kind"], "autorig")
+        self.assertIn("statue.glb", log["title"])
+        self.assertEqual(log["state"], "done")
+        self.assertTrue(any("predicting the skin weights" in l for l in log["lines"]), log["lines"])
+        self.assertIn("[UniRig] ", printed.getvalue())
+
     def skin_log(self):
         with open(self.skinlog, encoding="utf-8") as fh:
             return [json.loads(l) for l in fh if l.strip()]

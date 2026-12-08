@@ -70,8 +70,10 @@ FLASH_INDEX = "https://raw.githubusercontent.com/mjun0812/flash-attention-prebui
 TORCH_INDEX = "https://download.pytorch.org/whl/{cuda}"
 PYG_INDEX = "https://data.pyg.org/whl/torch-{torch}.0+{cuda}.html"
 # After UniRig's requirements: numpy 1 for its compiled parts; pyrender (the skin step's voxelizer) resolves
-# networkx 2.2, which does not import on Python 3.10+, and does not work with pyglet 2.
-PINS = ["numpy==1.26.4", "networkx>=3", "pyglet<2"]
+# networkx 2.2, which does not import on Python 3.10+, and does not work with pyglet 2. pandas (open3d imports it)
+# below 3: pandas 3.1 wants numpy 2, and pip leaves an installed one broken when numpy is pinned back to 1.26
+# (Sebastian's Mac, 2026-12-08: "C extension: None not built").
+PINS = ["numpy==1.26.4", "pandas<3", "networkx>=3", "pyglet<2"]
 SHIMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shims")
 
 

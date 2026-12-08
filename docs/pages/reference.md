@@ -33,6 +33,8 @@ What a Send node shows is written to ComfyUI's temp folder as `ImageViewer_*` fi
 
 Anything the viewer installs or downloads opens the Log Monitor, a small window that shows the output as it happens: the rig tools' installer (pip, git and the model downloads it runs; **Rig ▸ Install AI rigging / motion models…**), the model files Paint and Comp AI nodes fetch, and SAM 3D Body's weights. One window serves all of them. It follows the newest line until you scroll up, can copy the log or the log file's path, and its Stop button ends the install. Closing the window leaves the install running; **Animate ▸ Log Monitor…** brings it back, with a list of the earlier ones since ComfyUI started.
 
+Auto-rigging (UniRig or SkinTokens) and AI motion runs open it too, with everything the model prints, and the same lines go to ComfyUI's own log, starting with `[UniRig]`, `[SkinTokens]` or `[Kimodo]`. A failed run keeps its whole log in `rig_logs` in the viewer's user folder (`~/.comfyui_image_viewer/rig_logs`); the error names that file.
+
 A model a node pack downloads by itself on its first run is not in it: that shows in ComfyUI's console.
 
 For scripts: `GET /imageviewer/install_log` lists the logs, `GET /imageviewer/install_log?id=<job>&since=<n>` returns the lines from `n` on, and `POST /imageviewer/install_log {"id", "cancel": true}` stops one. The id is the job id the install or download route answered.
