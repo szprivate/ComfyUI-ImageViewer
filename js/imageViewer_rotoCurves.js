@@ -39,7 +39,13 @@ import { createRotoCurvesInstance, registerCurvePanelMakers } from "./imageViewe
 export const RotoCurvesMixin = {
 
     _rotoCurvesOn() {
-        return !!(this._toolState && this._toolState.active === "roto" && this._toolState.node && this._roto);
+        return !!(this._toolState && this._toolState.active === "roto" && this._toolState.node && this._roto
+                  && !this._toolState.node._compRoto);
+    },
+
+    /** The Roto tool on a Comp Roto node: its shapes are in the Comp's Curve Editor and Dope Sheet instead. */
+    _rotoCurvesInComp() {
+        return !!(this._cpRoto || (this._toolState && this._toolState.node && this._toolState.node._compRoto));
     },
 
     /** Open or put away the panel — the roto tool's to decide, like previz's own. The first one only. */
@@ -48,6 +54,7 @@ export const RotoCurvesMixin = {
         // have to be known by then, or the layout's instances are dropped on the way in.
         registerCurvePanelMakers(this);
         if (!this.setPanelDocked || !this.isPanelDocked || !this.rotoCurvesPanel) return;
+        if (on && this._rotoCurvesInComp()) on = false;   // the Comp's Curve Editor holds them (Sebastian 2026-12-08)
         if (!!this.isPanelDocked("rotoCurves") !== !!on) this.setPanelDocked("rotoCurves", !!on);
         // The extras stay in the layout; let them see the tool's state too, or they keep stale curves up.
         if (this._dockInstancesOf) {
@@ -57,6 +64,7 @@ export const RotoCurvesMixin = {
 
     rotoToggleCurves() {
         if (!this.isPanelDocked) return;
+        if (this._rotoCurvesInComp()) { this.setPanelDocked?.("compCurves", true); return; }
         this.rotoShowCurves(!this.isPanelDocked("rotoCurves"));
     },
 

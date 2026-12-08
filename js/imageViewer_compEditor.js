@@ -31,6 +31,7 @@ import * as Mo from "./imageViewer_mgModel.js";
 import { MG_CSS } from "./imageViewer_mgEditor.js";
 import { paintIcon } from "./imageViewer_paintIcons.js";
 import { createCompAnim } from "./imageViewer_compAnim.js";
+import * as RK from "./imageViewer_compRotoKeys.js";
 import * as J from "./imageViewer_compJack.js";
 import { createCompGpu } from "./imageViewer_compGpu.js";
 import * as KL from "./imageViewer_keyLanes.js";
@@ -1653,7 +1654,67 @@ export function createCompEditor(host, opts = {}) {
         rotoBurst = win().setTimeout(() => { rotoBurst = 0; }, 600);
         if (value) n.roto = value; else delete n.roto;
         st.dirty = true;
-        refresh(["bar", "stage", "graph"]);
+        // The Curve Editor and Dope Sheet show the shapes' keys too (imageViewer_compRotoKeys.js).
+        refresh(["bar", "stage", "graph", "curves"]);
+    }
+    /** Every key of the selected nodes on frame `from` (parameters and roto shapes) to frame `to`: one undo step. */
+    function moveKeysAt(from, to) {
+        from = Math.round(from); to = Math.max(0, Math.round(to));
+        if (from === to || !st.comp) return false;
+        const sel = st.sel.map(node).filter(Boolean);
+        if (!sel.some((n) => keyFramesOf(n).includes(from))) return false;
+        mutate(() => {
+            for (const n of sel) {
+                for (const [p, list] of Object.entries(n.tracks || {})) {
+                    if (!Array.isArray(list) || !list.some((k) => k.f === from)) continue;
+                    n.tracks[p] = list.filter((k) => k.f !== to).map((k) => (k.f === from ? { ...k, f: to } : k)).sort((a, b) => a.f - b.f);
+                }
+                for (const l of RK.rotoLayers(n)) {
+                    if (!l.keyframes || !(String(from) in l.keyframes)) continue;
+                    l.keyframes[to] = l.keyframes[from];
+                    delete l.keyframes[from];
+                    if (l.tangents) {
+                        if (String(from) in l.tangents) l.tangents[to] = l.tangents[from];
+                        else delete l.tangents[to];
+                        delete l.tangents[from];
+                    }
+                }
+            }
+        }, { structure: false });
+        return true;
+    }
+    /** Every key of the selected nodes on frame `f` goes (parameters and roto shapes): one undo step. */
+    function deleteKeysAt(f) {
+        f = Math.round(f);
+        const sel = st.sel.map(node).filter(Boolean);
+        if (!st.comp || !sel.some((n) => keyFramesOf(n).includes(f))) return false;
+        mutate(() => {
+            for (const n of sel) {
+                for (const [p, list] of Object.entries(n.tracks || {})) {
+                    if (!Array.isArray(list) || !list.some((k) => k.f === f)) continue;
+                    const left = list.filter((k) => k.f !== f);
+                    if (left.length) { n.tracks[p] = left; continue; }
+                    n[p] = C.paramAt(n, p, f);      // the last key gone: the parameter keeps its value there
+                    delete n.tracks[p];
+                }
+                if (n.tracks && !Object.keys(n.tracks).length) delete n.tracks;
+                for (const l of RK.rotoLayers(n)) {
+                    if (!l.keyframes || !(String(f) in l.keyframes)) continue;
+                    const last = Object.keys(l.keyframes).length === 1;
+                    if (last) l.points = l.keyframes[f];
+                    delete l.keyframes[f];
+                    if (l.tangents) delete l.tangents[f];
+                    if (last) { delete l.keyframes; delete l.tangents; }
+                }
+            }
+        }, { structure: false });
+        return true;
+    }
+    /** The frames node `n` has a key on: its parameters' and its roto shapes'. */
+    function keyFramesOf(n) {
+        const out = new Set(RK.rotoKeyFrames(n));
+        for (const keys of Object.values((n && n.tracks) || {})) for (const k of keys || []) if (Number.isFinite(k.f)) out.add(k.f);
+        return [...out];
     }
     function renderOverlay() {
         over.replaceChildren();
@@ -4747,13 +4808,12 @@ export function createCompEditor(host, opts = {}) {
         /** The frames that carry a key on the selected node(s), sorted: the main timeline's key ticks (none selected, none). */
         keyFrames: () => {
             const out = new Set();
-            for (const id of st.sel) {
-                const n = node(id);
-                if (!n || !n.tracks) continue;
-                for (const keys of Object.values(n.tracks)) for (const k of keys || []) if (Number.isFinite(k.f)) out.add(k.f);
-            }
+            for (const id of st.sel) for (const f of keyFramesOf(node(id))) out.add(f);
             return [...out].sort((a, b) => a - b);
         },
+        /** The main timeline's key ticks dragged / double-clicked: the selected nodes' keys on that frame. */
+        moveKeysAt,
+        deleteKeysAt,
         /** Forget every kept result (a source changed on disk), the Cache nodes' frames in memory too. */
         clearCache: () => { heavy.clear(); heavy.__bytes = 0; frameKeys.clear(); if (frameStore) frameStore.clear(); if (o.onCache) o.onCache(); },
         /** The frames of the picture on screen that Cache nodes above it keep whole (the timeline's other marks). */

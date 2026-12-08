@@ -30,7 +30,7 @@
 import { svgEl, toolHelp } from "./imageViewer_tools.js";
 import { readToolStore, writeToolStore, ROTO_WIDGET } from "./imageViewer_nodeTools.js";
 import * as MS from "./imageViewer_maskShape.js";
-import { autoKeySlope } from "./imageViewer_autoTangent.js";
+import * as RE from "./imageViewer_rotoEase.js";
 
 const HIT = 9;             // screen-px hit radius
 
@@ -56,38 +56,8 @@ const CUR_PEN = "crosshair";     // laying down a shape's points
 const CUR_ROTATE = "grab";       // rotating a multi-point selection
 
 // ── keyframe easing ───────────────────────────────────────────────────────────
-// Per-keyframe ease is a cubic-bezier timing curve (like CSS cubic-bezier):
-// the segment between key `lo` and key `hi` maps time-fraction x∈[0,1] → eased
-// t via control points P1=(lo.out) and P2=(hi.in). Defaults are (1/3,1/3) and
-// (2/3,2/3) → a straight line (linear). This exact math is mirrored in
-// roto_raster.py's _seg_ease so the preview matches the rendered mask.
-function bezierAxis(t, a1, a2) {          // cubic with P0=0, P3=1
-    const mt = 1 - t;
-    return 3 * mt * mt * t * a1 + 3 * mt * t * t * a2 + t * t * t;
-}
-function bezierSolveT(x, p1x, p2x) {
-    let t = x;
-    for (let i = 0; i < 8; i++) {          // Newton-Raphson
-        const err = bezierAxis(t, p1x, p2x) - x;
-        if (Math.abs(err) < 1e-5) return t;
-        const d = 3 * (1 - t) * (1 - t) * p1x + 6 * (1 - t) * t * (p2x - p1x) + 3 * t * t * (1 - p2x);
-        if (Math.abs(d) < 1e-6) break;
-        t -= err / d;
-    }
-    let lo = 0, hi = 1; t = x;             // bisection fallback
-    for (let i = 0; i < 24; i++) {
-        const xt = bezierAxis(t, p1x, p2x);
-        if (Math.abs(xt - x) < 1e-5) break;
-        if (xt < x) lo = t; else hi = t;
-        t = (lo + hi) / 2;
-    }
-    return t;
-}
-function bezierEase(x, p1x, p1y, p2x, p2y) {
-    if (x <= 0) return 0;
-    if (x >= 1) return 1;
-    return bezierAxis(bezierSolveT(x, p1x, p2x), p1y, p2y);
-}
+// The ease between keys (a cubic Bezier timing curve per segment) is in imageViewer_rotoEase.js, pure, so the
+// Comp's Curve Editor (imageViewer_compRotoKeys.js) and the tests use the same arithmetic.
 
 let _rotoIdSeq = 1;
 
@@ -263,9 +233,11 @@ export const RotoMixin = {
         // Curves panel.
         p.appendChild(el("h4", "Keyframes"));
         const kfRow = el("div", "", "row btns");
-        const curvesB = el("button", "Roto Curves", "imageviewer-act");
-        curvesB.title = "Show or hide the shapes' animation curves";
-        curvesB.onclick = () => this.rotoToggleCurves?.();
+        // In the Comp the shapes' keys are channels of the Curve Editor and the Dope Sheet (Sebastian 2026-12-08).
+        const inComp = !!(this._cpRoto || (this._toolState && this._toolState.node && this._toolState.node._compRoto));
+        const curvesB = el("button", inComp ? "Curve Editor" : "Roto Curves", "imageviewer-act");
+        curvesB.title = inComp ? "Show the shapes' keys in the Comp's Curve Editor" : "Show or hide the shapes' animation curves";
+        curvesB.onclick = () => (inComp ? this.setPanelDocked?.("compCurves", true) : this.rotoToggleCurves?.());
         kfRow.appendChild(curvesB);
         p.appendChild(kfRow);
         p.appendChild(el("div",
@@ -450,6 +422,8 @@ export const RotoMixin = {
 
     // Orange draggable keyframe ticks overlaid on the timeline.
     _rotoRenderTimelineKeys() {
+        // In the Comp the comp draws the ticks: the selected nodes' keys, a Roto node's shapes' among them.
+        if (this._cpOn && this._cpKeyTicks) { this._cpKeyTicks(); return; }
         if (this._rotoTickDragging) return;   // don't yank the tick out from under a drag
         const host = this._rotoKfTicksHost();
         if (!host) return;
@@ -554,41 +528,21 @@ export const RotoMixin = {
     // ix,iy (in control point) } in the segment's normalized [0,1]² time/value
     // space. Absent → derived from the legacy scalar `ease` (0 linear .. 1 smooth).
     // `hold` on a key: the shape stays as it is until the next key (a step).
-    _rotoKeyTangent(layer, frame) {
-        const t = layer && layer.tangents && layer.tangents[String(frame)];
-        if (t && t.auto && !t.hold) return Object.assign({ hold: false, auto: true }, this._rotoAutoHandles(layer, frame));
-        if (t) return { ox: num(t.ox, 1 / 3), oy: num(t.oy, 1 / 3), ix: num(t.ix, 2 / 3), iy: num(t.iy, 2 / 3),
-                        hold: !!t.hold, auto: false };
-        const e = Math.max(0, Math.min(1, +((layer || {}).ease) || 0));   // migrate old global ease
-        return { ox: 1 / 3, oy: (1 - e) / 3, ix: 2 / 3, iy: 2 / 3 + e / 3, hold: false };
-    },
+    _rotoKeyTangent(layer, frame) { return RE.keyTangent(layer, frame); },
 
     /**
      * The ease presets of the key bar's menu, as tangents on one key: how the
      * shape leaves the key and how it arrives at it. The same three names as
      * previz's keys, so the one menu means the same thing in both.
      */
-    _rotoEasePreset(name) {
-        if (name === "hold") return { hold: true, auto: false };
-        if (name === "auto") return { hold: false, auto: true };          // from the keys on either side
-        if (name === "linear") return { ox: 1 / 3, oy: 1 / 3, ix: 2 / 3, iy: 2 / 3, hold: false, auto: false };
-        return { ox: 1 / 3, oy: 0, ix: 2 / 3, iy: 1, hold: false, auto: false };   // smooth: ease out and in
-    },
+    _rotoEasePreset(name) { return RE.easePreset(name); },
 
     /**
      * An auto key's handles (imageViewer_autoTangent.js): the shapes' progress is k / (K - 1) at the k-th
      * key, so the slope through the key from its neighbours, put into each segment's 0..1 square, is where
      * the handles go - the timing runs on through the key instead of stopping on it.
      */
-    _rotoAutoHandles(layer, frame) {
-        const frames = Object.keys((layer && layer.keyframes) || {}).map(Number).sort((a, b) => a - b);
-        const i = frames.indexOf(Number(frame));
-        const tans = (layer && layer.tangents) || {};
-        const keys = frames.map((f, k) => ({ f, v: k, ease: tans[String(f)] && tans[String(f)].hold ? "hold" : "smooth" }));
-        const m = i < 0 ? 0 : autoKeySlope(keys, i, (k) => k.v);
-        const h1 = i > 0 ? frames[i] - frames[i - 1] : 0, h2 = i >= 0 && i < frames.length - 1 ? frames[i + 1] - frames[i] : 0;
-        return { ox: 1 / 3, oy: (m * h2) / 3, ix: 2 / 3, iy: 1 - (m * h1) / 3 };
-    },
+    _rotoAutoHandles(layer, frame) { return RE.autoHandles(layer, frame); },
 
     /** Write every auto key's handles into its tangents (what is saved and rendered). */
     _rotoBakeAuto(layer) {
@@ -619,11 +573,7 @@ export const RotoMixin = {
     },
 
     // Eased parameter for the segment lo→hi at time fraction x (0..1).
-    _rotoSegEase(layer, lo, hi, x) {
-        const a = this._rotoKeyTangent(layer, lo), b = this._rotoKeyTangent(layer, hi);
-        if (a.hold) return x >= 1 ? 1 : 0;
-        return bezierEase(x, a.ox, a.oy, b.ix, b.iy);
-    },
+    _rotoSegEase(layer, lo, hi, x) { return RE.segEase(layer, lo, hi, x); },
 
     // The array of raw points that edits should mutate for the current frame.
     _rotoEditablePoints(layer) {

@@ -906,8 +906,10 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
 
             const slope = S.tangentAt(item, ch.prop, key.f, ch.axis, side);
             const dir = side === "in" ? -1 : 1;
-            const hx = key.f + dir * reach;
-            const hy = val + dir * reach * slope;
+            // A channel whose handles have a reach of their own (a Comp roto shape's ease) puts them there.
+            const own = S.handleAt ? S.handleAt(item, ch.prop, key.f, ch.axis, side) : null;
+            const hx = own ? key.f + own.df : key.f + dir * reach;
+            const hy = own ? val + own.dv : val + dir * reach * slope;
 
             const x2 = g.X(hx), y2 = g.Y(hy);
             tangentArm(wrap, g.X(key.f), g.Y(val), x2, y2, ch.color);
@@ -1093,7 +1095,10 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
             const reach = dir * Math.max(minReach, dir * df);
             const dv = g.valueAt(yPct) - S.componentOf(key.v, ch.axis);
             const slope = dv / reach;
-            S.setTangent(item, ch.prop, key.f, ch.axis, slope, { side, broken });
+            // Handles with a reach of their own follow the pointer where it is (across = reach, up = value).
+            if (!(S.setHandle && S.setHandle(item, ch.prop, key.f, ch.axis, side, reach, dv, { broken }))) {
+                S.setTangent(item, ch.prop, key.f, ch.axis, slope, { side, broken });
+            }
             const turn = angle(slope) - a0;
             for (const o of others) {
                 const a = Math.max(-LIMIT, Math.min(LIMIT, o.a0 + turn));
