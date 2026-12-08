@@ -189,7 +189,8 @@ def predict(title, repo, task, dev, args, voxels=False):
         code = step(label, [LAUNCH, "run.py", f"--task={task_for(repo, task, d, vox)}", *args], repo, fatal=last)
         if code == 0:
             return
-        print(f"!! {label} failed ({code}): {why_failed()}", flush=True)
+        # Not the run's error (that is the last try's "!!" line): a note that it goes on another way.
+        print(f"-- {label} did not work ({why_failed()}); trying again", flush=True)
 
 
 def check_open3d():

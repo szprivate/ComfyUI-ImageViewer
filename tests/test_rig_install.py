@@ -232,6 +232,61 @@ class UnirigMacTests(unittest.TestCase):
     def test_the_pins_hold_pandas_below_3(self):
         self.assertIn("pandas<3", I.PINS)
 
+    def test_a_retry_is_not_said_as_the_runs_error(self):
+        said, old_step, old_task = [], self.U.step, self.U.task_for
+        try:
+            self.U.step = lambda title, args, cwd, fatal=True: 1 if "again" not in title else 0
+            self.U.task_for = lambda repo, task, dev, vox=None: "t"
+            self.U.TAIL[:] = ["TypeError: Cannot convert a MPS Tensor to float64 dtype"]
+            import io, contextlib
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.U.predict("skin", "/r", "t", "mps", [], voxels=False)
+        finally:
+            self.U.step, self.U.task_for = old_step, old_task
+        self.assertNotIn("!!", out.getvalue())
+        self.assertIn("trying again", out.getvalue())
+
+    def test_float64_batches_go_to_mps_as_float32(self):
+        """Sebastian's Mac 2026-12-08: the skin step's batch held float64, which MPS refuses."""
+        import types
+        torch = types.ModuleType("torch")
+        torch.float64, torch.float32 = "f64", "f32"
+
+        class Tensor:
+            def __init__(self, dtype):
+                self.dtype = dtype
+
+            def float(self):
+                return Tensor("f32")
+        torch.Tensor = Tensor
+        torch.device = lambda d: types.SimpleNamespace(type=str(d).split(":")[0])
+        hooks = types.ModuleType("lightning.pytorch.core.hooks")
+        got = []
+        hooks.move_data_to_device = lambda batch, device: got.append(batch) or batch
+        mods = {"torch": torch, "lightning": types.ModuleType("lightning"),
+                "lightning.pytorch": types.ModuleType("lightning.pytorch"),
+                "lightning.pytorch.core": types.ModuleType("lightning.pytorch.core"),
+                "lightning.pytorch.core.hooks": hooks}
+        mods["lightning.pytorch.core"].hooks = hooks
+        saved = {k: sys.modules.get(k) for k in mods}
+        sys.modules.update(mods)
+        try:
+            import unirig_launch
+            unirig_launch.batches_fit_mps()
+            batch = {"v": Tensor("f64"), "parts": [Tensor("f64"), Tensor("i64")], "name": "x"}
+            hooks.move_data_to_device(batch, "mps")
+            self.assertEqual(got[-1]["v"].dtype, "f32")
+            self.assertEqual([t.dtype for t in got[-1]["parts"]], ["f32", "i64"])
+            hooks.move_data_to_device({"v": Tensor("f64")}, "cpu")
+            self.assertEqual(got[-1]["v"].dtype, "f64")
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+
 
 class FindPythonTests(unittest.TestCase):
     def test_the_given_one_when_it_is_the_version(self):
