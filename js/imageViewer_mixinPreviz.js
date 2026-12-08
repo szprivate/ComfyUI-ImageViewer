@@ -281,6 +281,8 @@ export const PrevizMixin = {
      * Duplicate.
      */
     previzSelect(id, { add = false } = {}) {
+        // A part inside a model (its Skeleton, its Contents, a prim) is selected on top of this; any other pick ends it.
+        this._olPart = null;
         const also = this._previzAlso || (this._previzAlso = new Set());
         if (!id) {
             also.clear();
@@ -694,6 +696,12 @@ export const PrevizMixin = {
     previzDelete(id = null) {
         const scene = this.previzScene();
         if (!scene) return;
+        // A Skeleton, Contents or prim row is selected: Delete takes that out of the model, not the model.
+        const part = this._olPart;
+        if (part && this.previzDeletePart && part.model === this._previzSelection && S.itemById(scene, part.model)) {
+            const want = id == null ? [] : Array.isArray(id) ? id : [id];
+            if (!want.length || (want.length === 1 && want[0] === part.model)) { this.previzDeletePart(part); return; }
+        }
         let ids = this._previzIdList(id);
         // A referenced item belongs to its file: it goes with its reference, not on its own.
         const refused = this._plRefusal ? this._plRefusal(ids, "delete") : "";

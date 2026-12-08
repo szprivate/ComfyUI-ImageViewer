@@ -97,7 +97,7 @@ export const PrevizModelingMixin = {
             it.mesh = fromModels.get(it.id);
             it.smooth = true;
             it.color = it.color || "#9a9a9a";
-            for (const k of ["src", "usd", "atlasOrient", "atlasViews", "atlasPoints", "blendshapes", "rigPoseBase"]) delete it[k];
+            for (const k of ["src", "usd", "atlasOrient", "atlasViews", "atlasPoints", "blendshapes", "rigPoseBase", "noSkeleton"]) delete it[k];
         }
         if (doable.some((it) => fromModels.has(it.id))) {
             notice("info", "Converted to a mesh", "The model's file is no longer used: its materials and its own animation stay behind.");

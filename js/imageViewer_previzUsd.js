@@ -219,6 +219,102 @@ export const PrevizUsdMixin = {
         }
     },
 
+    // ── parts inside a model: its Skeleton, its Contents, one prim ─────────────
+    //
+    // A click on one of those rows selects the model (its Channel Box, its gizmo) AND marks the row as the
+    // part picked (`_olPart`), so Delete takes that part out of the model instead of the whole model.
+    // "Deleted" inside an asset is an override, never a change to the file: a prim is switched off
+    // (`active: false`, saved as a deactivated prim in the scene), a skeleton is `item.noSkeleton`
+    // (the meshes stay, in their bind pose, without bones). Undo, or the row menus' Restore, bring them back.
+
+    /** Select a part inside a model: {model, kind: "skeleton" | "contents" | "prim" | "bone", rel}. */
+    previzSelectPart(part) {
+        if (!part || !S.itemById(this.previzScene(), part.model)) return;
+        this.previzSelect(part.model);
+        this._olPart = { model: part.model, kind: part.kind, rel: part.rel || "" };
+        this._previzRenderPanel();
+    },
+
+    /** Whether that part is the one picked. */
+    previzPartSelected(modelId, kind, rel = "") {
+        const p = this._olPart;
+        return !!p && p.model === modelId && p.kind === kind && (p.rel || "") === (rel || "")
+            && this._previzSelection === modelId;
+    },
+
+    /** Delete a part inside a model (one undo step); the model stays selected. */
+    previzDeletePart(part) {
+        const scene = this.previzScene();
+        const model = part && S.itemById(scene, part.model);
+        if (!model) return false;
+        if (part.kind === "skeleton") return this.previzDeleteSkeleton(model.id);
+        if (part.kind === "bone") {
+            notice("info", "A single bone cannot be deleted", "Select the Skeleton row to delete the whole skeleton.");
+            return false;
+        }
+        let rels;
+        if (part.kind === "contents") {
+            const prims = this.previzUsdContents(model, { ask: false });
+            if (!prims) { notice("info", "Not deleted", "Its contents are not read yet: open the Contents row first."); return false; }
+            rels = prims.filter((p) => !p.parent).map((p) => p.rel);
+        } else rels = [part.rel];
+        // A prim taken out as an object of its own goes as that object.
+        const taken = rels.map((rel) => this.previzUsdTakenOut(model, rel, scene)).filter(Boolean);
+        const off = new Set(this._previzDeletedInside(model));
+        rels = rels.filter((rel) => rel && !off.has(rel) && !this.previzUsdTakenOut(model, rel, scene));
+        if (!rels.length && !taken.length) return false;
+        const what = part.kind === "contents" ? `delete contents of ${model.name}` : `delete ${rels[0] ? rels[0].split("/").pop() : "prim"} in ${model.name}`;
+        this.previzSnapshot(what);
+        for (const rel of rels) U.setOver(model, rel, { active: false });
+        if (taken.length) {
+            const gone = new Set();
+            for (const it of taken) { gone.add(it); for (const d of S.descendantsOf(scene, it.id)) gone.add(d); }
+            // Their prims stay switched off in the model: deleted, not put back.
+            for (const it of gone) if (it.src && it.src.from && it.src.from.model === model.id) U.setOver(model, it.src.from.rel, { active: false });
+            scene.items = scene.items.filter((it) => !gone.has(it));
+        }
+        this._previzSelection = model.id;
+        if (this._previzAlso) this._previzAlso.clear();
+        this._olPart = part.kind === "contents" ? { model: model.id, kind: "contents", rel: "" } : null;
+        this.previzChanged({ reload: true });
+        return true;
+    },
+
+    /** Delete a model's skeleton (and the rig built on it): its meshes stay, in their bind pose. One undo step. */
+    previzDeleteSkeleton(modelId) {
+        const scene = this.previzScene();
+        const model = S.itemById(scene, modelId);
+        if (!model || model.kind !== "model" || model.noSkeleton) return false;
+        this.previzSnapshot(`delete skeleton of ${model.name}`);
+        if (this._previzRigDrop) this._previzRigDrop(model.id);
+        model.noSkeleton = true;
+        this._previzSelection = model.id;
+        if (this._previzAlso) this._previzAlso.clear();
+        this._olPart = null;
+        this.previzChanged({ reload: true });
+        return true;
+    },
+
+    /** Bring back what was deleted inside a model: `rels` (all when null) and, with `skeleton`, its skeleton. */
+    previzRestoreInside(modelId, { rels = null, skeleton = false } = {}) {
+        const model = S.itemById(this.previzScene(), modelId);
+        if (!model) return 0;
+        const off = this._previzDeletedInside(model).filter((rel) => !rels || rels.includes(rel));
+        const bones = skeleton && model.noSkeleton;
+        if (!off.length && !bones) return 0;
+        this.previzSnapshot(bones && !off.length ? `restore skeleton of ${model.name}` : `restore inside ${model.name}`);
+        for (const rel of off) U.setOver(model, rel, { active: true });
+        if (bones) delete model.noSkeleton;
+        this.previzChanged({ reload: true });
+        return off.length + (bones ? 1 : 0);
+    },
+
+    /** The prims deleted (switched off) inside a model. */
+    _previzDeletedInside(model) {
+        const overs = (model && model.usd && model.usd.overs) || {};
+        return Object.keys(overs).filter((rel) => overs[rel] && overs[rel].active === false);
+    },
+
     /** Pick a variant of a variant set inside a model's asset ("" = the asset's own pick). */
     previzUsdSetVariant(itemId, rel, set, choice) {
         const item = S.itemById(this.previzScene(), itemId);
@@ -250,7 +346,16 @@ export const PrevizUsdMixin = {
                                       run: () => this.previzUsdPutBack(taken.map((m) => m.id)) }] : [];
         const anyLoaded = models.some((it) => !U.isUnloaded(it));
         const n = models.length > 1 ? ` ${models.length} models` : "";
-        return ["-", ...back, anyLoaded
+        // What was deleted inside a model (its skeleton, prims): brought back from its menu.
+        const lead = models[models.length - 1];
+        const off = this._previzDeletedInside(lead).length;
+        const restore = [
+            ...(lead.noSkeleton ? [{ label: "Restore skeleton", title: "Bring back the file's bones (and its animation)",
+                                     run: () => this.previzRestoreInside(lead.id, { rels: [], skeleton: true }) }] : []),
+            ...(off ? [{ label: `Restore deleted contents (${off})`, title: "Bring back the prims deleted inside it",
+                         run: () => this.previzRestoreInside(lead.id) }] : []),
+        ];
+        return ["-", ...back, ...restore, anyLoaded
             ? { label: `Unload${n}`, title: "Keep it in the scene and the file, but do not read or draw its mesh",
                 run: () => this.previzUsdSetUnloaded(models.map((m) => m.id), true) }
             : { label: `Load${n}`, run: () => this.previzUsdSetUnloaded(models.map((m) => m.id), false) }];
@@ -291,7 +396,23 @@ export const PrevizUsdMixin = {
                   : usd ? `The prims of ${model.src.path.split(/[\\/]/).pop()}; changes here are saved as overrides in the scene`
                          : "The model's node tree; hidden nodes are saved as overrides in the scene",
               fold: { open: isOpen, toggle: () => (open.has(key) ? open.delete(key) : open.add(key)) },
-              context: searching, onclick: () => this.previzSelect(model.id) });
+              context: searching, selected: this.previzPartSelected(model.id, "contents"),
+              onclick: () => this.previzSelectPart({ model: model.id, kind: "contents" }) });
+        head.oncontextmenu = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.previzSelectPart({ model: model.id, kind: "contents" });
+            const off = this._previzDeletedInside(model).length;
+            this._previzOpenMenu([
+                { label: "Delete contents", disabled: !prims || !prims.some((p) => !p.parent),
+                  title: "Delete every prim inside the model (Delete); an override in the scene, the file is not changed",
+                  run: () => this.previzDeletePart({ model: model.id, kind: "contents" }) },
+                { label: off ? `Restore deleted (${off})` : "Restore deleted", disabled: !off,
+                  run: () => this.previzRestoreInside(model.id) },
+                "-",
+                { label: `Select ${model.name}`, run: () => this.previzSelect(model.id) },
+            ], e.clientX, e.clientY);
+        };
         // The asset root's variant sets sit on the Contents row itself.
         this._previzUsdVariantPickers(doc, head, model, "", rootVariants);
         list.append(head);
@@ -311,12 +432,14 @@ export const PrevizUsdMixin = {
             const taken = this.previzUsdTakenOut(model, p.rel, scene);
             const hidden = !taken && (U.hiddenByOvers(model, p.rel) || p.visible === false);
             const own = (model.usd && model.usd.overs && model.usd.overs[p.rel]) || {};
+            const deleted = !taken && (own.active === false || p.active === false);
             const row = this._previzUsdRow(doc, depth + 1 + r.depth, p.name, {
                 icon: /Mesh$/.test(p.type || "") || ["Cube", "Sphere", "Cylinder", "Cone", "Capsule", "Plane"].includes(p.type) ? "mesh" : "group",
                 title: `${p.rel}${p.type ? `  (${p.type})` : ""}${(p.arcs || []).length ? `\n${p.arcs.map((a) => `${a.kind}: ${a.asset || "this stage"}`).join("\n")}` : ""}`,
                 fold: r.hasKids && { open: r.open, toggle: () => (closed.has(ck) ? closed.delete(ck) : closed.add(ck)) },
-                context: r.context, needle: searching ? needle : "", hidden,
-                onclick: () => this.previzSelect(taken ? taken.id : model.id),
+                context: r.context, needle: searching ? needle : "", hidden, deleted,
+                selected: !taken && this.previzPartSelected(model.id, "prim", p.rel),
+                onclick: () => (taken ? this.previzSelect(taken.id) : this.previzSelectPart({ model: model.id, kind: "prim", rel: p.rel })),
             });
             row.dataset.rel = p.rel;
             row.dataset.model = model.id;
@@ -325,6 +448,8 @@ export const PrevizUsdMixin = {
                 row.classList.add("ol-taken");
                 row.dataset.taken = taken.id;
                 row.querySelector(".previz-name").title += `\nTaken out as the object "${taken.name}"`;
+            } else if (deleted) {
+                row.title = "Deleted inside the model (right-click: Restore)";
             } else {
                 row.title = why || "Double-click to make it an object of its own";
                 row.ondblclick = (e) => { e.stopPropagation(); if (!why) this.previzUsdTakeOut(model.id, p.rel); };
@@ -335,9 +460,15 @@ export const PrevizUsdMixin = {
                 this._previzOpenMenu(taken ? [
                     { label: `Select ${taken.name}`, run: () => this.previzSelect(taken.id) },
                     { label: `Put back into ${model.name}`, run: () => this.previzUsdPutBack([taken.id]) },
+                ] : deleted ? [
+                    { label: "Restore", disabled: own.active !== false, title: own.active !== false ? "Switched off in the file itself" : "",
+                      run: () => this.previzRestoreInside(model.id, { rels: [p.rel] }) },
+                    { label: `Select ${model.name}`, run: () => this.previzSelect(model.id) },
                 ] : [
                     { label: "Make it an object", disabled: !!why, title: why || "Selectable, movable and shadeable on its own; the model hides it",
                       run: () => this.previzUsdTakeOut(model.id, p.rel) },
+                    { label: "Delete", title: "Delete it inside the model (Delete); an override in the scene, the file is not changed",
+                      run: () => this.previzDeletePart({ model: model.id, kind: "prim", rel: p.rel }) },
                     { label: `Select ${model.name}`, run: () => this.previzSelect(model.id) },
                 ], e.clientX, e.clientY);
             };
@@ -358,6 +489,7 @@ export const PrevizUsdMixin = {
                 list.append(row);
                 continue;
             }
+            if (deleted) { list.append(row); continue; }
             const off = own.visible === false;
             const eye = this._olRowBtn(doc, "previz-eye" + (hidden ? " off" : ""), hidden ? "eyeOff" : "eye",
                 off ? "Show it again (takes the override off)" : "Hide it (an override in the scene, the asset is not changed)",
@@ -371,7 +503,7 @@ export const PrevizUsdMixin = {
     _previzUsdRow(doc, depth, label, opts = {}) {
         const row = doc.createElement("div");
         row.className = "previz-item previz-prim ol-row" + (opts.context ? " context" : "")
-            + (opts.hidden ? " hidden-item" : "");
+            + (opts.hidden ? " hidden-item" : "") + (opts.deleted ? " ol-deleted" : "") + (opts.selected ? " selected" : "");
         row.dataset.kind = "contents";
         const kind = doc.createElement("span");
         kind.className = "ol-kind";
