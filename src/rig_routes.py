@@ -791,13 +791,21 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
         except ValueError as e:
             return err(e)
         seed = int(body.get("seed") or 12345)
-        job = new_job("autorig")
-
         ext = os.path.splitext(src)[1].lower()
         if ext not in reads and ext != ".abc":
             return err(f"{label} reads {', '.join(sorted(reads))} or Alembic, not {ext or 'this file'}", 400)
         if keep and ext == ".abc":
             return err("an Alembic has no skeleton to keep", 400)
+        job = new_job("autorig")
+        # Everything the auto-rigger prints: in the viewer's log window (the job's id) and in ComfyUI's
+        # own log as "[UniRig] ..." (Sebastian 2026-12-08, as Kimodo's runs).
+        job.echo = label
+
+        def stop():
+            job.cancelled = True
+            _kill_tree(job.proc)
+        job.ilog = install_log.new(f"{label} auto-rig: {os.path.basename(src)}", "autorig", stop=stop, log_id=job.id)
+        job.say(f"{label} auto-rig of {src}" + (" (keeping its skeleton)" if keep else ""))
 
         def work():
             os.makedirs(os.path.dirname(where["path"]), exist_ok=True)
@@ -814,8 +822,9 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
                 env = dict(os.environ, PYTHONUNBUFFERED="1")
                 for k, v in (cfg.get("env") or {}).items():
                     env[str(k)] = str(v)
+                own_group = {"start_new_session": True} if os.name != "nt" else {}   # Stop ends its children too
                 job.proc = subprocess.Popen(cmd, cwd=cfg["repo"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                            text=True, bufsize=1, env=env, **_no_window())
+                                            text=True, bufsize=1, env=env, **own_group, **_no_window())
                 for line in job.proc.stdout:
                     job.say(line)
                 code = job.proc.wait()

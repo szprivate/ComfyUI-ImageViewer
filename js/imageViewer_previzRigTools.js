@@ -406,7 +406,9 @@ export const PrevizRigToolsMixin = {
                 rememberEngine(e);
                 const out = await this.previzAutoRig(modelId, { name: v.name, context: v.context, seed: Number(seed.value) || 12345,
                     humanoid: humanoid.checked, engine: e, keepSkeleton: !!(keep && keep.checked),
-                    progress: (line) => progress(0.5, 1, line) });
+                    progress: (line) => progress(0.5, 1, line),
+                    // Everything the auto-rigger prints, live (Sebastian 2026-12-08); ComfyUI's Logs get it as "[UniRig] ...".
+                    onStart: (job) => { if (job.log_id) showInstallLog(job.log_id, { host: this.container }); } });
                 if (!out.ok) return { ok: false, message: out.message };
                 return { ok: true };
             },
@@ -416,7 +418,7 @@ export const PrevizRigToolsMixin = {
     /** Rig a model with UniRig or SkinTokens and put the rigged copy in its place, with controls.
      * `engine` null = the one the dialog would offer first; `keepSkeleton` (SkinTokens) = skin weights only. */
     async previzAutoRig(modelId, { name = null, context = null, seed = 12345, humanoid = true, progress = null,
-        engine = null, keepSkeleton = false } = {}) {
+        engine = null, keepSkeleton = false, onStart = null } = {}) {
         const scene = this.previzScene();
         const model = S.itemById(scene, modelId);
         if (!model) return { ok: false, message: "no such model" };
@@ -425,7 +427,7 @@ export const PrevizRigToolsMixin = {
         if (keepSkeleton && engine !== "skintokens") return { ok: false, message: "only SkinTokens keeps the model's own skeleton" };
         if (keepSkeleton && !this.previzHasSkeleton(modelId)) return { ok: false, message: "the model has no skeleton to keep" };
         const job = await this._previzRigJob("/imageviewer/rig/autorig",
-            { src: model.src, name: name || model.name, context, seed, engine, keep_skeleton: !!keepSkeleton }, { progress });
+            { src: model.src, name: name || model.name, context, seed, engine, keep_skeleton: !!keepSkeleton }, { progress, onStart });
         if (job.state !== "done") return { ok: false, message: `Auto-rigging failed: ${job.error || job.state}` };
         this.previzSnapshot("auto-rig");
         model.src = { path: job.result.path, name: job.result.name, format: "glb" };

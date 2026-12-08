@@ -199,6 +199,40 @@ class UnirigConfigTests(unittest.TestCase):
         self.assertNotEqual(task["components"]["transform"], "tf")
 
 
+class UnirigMacTests(unittest.TestCase):
+    """Sebastian's Mac 2026-12-08: the skin step failed on EGL (pyrender), then on pandas 3 beside numpy 1.26."""
+
+    def setUp(self):
+        import unirig_run
+        self.U = unirig_run
+
+    def test_pandas_wants_numpy_2_is_said_plainly(self):
+        self.U.TAIL[:] = ["ImportError: Please upgrade numpy to >= 2.0.2 to use this pandas version.",
+                          "ImportError: C extension: None not built. If you want to import pandas from the source"]
+        why = self.U.why_failed()
+        self.assertIn("pandas<3", why)
+        self.assertNotIn("C extension", why)
+
+    def test_a_plain_error_is_still_its_last_line(self):
+        self.U.TAIL[:] = ["Traceback (most recent call last):", "ValueError: no mesh"]
+        self.assertEqual(self.U.why_failed(), "ValueError: no mesh")
+
+    def test_a_mac_skips_pyrender_for_the_skin_step(self):
+        tries, old_step, old_task, old_plat = [], self.U.step, self.U.task_for, self.U.sys.platform
+        try:
+            self.U.step = lambda title, args, cwd, fatal=True: (tries.append(title), 1)[1]
+            self.U.task_for = lambda repo, task, dev, vox=None: f"{dev}-{vox}"
+            self.U.TAIL[:] = []
+            self.U.sys.platform = "darwin"
+            self.U.predict("skin", "/r", "t", "mps", [], voxels=True)
+        finally:
+            self.U.step, self.U.task_for, self.U.sys.platform = old_step, old_task, old_plat
+        self.assertEqual(tries, ["skin", "skin (again: cpu, open3d voxels)"])
+
+    def test_the_pins_hold_pandas_below_3(self):
+        self.assertIn("pandas<3", I.PINS)
+
+
 class FindPythonTests(unittest.TestCase):
     def test_the_given_one_when_it_is_the_version(self):
         v = sys.version_info

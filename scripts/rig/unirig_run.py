@@ -49,8 +49,28 @@ def step(title, args, cwd, fatal=True):
     return code
 
 
+# Causes worth naming plainly: the last exception line alone can point the wrong way (pandas' "C extension: None
+# not built" when the real cause is its numpy, Sebastian's Mac 2026-12-08).
+KNOWN = (
+    ("Please upgrade numpy to >=", "pandas in UniRig's Python is too new for its numpy 1.26 (open3d imports pandas). "
+     "Fix: Rig > Install UniRig again, or run: \"{py}\" -m pip install \"pandas<3\""),
+    ("Unable to load EGL library", "pyrender's voxelizer needs EGL (OpenGL without a window), which this machine does not have"),
+)
+
+
+def known_cause():
+    for needle, text in KNOWN:
+        if any(needle in l for l in TAIL):
+            return text.format(py=sys.executable)
+    return None
+
+
 def why_failed():
-    """The last error a step printed: the exception line of its traceback, else its last lines."""
+    """The last error a step printed: a known cause in plain words, else the exception line of its traceback,
+    else its last lines."""
+    known = known_cause()
+    if known:
+        return known
     errs = [l.strip() for l in TAIL if re.match(r"^\s*[A-Za-z_.]*(Error|Exception)\b", l) or "Error:" in l]
     if errs:
         return errs[-1][:400]
@@ -156,7 +176,10 @@ def predict(title, repo, task, dev, args, voxels=False):
     """A run.py step on `dev`. A failure is tried again: with the open3d voxelizer when `voxels` (the
     skin step), and on the CPU after MPS."""
     tries = [(dev, None)]
-    if voxels:
+    if voxels and sys.platform == "darwin":
+        # pyrender's voxelizer asks for EGL, which macOS has not: straight to open3d's.
+        tries = [(dev, "open3d")]
+    elif voxels:
         tries.append((dev, "open3d"))
     if dev == "mps":
         tries.append(("cpu", "open3d" if voxels else None))
@@ -167,6 +190,21 @@ def predict(title, repo, task, dev, args, voxels=False):
         if code == 0:
             return
         print(f"!! {label} failed ({code}): {why_failed()}", flush=True)
+
+
+def check_open3d():
+    """On a Mac the skin step voxelizes with open3d: say at once, not after the skeleton, when it will not import."""
+    try:
+        import open3d  # noqa: F401
+        return
+    except Exception as e:  # noqa: BLE001 - any failure is said
+        TAIL[:] = [str(x) for x in (e.__cause__, e) if x is not None]
+        text = f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"
+    TAIL.extend([text])
+    cause = known_cause()
+    print(f"!! open3d does not import in UniRig's Python: {cause or text}", flush=True)
+    if cause:
+        sys.exit(1)
 
 
 def extract(repo, model, npz_dir, faces):
@@ -206,7 +244,9 @@ def main():
     skin = os.path.join(work, "skin.fbx")
 
     dev = device()
-    print(f"== UniRig on {dev}", flush=True)
+    print(f"== UniRig on {dev} ({sys.platform}, Python {sys.version.split()[0]}: {sys.executable})", flush=True)
+    if sys.platform == "darwin":
+        check_open3d()
     extract(repo, model, npz, a.faces)
     predict("predicting the skeleton", repo, SKELETON_TASK, dev,
             [f"--seed={a.seed}", f"--input={model}", f"--output={skeleton}", f"--npz_dir={npz}"])
