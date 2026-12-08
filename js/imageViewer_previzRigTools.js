@@ -464,9 +464,28 @@ export const PrevizRigToolsMixin = {
         return [...frames].sort((a, b) => a - b);
     },
 
+    /**
+     * The characters Kimodo can move: models with humanoid controls, in scene order. For an
+     * in-between only those with keyed poses before and after the playhead. `also` is listed too.
+     */
+    previzKimodoCharacters(mode = "text", also = null) {
+        const scene = this.previzScene();
+        const now = Math.round(this.currentFrame || 0);
+        return ((scene && scene.items) || []).filter((it) => {
+            if (it.kind !== "model") return false;
+            if (it.id === also) return true;
+            if (!this._previzRigMotionRest(it.id)) return false;
+            if (mode !== "inbetween") return true;
+            const keyed = this.previzRigKeyedFrames(it.id);
+            return keyed.some((f) => f <= now) && keyed.some((f) => f > now);
+        });
+    },
+
     async previzMotionDialog(modelId = this.previzRigModelOf(), mode = "text") {
         const scene = this.previzScene();
-        const model = modelId && S.itemById(scene, modelId);
+        // Nothing of a character selected: the first character Kimodo can move (Sebastian 2026-12-08).
+        if (!modelId) modelId = (this.previzKimodoCharacters(mode)[0] || {}).id || null;
+        let model = modelId && S.itemById(scene, modelId);
         if (!model) { notice("info", "Select a rigged character."); return; }
         if (!this._previzRigMotionRest(modelId)) {
             notice("info", "AI motion needs humanoid controls", "Rig → Add controls; the character must read as a humanoid (creatures come later).");
@@ -479,17 +498,24 @@ export const PrevizRigToolsMixin = {
         }
         const fps = scene.fps || 24;
         const now = Math.round(this.currentFrame || 0);
-        const keyed = this.previzRigKeyedFrames(modelId);
+        // The frames an in-between of character `id` fills: the keys before and after the playhead.
+        const between = (id) => {
+            const keyed = this.previzRigKeyedFrames(id);
+            const before = keyed.filter((f) => f <= now), after = keyed.filter((f) => f > now);
+            return before.length && after.length ? [before[before.length - 1], after[0]] : null;
+        };
         let a = now, b = Math.min(Math.max(now + 1, (scene.length || 1) - 1), now + Math.round(4 * fps));
         if (mode === "inbetween") {
-            const before = keyed.filter((f) => f <= now), after = keyed.filter((f) => f > now);
-            if (!before.length || !after.length) {
+            const ab = between(modelId);
+            if (!ab) {
                 notice("info", "Put the playhead between two keyed poses", "The in-between fills the frames between the keys before and after it.");
                 return;
             }
-            a = before[before.length - 1]; b = after[0];
+            [a, b] = ab;
         }
-        let prompt, from, to, seed, feet, start, onLayer, asClip;
+        // Which character the motion goes on (Sebastian 2026-12-08): a list only when there is a choice.
+        const characters = this.previzKimodoCharacters(mode, modelId);
+        let prompt, from, to, seed, feet, start, onLayer, asClip, who;
         // Tidy (Sebastian 2026-12-07: "a more cleaned up look"): the prompt, the frames and the two choices that
         // matter on top; seed, feet and layer folded under "More"; the model a small line, not a Format row.
         await openExportDialog(this.container, {
@@ -514,6 +540,18 @@ export const PrevizRigToolsMixin = {
                 feet = Object.assign(el("input"), { type: "checkbox", checked: true });
                 const lf = el("label", "rd-check"); lf.append(feet, " Pin them, keep them above the floor");
                 const rows = [prompt, row("Frames", from, el("span", "rd-sub", "to"), to, secs, model)];
+                if (characters.length > 1) {
+                    who = el("select", "rd-in rd-character");
+                    for (const c of characters) who.append(Object.assign(el("option", "", c.name || c.id), { value: c.id, selected: c.id === modelId }));
+                    who.value = modelId;
+                    who.title = "The character the motion is keyed on";
+                    // An in-between's frames are that character's keys around the playhead.
+                    if (mode === "inbetween") who.addEventListener("change", () => {
+                        const ab = between(who.value);
+                        if (ab) { from.value = ab[0]; to.value = ab[1]; len(); }
+                    });
+                    rows.unshift(row("Character", who));
+                }
                 if (mode === "text") {
                     start = Object.assign(el("input"), { type: "checkbox", checked: true });
                     const ls = el("label", "rd-check"); ls.append(start, " From the pose on the first frame");
@@ -550,6 +588,7 @@ export const PrevizRigToolsMixin = {
                 ? "Fills the frames between the keyed poses; the result is keyed on the controls."
                 : "Keys the motion on the controls, from where the character stands.",
             onExport: async (v, { status }) => {
+                if (who && who.value) { modelId = who.value; model = S.itemById(this.previzScene(), modelId) || model; }
                 const run = this._kimodoRun(status);
                 const out = await this.previzRigGenerateMotion(modelId, {
                     mode, prompt: prompt.value, from: Number(from.value), to: Number(to.value),
