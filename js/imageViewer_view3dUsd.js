@@ -43,6 +43,7 @@ export const View3DUsdMixin = {
     _modelKey(item) {
         let key = this._srcKey(item && item.src);
         if (isUnloaded(item)) return `${key}|unloaded`;
+        if (item && item.noSkeleton) key += "|noskeleton";
         const edits = usdEdits(item);
         if (edits && isUsdSrc(item.src)) key += `|${editsKey(edits)}`;
         return key;
@@ -94,6 +95,53 @@ export const View3DUsdMixin = {
                        type: n.isSkinnedMesh ? "SkinnedMesh" : n.isMesh ? "Mesh" : n.isLight ? "Light" : "Xform" });
         });
         return out;
+    },
+
+    /**
+     * A model whose skeleton was deleted in the Outliner (`item.noSkeleton`): every skinned mesh
+     * becomes a plain mesh in its bind pose, the bones go (what hung on a bone stays where it was).
+     * Answers whether anything changed.
+     */
+    usdStripSkeleton(root) {
+        const { THREE } = this.libs;
+        if (!root) return false;
+        root.updateMatrixWorld(true);
+        const skinned = [], tops = [];
+        root.traverse((o) => {
+            if (o.isSkinnedMesh) skinned.push(o);
+            if (o.isBone && !(o.parent && o.parent.isBone)) tops.push(o);
+        });
+        for (const m of skinned) {
+            const plain = new THREE.Mesh(m.geometry, m.material);
+            plain.name = m.name;
+            plain.position.copy(m.position);
+            plain.quaternion.copy(m.quaternion);
+            plain.scale.copy(m.scale);
+            plain.visible = m.visible;
+            plain.castShadow = m.castShadow;
+            plain.receiveShadow = m.receiveShadow;
+            plain.renderOrder = m.renderOrder;
+            plain.userData = { ...m.userData };
+            for (const a of ["skinIndex", "skinWeight"]) if (m.geometry.getAttribute(a)) m.geometry.deleteAttribute(a);
+            const parent = m.parent;
+            if (parent) {
+                const at = parent.children.indexOf(m);
+                parent.children[at] = plain;
+                plain.parent = parent;
+                m.parent = null;
+            }
+            for (const c of [...m.children]) plain.add(c);
+        }
+        for (const top of tops) {
+            const parent = top.parent;
+            if (!parent) continue;
+            // What hangs on a bone that is not a bone (a prop, a mesh) keeps its place in the world.
+            const kept = [];
+            top.traverse((o) => { if (!o.isBone && o.parent && o.parent.isBone) kept.push(o); });
+            for (const o of kept) parent.attach(o);
+            parent.remove(top);
+        }
+        return skinned.length > 0 || tops.length > 0;
     },
 
     /** True when the page holds geometry the server could not make itself for this item. */

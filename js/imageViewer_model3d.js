@@ -1976,6 +1976,9 @@ export class Model3DView {
             this._bodyOf(entry).add(loaded.object);
             entry.object = loaded.object;
             entry.unitScaleFactor = loaded.unitScaleFactor != null ? Number(loaded.unitScaleFactor) : null;
+            // Its skeleton deleted in the Outliner: plain meshes, no bones, no clip to play.
+            const noSkeleton = !!item.noSkeleton && this.usdStripSkeleton(loaded.object);
+            if (noSkeleton) loaded.animations = [];
             entry.stats = this._statsOf(loaded.object, format);
             // Its bones as the file has them: the rest pose a rig is built on.
             this._rigCapture(entry);

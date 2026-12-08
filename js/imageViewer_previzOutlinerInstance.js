@@ -201,8 +201,11 @@ export function createOutlinerInstance(v, host, st, saved) {
         const collapsed = st._previzCollapsed;
         const ui = st._previzUI;
         const r = doc.createElement("div");
+        // A part inside it picked (its Skeleton, Contents or a prim row): that row is the selected one.
+        const partOf = !!v._olPart && v._olPart.model === item.id && item.id === v._previzSelection;
         r.className = "previz-item ol-row"
-            + (v.previzIsSelected(item.id) ? " selected" : "")
+            + (v.previzIsSelected(item.id) && !partOf ? " selected" : "")
+            + (partOf ? " part-owner" : "")
             + (item.id === v._previzSelection ? " primary" : "")
             + (info && info.context ? " context" : "")
             + (item.visible === false ? " hidden-item" : "")
@@ -388,24 +391,39 @@ export function createOutlinerInstance(v, host, st, saved) {
             r.append(v._olIndent(doc, d), v._olTwisty(doc, fold), kind, name);
             if (opts.selectId) r.dataset.selectId = opts.selectId;
             r.onclick = onclick;
+            if (opts.menu) r.oncontextmenu = opts.menu;
             list.append(r);
+            return r;
         };
         const skelKey = `${model.id}:skeleton`;
         const searching = !!needle && bones.some((b) => matchRange(b.name, needle));
         const isOpen = searching || open.has(skelKey);
+        const skelMenu = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            v.previzSelectPart({ model: model.id, kind: "skeleton" });
+            v._previzOpenMenu([
+                { label: "Delete skeleton", title: "Delete the bones (and a rig built on them); the meshes stay in their bind pose (Delete)",
+                  run: () => v.previzDeleteSkeleton(model.id) },
+                "-",
+                { label: `Select ${model.name}`, run: () => v.previzSelect(model.id) },
+            ], e.clientX, e.clientY);
+        };
         rowFor(`Skeleton (${bones.length} bones)`, depth,
-            fk.size ? "The file's bones; click one to select its control." : "The file's bones. Rig → Add controls to animate them.",
-            () => v.previzSelect(model.id),
+            (fk.size ? "The file's bones; click one to select its control." : "The file's bones. Rig → Add controls to animate them.")
+                + "\nDelete removes the skeleton; the meshes stay.",
+            () => v.previzSelectPart({ model: model.id, kind: "skeleton" }),
             { open: isOpen, toggle: () => (open.has(skelKey) ? open.delete(skelKey) : open.add(skelKey)) },
-            { context: searching });
+            { context: searching, selected: v.previzPartSelected(model.id, "skeleton"), menu: skelMenu });
         if (!isOpen) return;
         for (const b of boneRows(bones, { needle: searching ? needle : "", isClosed: (n) => closed.has(`${model.id}:bone:${n}`) })) {
             const key = `${model.id}:bone:${b.name}`;
             const ctrl = fk.get(b.name);
             rowFor(b.name, depth + 1 + b.depth, ctrl ? `${b.name}: selects ${ctrl.name}` : b.name,
-                (e) => (ctrl ? v._olClickSelect(ctrl.id, e, st) : v.previzSelect(model.id, { add: e.ctrlKey || e.metaKey })),
+                (e) => (ctrl ? v._olClickSelect(ctrl.id, e, st) : v.previzSelectPart({ model: model.id, kind: "bone", rel: b.name })),
                 b.hasKids && { open: b.open, toggle: () => (closed.has(key) ? closed.delete(key) : closed.add(key)) },
-                { selectId: ctrl ? ctrl.id : "", joint: true, needle: searching ? needle : "", context: b.context, selected: !!ctrl && v.previzIsSelected(ctrl.id) });
+                { selectId: ctrl ? ctrl.id : "", joint: true, needle: searching ? needle : "", context: b.context,
+                  selected: ctrl ? v.previzIsSelected(ctrl.id) : v.previzPartSelected(model.id, "bone", b.name), menu: skelMenu });
         }
     }
 

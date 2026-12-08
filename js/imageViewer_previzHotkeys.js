@@ -28,6 +28,7 @@ export const PrevizHotkeysMixin = {
     previzSelectMany(ids, mode = "replace", { primary: want = null } = {}) {
         const scene = this.previzScene();
         if (!scene) return;
+        this._olPart = null;
         const list = (ids || []).filter((id) => S.itemById(scene, id));
         const now = new Set(this.previzSelectedIds());
         let next;

@@ -1569,6 +1569,8 @@ export function parseScene(raw) {
             }
             // How an Atlas world is shown (imageViewer_atlas3d.js): as a point cloud, and with its views.
             if (raw.atlasPoints === true) item.atlasPoints = true;
+            // Its skeleton deleted in the Outliner: drawn as plain meshes in the bind pose, no bones, no clip.
+            if (raw.noSkeleton === true) item.noSkeleton = true;
             if (raw.atlasViews === false) item.atlasViews = false;
             // Where single poses started from (imageViewer_previzRigPose.js): frame -> [base heading, posed heading].
             if (raw.rigPoseBase && typeof raw.rigPoseBase === "object" && !Array.isArray(raw.rigPoseBase)) {
