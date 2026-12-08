@@ -730,6 +730,33 @@ class RigRoutes(unittest.TestCase):
         # The model was loaded once for both.
         self.assertEqual(sum(1 for line in first["log"] + second["log"] if line.startswith("loading ")), 1)
 
+    def test_a_kimodo_run_writes_the_log_window_and_comfyuis_log(self):
+        """Sebastian 2026-12-07: Kimodo's output shows in a log window - the viewer's (an install log named by the
+        job's id) and ComfyUI's own (printed as "[Kimodo] ...")."""
+        import contextlib
+        import io
+        install_log = importlib.import_module(self.pkg + ".install_log")
+
+        async def go(c):
+            r = await c.post("/imageviewer/rig/motion", json={"mode": "text", "prompt": "A person waves.", "frames": 31})
+            return await self.wait(c, await r.json())
+        printed = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(printed):
+                done = self.run_c(go)
+        finally:
+            for w in self.routes.WORKERS:
+                w.stop()
+            open(self.log, "w").close()          # the fake Kimodo's calls: the next test reads its own
+        self.assertEqual(done["state"], "done", done)
+        self.assertEqual(done["log_id"], done["job"])
+        log = install_log.get(done["job"]).view()
+        self.assertEqual(log["kind"], "kimodo")
+        self.assertIn("A person waves.", log["title"])
+        self.assertEqual(log["state"], "done")
+        self.assertTrue(any("30 fps" in l for l in log["lines"]), log["lines"])
+        self.assertIn("[Kimodo] ", printed.getvalue())
+
     def test_restyle_sends_the_path_and_the_hands_and_feet(self):
         key0 = {"frame": 0, "joints": {"Spine1": [0, 0, 0, 1]}, "root": [0, 1, 0]}
         key15 = {"frame": 15, "joints": {"Spine1": [0, 0, 0, 1]}, "root": [0, 1, 0.5], "effectors": ["Spine1", "Nope"]}

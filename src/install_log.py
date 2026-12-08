@@ -9,7 +9,7 @@ so the user sees what pip, git and the model downloads print instead of a bar an
     POST /imageviewer/install_log {id, cancel: true} -> stops it (the same as the dialog's own Stop)
 
 Who writes here: the rig tools' installer (rig_routes, install_rig_tools.py's output), the model downloads of
-Paint / Comp AI workflows and SAM 3D Body (paint_generate._download_all).
+Paint / Comp AI workflows and SAM 3D Body (paint_generate._download_all), and each Kimodo run (rig_routes.motion).
 """
 
 from __future__ import annotations

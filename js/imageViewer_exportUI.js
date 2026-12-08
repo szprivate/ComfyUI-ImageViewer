@@ -166,6 +166,10 @@ export function saveInRow(host, { group, kind, label = "Save in" } = {}) {
  *   spec.go         the button's word; "Export" unless it takes long enough to be "Render"
  *   spec.plain      true: no Name and Format rows (a dialog that runs something rather than writing a file)
  *   spec.background true: it may be closed while it runs (the work goes on, on the server)
+ *   spec.run        true: while it runs, a run card (a live dot, the status line, the time, a thin bar and a
+ *                   Log button) in place of the bare bar - the agent panel's look (Sebastian 2026-12-07).
+ *                   `ui.status({ text, share, seconds, logId })`: share null = not known (the bar sweeps);
+ *                   logId = an install-log id the Log button opens (`spec.onLog(logId)`).
  *   spec.onExport   async (values, ui) => ({ ok, message, error }) - `ui.progress(done, total, text)`
  *
  * Returns { close }. Closing is refused while an export runs.
@@ -225,6 +229,33 @@ export async function openExportDialog(host, spec) {
     const progress = el("div", "rd-progress");
     const bar = el("div", "rd-bar");
     progress.append(bar);
+    // The run card (spec.run): dot, status line, time and Log above the same bar.
+    let run = null;
+    if (spec.run) {
+        run = { card: el("div", "rd-run"), dot: el("span", "rd-run-dot"), text: el("span", "rd-run-text", "Starting\u2026"),
+                time: el("span", "rd-run-time"), log: el("button", "rd-run-log", "Log"), logId: null };
+        run.log.type = "button";
+        run.log.title = "Show everything it prints (it goes to ComfyUI's log too)";
+        run.log.style.display = "none";
+        run.log.onclick = () => { if (run.logId && spec.onLog) spec.onLog(run.logId); };
+        const top = el("div", "rd-run-top");
+        top.append(run.dot, run.text, run.time, run.log);
+        progress.classList.add("rd-run-track");
+        run.card.append(top, progress);
+    }
+    const status = ({ text, share, seconds, logId } = {}) => {
+        if (!run) {
+            if (share != null) bar.style.width = `${Math.round(100 * share)}%`;
+            if (text) message.textContent = text;
+            return;
+        }
+        if (text) { run.text.textContent = text; run.text.title = text; }
+        if (seconds != null) run.time.textContent = runTime(seconds);
+        const known = share != null && isFinite(share);
+        run.card.classList.toggle("sweep", !known);
+        if (known) bar.style.width = `${Math.round(100 * Math.max(0, Math.min(1, share)))}%`;
+        if (logId && spec.onLog) { run.logId = logId; run.log.style.display = ""; }
+    };
     const cancel = el("button", "rd-btn", "Cancel");
     const go = el("button", "rd-btn rd-go", spec.go || "Export");
     const foot = el("div", "rd-row export-foot");
@@ -294,7 +325,8 @@ export async function openExportDialog(host, spec) {
     for (const extra of (spec.rows ? spec.rows(make) : [])) box.append(extra);
     if (spec.where !== false) box.append(row("Goes to", where));
     if (spec.note) box.append(el("div", "rd-hint export-note", spec.note));
-    box.append(progress, message, foot);
+    box.append(run ? run.card : progress, message, foot);
+    if (run) box.classList.add("rd-has-run");
     shade.append(box);
     host.append(shade);
 
@@ -376,18 +408,27 @@ export async function openExportDialog(host, spec) {
             if (!usualBox.checked) rememberFolder("export." + group, picked_folder());
         }
         busy = true;
-        const fields = [...box.querySelectorAll("input, select, button")];
+        const fields = [...box.querySelectorAll("input, select, button")].filter((n) => !n.classList.contains("rd-run-log"));
         fields.forEach((n) => { n.disabled = true; });
         box.classList.add("rendering");
         message.classList.remove("error");
         message.textContent = "";
+        if (run) {
+            run.card.classList.remove("failed");
+            run.card.classList.add("live", "sweep");
+            run.text.textContent = "Starting\u2026";
+            run.time.textContent = "";
+            bar.style.width = "0";
+        }
         let result = null;
         try {
             result = await spec.onExport(read(), {
                 progress: (done, total, text) => {
+                    if (run) { status({ text, share: done / Math.max(1, total) }); return; }
                     bar.style.width = `${Math.round(100 * done / Math.max(1, total))}%`;
                     if (text) message.textContent = text;
                 },
+                status,
             });
         } catch (e) {
             result = { ok: false, error: true, message: String((e && e.message) || e) };
@@ -396,6 +437,11 @@ export async function openExportDialog(host, spec) {
         box.classList.remove("rendering");
         fields.forEach((n) => { n.disabled = false; });
         if (result && result.ok) { shade.remove(); return; }
+        if (run) {
+            // The card stays with what it last said (and its Log), marked failed, above the message.
+            run.card.classList.remove("live", "sweep");
+            run.card.classList.add("failed");
+        }
         message.textContent = (result && result.message) || "Nothing was exported.";
         message.classList.toggle("error", !!(result && result.error !== false));
         syncWhere();
@@ -409,9 +455,22 @@ export async function openExportDialog(host, spec) {
     win.requestAnimationFrame(() => {
         const active = box.getRootNode().activeElement;
         if (active && active !== box && box.contains(active)) return;
+        if (spec.plain) {                // no Name row: the first field of the feature's own rows
+            const first = box.querySelector("textarea, input:not([type=checkbox]):not([type=hidden])");
+            if (first) first.focus();
+            return;
+        }
         name.focus(); name.select();
     });
     return { close };
+}
+
+/** Seconds as the run card shows them: 8s, 1:05, 1:02:03. */
+export function runTime(seconds) {
+    const t = Math.max(0, Math.round(Number(seconds) || 0));
+    if (t < 60) return `${t}s`;
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = String(t % 60).padStart(2, "0");
+    return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
 // ── picking a file that is already there ─────────────────────────────────────

@@ -28,6 +28,7 @@ import * as PF from "./imageViewer_rigPoseFix.js";
 import { api } from "../../scripts/api.js";
 import { SCENE_AGENT_ACTIONS } from "./imageViewer_previzAgentScene.js";
 import { notice, openExportDialog, openFilePicker } from "./imageViewer_exportUI.js";
+import { showInstallLog } from "./imageViewer_installLog.js";
 
 const FILM_EXTS = [".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"];
 const SOUND_EXTS = [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus", ...FILM_EXTS];
@@ -117,35 +118,43 @@ export const PrevizRigAIMixin = {
         const keyed = this.previzRigKeyedFrames(modelId);
         if (keyed.length < 2) { notice("info", "Nothing to restyle", "Key or generate some motion on the character first."); return; }
         let prompt, from, to, strength, seed, feet, onLayer;
+        // Tidy like Motion from text (Sebastian 2026-12-07): style, frames, how close; the rest under "More".
         await openExportDialog(this.container, {
-            title: "Restyle motion (Kimodo)", kind: "character", where: false, name: model.name, go: "Restyle",
-            fixed: [{ value: tools.kimodo.model, label: tools.kimodo.model }],
+            title: "Restyle motion (Kimodo)", kind: "character", where: false, plain: true, go: "Restyle",
+            run: true, onLog: (id) => showInstallLog(id, { host: this.container }),
             rows: ({ el, row }) => {
-                prompt = Object.assign(el("textarea", "rd-in rd-text"), { rows: 3, spellcheck: true,
+                prompt = Object.assign(el("textarea", "rd-in rd-prompt"), { rows: 3, spellcheck: true,
                     placeholder: "A tired old man walks slowly. / A proud soldier marches. / A person sneaks on tiptoe." });
-                prompt.style.width = "100%";
                 from = Object.assign(el("input", "rd-in rd-num"), { type: "number", value: keyed[0], min: 0 });
                 to = Object.assign(el("input", "rd-in rd-num"), { type: "number", value: keyed[keyed.length - 1], min: 0 });
+                const model = el("span", "rd-model", tools.kimodo.model || "");
+                model.title = "The Kimodo model the server runs";
                 strength = el("select", "rd-in");
-                for (const [v, t] of [["loose", "Loose: the path and timing only"], ["medium", "Medium: hands and feet every half second"],
-                                      ["close", "Close: the whole body every third of a second"]]) {
-                    const o = el("option", "", t); o.value = v; strength.append(o);
+                for (const [v, t, tip] of [["loose", "Loose", "The path and timing only"],
+                                           ["medium", "Medium", "Hands and feet every half second"],
+                                           ["close", "Close", "The whole body every third of a second"]]) {
+                    const o = el("option", "", t); o.value = v; o.title = tip; strength.append(o);
                 }
                 strength.value = "medium";
+                const tip = el("span", "rd-sub");
+                const say = () => { tip.textContent = { loose: "the path and timing", medium: "hands and feet every ½ s",
+                                                        close: "the whole body every ⅓ s" }[strength.value] || ""; };
+                strength.addEventListener("change", say); say();
                 seed = Object.assign(el("input", "rd-in rd-num"), { type: "number", value: "", placeholder: "random" });
                 feet = Object.assign(el("input"), { type: "checkbox", checked: true });
-                const lf = el("label", "rd-sub"); lf.append(feet, " Pin the feet where they stand");
-                const rows = [row("Style", prompt), row("Frames", from, el("span", "rd-sub", "to"), to), row("Keep", strength),
-                              row("Seed", seed), row("Feet", lf)];
-                if (this.previzLayersAvailable()) rows.push(row("Layer", (onLayer = this._previzLayerBox(el, true)).label));
-                return rows;
+                const lf = el("label", "rd-check"); lf.append(feet, " Pin them where they stand");
+                const more = el("details", "rd-more");
+                more.append(el("summary", "", "More options"), row("Seed", seed), row("Feet", lf));
+                if (this.previzLayersAvailable()) more.append(row("Layer", (onLayer = this._previzLayerBox(el, true)).label));
+                return [prompt, row("Frames", from, el("span", "rd-sub", "to"), to, model), row("Keep", strength, tip), more];
             },
-            note: "The character goes the same way at the same time; the prompt says how. The closer it keeps, the less the style changes.",
-            onExport: async (_v, { progress }) => {
+            note: "Same path and timing; the prompt says how. The closer it keeps, the less the style changes.",
+            onExport: async (_v, { status }) => {
+                const run = this._kimodoRun(status);
                 const out = await this.previzRigRestyle(modelId, {
                     prompt: prompt.value, from: Number(from.value), to: Number(to.value), strength: strength.value,
                     seed: seed.value === "" ? null : Number(seed.value), feet: feet.checked,
-                    layer: onLayer && onLayer.box.checked ? "new" : null, progress: (line) => progress(0.5, 1, line),
+                    layer: onLayer && onLayer.box.checked ? "new" : null, progress: run.progress, onStart: run.onStart,
                 });
                 if (!out.ok) return { ok: false, message: out.message };
                 notice("success", "Motion restyled", `${out.frames} frames keyed on ${model.name}${out.layer ? " on a new layer" : ""}.`);
@@ -156,7 +165,7 @@ export const PrevizRigAIMixin = {
 
     /** The character's motion over [from, to], restyled by `prompt`, keyed back over it. */
     async previzRigRestyle(modelId, { prompt = "", from = null, to = null, strength = "medium", seed = null, feet = true,
-                                      layer = null, progress = null } = {}) {
+                                      layer = null, progress = null, onStart = null } = {}) {
         const scene = this.previzScene();
         const info = this._previzRigMotionRest(modelId);
         if (!info) return { ok: false, message: "The character needs humanoid controls." };
@@ -172,7 +181,7 @@ export const PrevizRigAIMixin = {
         const job = await this._previzRigJob("/imageviewer/rig/motion", {
             mode: "restyle", prompt: String(prompt).trim(), frames: req.frames, keys: req.keys, path: req.path,
             seed, heading: req.heading,
-        }, { progress });
+        }, { progress, onStart });
         if (job.state !== "done") return { ok: false, message: `The motion was not restyled: ${job.error || job.state}` };
         return this.previzRigApplyMotion(modelId, job.result, { from, to, origin: req.origin, feet, mode: "restyle",
                                                                  layer, keepEnds: false, label: "AI restyle" });
