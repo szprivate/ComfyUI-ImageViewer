@@ -36,7 +36,7 @@ export function fbxMetreScale(unitScaleFactor) {
     return Math.abs(k - 1) < 1e-6 ? 1 : k;
 }
 
-// What File > Import Model… offers: the model formats the 3D view reads (MODEL_FORMATS in imageViewer_model3d.js).
+// What File > Import… offers: the model formats the 3D view reads (MODEL_FORMATS in imageViewer_model3d.js).
 const MODEL_IMPORT_EXTS = S.MODEL_IMPORT_EXTS;
 
 // Maya's manipulator keys, which is what the hotkeys below bind to.
@@ -524,7 +524,7 @@ export const PrevizMixin = {
     },
 
     /** An FBX says what its unit is: once it has loaded, one in centimetres is scaled to metres
-     *  (previzFbxUnitMaybe) - from File > Import Model and from a drop alike. */
+     *  (previzFbxUnitMaybe) - from File > Import and from a drop alike. */
     _previzFbxUnitMark(item, src, wasEmpty) {
         const s = src || {};
         if (!/\.fbx$/i.test(String(s.path || s.filename || s.name || s.url || ""))
@@ -1595,7 +1595,7 @@ export const PrevizMixin = {
 
     _previzAddMenuEntries() {
         const entries = [
-            // Models come in through File > Import Model… (Sebastian 2026-11-12).
+            // Models come in through File > Import… (Sebastian 2026-11-12).
             { label: "Camera", cmd: "PrevizAddCamera", run: () => this.previzAddCamera() },
             { label: "Image plane\u2026", cmd: "PrevizAddImagePlane", run: () => this.previzAddImagePlane() },
             { label: "Group", cmd: "PrevizAddGroup", run: () => this.previzAddGroup() },
@@ -1613,11 +1613,11 @@ export const PrevizMixin = {
         return entries;
     },
 
-    /** The Outliner's right-click on empty space: Create ▸ and Import Model…. */
+    /** The Outliner's right-click on empty space: Create ▸ and Import…. */
     _previzOutlinerSpaceMenuEntries() {
         return [
             { label: "Create", sub: this._previzAddMenuEntries() },
-            { label: "Import Model\u2026", cmd: "PrevizAddModel", run: () => this.previzImportModel() },
+            { label: "Import\u2026", cmd: "PrevizAddModel", run: () => this.previzImportModel() },
         ];
     },
 
@@ -2184,7 +2184,7 @@ export const PrevizMixin = {
     },
 
     /**
-     * File > Import Model…: the File Browser's selected models go in at once,
+     * File > Import…: the File Browser's selected models go in at once,
      * else a file picker for one or more model files.
      */
     async previzImportModel() {
@@ -2198,7 +2198,7 @@ export const PrevizMixin = {
         }
         await openFilePicker(this.container, {
             id: "model",
-            title: "Import Model",
+            title: "Import",
             kind: "character",
             exts: MODEL_IMPORT_EXTS,
             multiple: true,
@@ -2327,7 +2327,7 @@ export const PrevizMixin = {
         }
         if (this.setPanelDocked) this.setPanelDocked("browser", true);
         const view = this._modelView();
-        view._setStatus("Pick a model in the File Browser, then choose Import Model… again — or drag it in here.");
+        view._setStatus("Pick a model in the File Browser, then choose Import… again — or drag it in here.");
         const win = this._viewerWindow();
         win.setTimeout(() => view._setStatus(""), 6000);
     },

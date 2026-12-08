@@ -78,7 +78,7 @@ export function createOutlinerInstance(v, host, st, saved) {
         };
 
         // A right-click on the empty space: what puts something into the scene
-        // (Sebastian 2026-11-12) - the menu bar's Create menu and File > Import Model.
+        // (Sebastian 2026-11-12) - the menu bar's Create menu and File > Import.
         list.oncontextmenu = (e) => {
             if (e.target.closest(".previz-item")) return;
             e.preventDefault();
@@ -165,7 +165,7 @@ export function createOutlinerInstance(v, host, st, saved) {
         if (!rows.length) {
             const empty = doc.createElement("div");
             empty.className = "previz-empty";
-            if (!scene.items.length) empty.textContent = "Drop a model in, or use File › Import Model…";
+            if (!scene.items.length) empty.textContent = "Drop a model in, or use File › Import…";
             else if (needle) empty.textContent = `Nothing is called “${st._olQuery.trim()}”.`;
             else empty.textContent = "The filter hides everything.";
             ui.list.append(empty);

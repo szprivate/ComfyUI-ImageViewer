@@ -103,7 +103,7 @@ RUN = """async () => {
   return out;
 }"""
 
-# A SceneFile naming a model file (a skinned glTF, as the 3D space's Import Model takes it) and a Project on it.
+# A SceneFile naming a model file (a skinned glTF, as the 3D space's Import takes it) and a Project on it.
 MODEL = """async () => {
   const C = await import('/extensions/viewer/imageViewer_compModel.js');
   const E = await import('/extensions/viewer/imageViewer_comp3dEngine.js');

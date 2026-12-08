@@ -56,7 +56,7 @@ class UsdSceneTests(unittest.TestCase):
         sys.modules[cls.pkg] = pkg
         cls.us = importlib.import_module(cls.pkg + ".usd_scene")
         cls.uio = importlib.import_module(cls.pkg + ".usd_io")
-        # A model in ComfyUI's input folder, as Import Model leaves it.
+        # A model in ComfyUI's input folder, as Import leaves it.
         os.makedirs(os.path.join(cls.dirs["input"], "3d"), exist_ok=True)
         cls.glb = os.path.join(cls.dirs["input"], "3d", "hero.glb")
         box = trimesh.creation.box((1, 2, 1))

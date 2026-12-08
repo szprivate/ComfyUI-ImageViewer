@@ -1476,7 +1476,7 @@ export const CompPanelMixin = {
             const had = rec.sceneFiles.get(file);
             if (had && performance.now() - had.t < 5000) ({ scene, key } = had);
             else if (isModelFile(file)) {
-                // A model file on its own (what the 3D space's Import Model takes): one model item at the origin.
+                // A model file on its own (what the 3D space's Import takes): one model item at the origin.
                 scene = had ? had.scene : modelScene(file);
                 key = had ? had.key : `model:${file}`;
                 rec.sceneFiles.set(file, { t: Infinity, scene, key, text: "" });

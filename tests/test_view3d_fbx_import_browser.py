@@ -6,7 +6,7 @@ Two causes, both shown by real Mixamo exports and stood in for here by a small A
 
 - every scene holds its four default view cameras since 2026-11-22, so `items.length === 0` never held and
   the first model was not framed any more; and a model DROPPED into the space (File Browser, History) was not
-  scaled from centimetres to metres, as File > Import Model's is. The character came in 100x too big with the
+  scaled from centimetres to metres, as File > Import's is. The character came in 100x too big with the
   camera standing inside its feet: an empty view.
 - an FBX's embedded textures are decoded after the model is in the scene, and the view draws only when asked:
   the character stayed black until the view was moved.
@@ -233,7 +233,7 @@ class FbxImportBrowserTests(unittest.TestCase):
         self.assertTrue(drawn["drawn"], drawn)
 
     def test_file_import_model_asks_for_the_picked_file_where_any_allowed_folder_is_served(self):
-        # Sebastian 2026-12-07: File > Import Model of a Mixamo FBX on the Mac drew
+        # Sebastian 2026-12-07: File > Import of a Mixamo FBX on the Mac drew
         # nothing and the Outliner showed "!", while a File Browser drop worked. The
         # picked path went to raw_view (temp and output only) and answered 403.
         pg = self.page()

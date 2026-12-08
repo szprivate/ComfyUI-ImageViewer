@@ -127,7 +127,7 @@ export const PrevizMenuBarMixin = {
         return [
             { label: "New scene", cmd: "PrevizNewScene", run: () => this.previzNewScene() },
             { label: "Open scene…", cmd: "PrevizLoadScene", run: () => this.previzLoadSceneFile() },
-            { label: "Import Model…", cmd: "PrevizAddModel", title: "Add models to the scene from a file "
+            { label: "Import…", cmd: "PrevizAddModel", title: "Add models to the scene from a file "
                 + "(glTF, FBX, OBJ, STL, PLY, USD, splats); the File Browser's selected models go in at once",
               run: () => this.previzImportModel() },
             { label: "Reference scene…", title: "Bring a saved scene in under a namespace, linked: "
@@ -318,7 +318,7 @@ export const PrevizMenuBarMixin = {
         if (!ids.length) {
             return [
                 { label: "Create", sub: this._previzAddMenuEntries() },
-                { label: "Import Model…", cmd: "PrevizAddModel", run: () => this.previzImportModel() },
+                { label: "Import…", cmd: "PrevizAddModel", run: () => this.previzImportModel() },
                 "-",
                 { label: "Select all", cmd: "PrevizSelectAll", run: () => this.previzSelectAll() },
                 { label: "Frame all", run: () => view.resetView() },
