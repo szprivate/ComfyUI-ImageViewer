@@ -113,6 +113,39 @@ ROUNDTRIP = """async () => {
 }"""
 
 
+# On IK the toe and finger controls stay on their bones when the foot / hand control moves.
+FOLLOW = """async () => {
+  const P = window.__panel;
+  const view = P._modelView();
+  P.setFrame(0);
+  const gap = (ctrlName, bone) => {
+    const w = view.rigControlWorlds(window.__hero).get(window.__ctrl(ctrlName).id);
+    const b = window.__boneAt(bone);
+    return Math.hypot(w[12] - b[0], w[13] - b[1], w[14] - b[2]);
+  };
+  const leg = window.__ctrl('leg_L_ik');
+  P.previzSelect(leg.id);
+  P.previzSetChannel('position', 1, 0.3);
+  P.previzSetChannel('position', 2, 0.2);
+  P.previzSetChannel('rotation', 0, 30);
+  const arm = window.__ctrl('arm_R_ik');
+  P.previzSelect(arm.id);
+  P.previzSetChannel('position', 1, -0.4);
+  P.previzSetChannel('rotation', 2, 40);
+  const out = { toe: gap('mixamorigLeftToeBase_fk', 'LeftToeBase'),
+                finger: gap('mixamorigRightHandMiddle1_fk', 'RightHandMiddle1') };
+  // The toe control turned: the toe tip follows it, and the control stays on its bone, frame after frame.
+  const toe = window.__ctrl('mixamorigLeftToeBase_fk');
+  const tipBefore = window.__boneAt('LeftToe_End');
+  P.previzSelect(toe.id);
+  P.previzSetChannel('rotation', 0, 45);
+  view.applyFrame(0); view.applyFrame(0);
+  const tip = window.__boneAt('LeftToe_End');
+  out.tipMoved = Math.hypot(tip[0] - tipBefore[0], tip[1] - tipBefore[1], tip[2] - tipBefore[2]);
+  out.toeAfter = gap('mixamorigLeftToeBase_fk', 'LeftToeBase');
+  return out;
+}"""
+
 # An animated leg switched IK -> FK -> IK on keyed frames, the COG turned: nothing jumps, before or after.
 ANIMATED_SWITCH = """async () => {
   const P = window.__panel;
@@ -285,6 +318,25 @@ class RigBrowserTests(unittest.TestCase):
         self.assertAlmostEqual(rt["rest"][1], 0.09, places=2)
         self.assertEqual(errors, [])
 
+
+    def test_toe_and_finger_controls_follow_the_ik_controls(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            pg.evaluate(OPEN, "hero.glb")
+            pg.evaluate(RIG)
+            pg.evaluate("() => {" + HELP + "}")
+            got = pg.evaluate(FOLLOW)
+        finally:
+            pg.close()
+        self.assertLess(got["toe"], 0.005, got)
+        self.assertLess(got["finger"], 0.005, got)
+        self.assertGreater(got["tipMoved"], 0.02, got)
+        self.assertLess(got["toeAfter"], 0.005, got)
+        self.assertEqual(errors, [])
 
     def test_animated_ik_fk_switch_and_the_unused_side(self):
         pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
