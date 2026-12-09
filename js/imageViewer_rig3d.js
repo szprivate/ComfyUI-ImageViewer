@@ -301,6 +301,8 @@ export const Rig3DMixin = {
             override.set(na, wa); override.set(nb, wb); override.set(nc, wc);
             void byId;
         }
+        entry.rigFk = fk;
+        entry.rigIkBones = new Set(override.keys());
         if (!override.size) return fk;
         // 3. Everything under an IK'd bone keeps its FK pose relative to its parent.
         const out = new Map();
@@ -355,11 +357,64 @@ export const Rig3DMixin = {
     },
 
     _rigApply(entry, controls) {
+        // The controls carried along last time stand where their own channels put them while
+        // the pose is worked out, so the toes and fingers are read as the animator set them.
+        this._rigFollowRestore(controls);
         const worlds = this._rigSolve(entry, controls);
         entry.rigPose = worlds;
         this._rigSetPose(entry, worlds);
+        this._rigFollowIk(entry, controls, worlds);
         entry.rigIdle = idleControls(controls, (ik) => this._rigIkBlend(ik));
         this._rigSyncIdle();
+    },
+
+    /** Put back the rest nodes `_rigFollowIk` moved, unless something set them anew since. */
+    _rigFollowRestore(controls) {
+        for (const c of controls) {
+            const ce = this._entries.get(c.id);
+            if (!ce || !ce.top || !ce.rigFollow) continue;
+            const now = ce.top.matrix.toArray();
+            if (now.every((v, i) => Math.abs(v - ce.rigFollow.set[i]) < 1e-9)) ce.top.matrix.fromArray(ce.rigFollow.base);
+            ce.top.matrixWorldNeedsUpdate = true;
+            ce.rigFollow = null;
+        }
+    },
+
+    /**
+     * Controls hanging under a bone that IK moved (toes under the foot, fingers under the hand)
+     * hang under that bone's FK control, which stays where FK would have it. Their rest nodes are
+     * carried by the bone's move (IK pose times the FK pose's inverse), so the control stays on
+     * its bone; the controls below follow through the hierarchy. Only the view moves: the
+     * channels are untouched and the bones were already posed from the unmoved controls.
+     */
+    _rigFollowIk(entry, controls, worlds) {
+        const fk = entry.rigFk;
+        if (!fk || !entry.rigIkBones || !entry.rigIkBones.size) return;
+        const byId = new Map(controls.map((c) => [c.id, c]));
+        const inv = this._rigModelInverse(entry);
+        const { THREE } = this.libs;
+        for (const c of controls) {
+            const t = c.control.type;
+            if (t === "ik" || t === "pole" || t === "root" || t === "cog") continue;
+            if (c.control.bone && entry.rigIkBones.has(c.control.bone)) continue;
+            const parent = byId.get(c.parent);
+            if (!parent || parent.control.type !== "fk" || !parent.control.bone) continue;
+            const P = parent.control.bone;
+            // Only right under a bone IK posed; the controls further down follow their parent.
+            if (!entry.rigIkBones.has(P) || !fk.has(P) || !worlds.has(P)) continue;
+            const ce = this._entries.get(c.id), pe = this._entries.get(parent.id);
+            if (!ce || !ce.top || !pe) continue;
+            const body = this._bodyOf(pe);
+            body.updateWorldMatrix(true, false);
+            const Wp = new THREE.Matrix4().multiplyMatrices(inv, body.matrixWorld).toArray();
+            const D = mat4.mul(worlds.get(P), mat4.invert(fk.get(P)));
+            const base = ce.top.matrix.toArray();
+            const set = mat4.mul(mat4.mul(mat4.invert(Wp), mat4.mul(D, Wp)), base);
+            ce.top.matrix.fromArray(set);
+            ce.top.matrixWorldNeedsUpdate = true;
+            ce.top.updateMatrixWorld(true);
+            ce.rigFollow = { base, set };
+        }
     },
 
     /**
