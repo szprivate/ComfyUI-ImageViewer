@@ -104,9 +104,7 @@ test("the picker lays a character's controls out as seen from the front", () => 
     }
     assert.ok(at("LeftHand_fk").x > at("RightHand_fk").x, "the character's left is on your right");
     assert.ok(at("Head_fk").y < at("Hips_fk").y, "the head is above the hips");
-    const side = L.pickerLayout(scene, model.id, "side");
-    assert.ok(Math.abs(side.buttons.find((b) => b.name === "LeftHand_fk").x
-        - side.buttons.find((b) => b.name === "RightHand_fk").x) < 1e-6, "seen from the side the hands line up");
+    assert.deepEqual(L.pickerLayout(scene, model.id, "side"), lay, "the body is seen from the front only");
     assert.deepEqual(L.pickerLayout(scene, "nobody").buttons, []);
 });
 
