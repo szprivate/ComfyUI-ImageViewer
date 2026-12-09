@@ -84,7 +84,11 @@ function ensureStyle(host) {
     const style = host.ownerDocument.createElement("style");
     style.dataset.clipseq = "1";
     style.textContent = STYLE;
-    scope.appendChild(style);
+    // A host in a document itself (not in the panel's shadow root: a popped-out window, a page
+    // outside the viewer) puts it into the head - a document takes no second child element
+    // (Sebastian 2026-12-09: "The operation would yield an incorrect node tree" on every key edit).
+    const into = root && root.nodeType === 9 ? (root.head || root.documentElement || host) : scope;
+    into.appendChild(style);
 }
 
 /**

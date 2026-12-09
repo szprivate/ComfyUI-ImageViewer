@@ -199,6 +199,36 @@ class ClipSequencerTests(unittest.TestCase):
             pg.close()
         self.assertEqual(errors, [])
 
+    def test_a_clip_sequencer_hosted_in_a_document_draws_without_breaking_key_edits(self):
+        """Sebastian 2026-12-09 (Safari): every key edit failed with "The operation would yield an incorrect
+        node tree" - the Clip Sequencer put its stylesheet into the root node, which for a host in a
+        document (not the shadow root) is the document itself. It goes into the head now."""
+        pg = self.browser.new_page(viewport={"width": 1200, "height": 800})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            out = pg.evaluate("""async () => {
+              const P = window.__panel;
+              const { createClipsInstance } = await import('/extensions/viewer/imageViewer_previzClipsInstance.js');
+              P.setViewerToggleState(true);
+              await P.spaceOpen('3d');
+              const host = document.createElement('div');
+              document.body.appendChild(host);
+              const inst = createClipsInstance(P, host, {}, null);
+              let err = null;
+              try { inst.refresh(); inst.refresh(); } catch (e) { err = String(e); }
+              return { err, inHead: document.head.querySelectorAll('style[data-clipseq]').length,
+                       body: !!host.querySelector('.cs-body') };
+            }""")
+        finally:
+            pg.close()
+        self.assertIsNone(out["err"])
+        self.assertEqual(out["inHead"], 1)
+        self.assertTrue(out["body"])
+        self.assertEqual(errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()
