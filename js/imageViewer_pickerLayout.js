@@ -27,7 +27,7 @@ const norm = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / 
 export const PICKER_VIEWS = ["front"];
 
 /** A panel's size, in sheet units. */
-const HAND = { w: 0.3, h: 0.22 };
+const HAND = { w: 0.34, h: 0.26 };
 const FACE = { w: 0.27, h: 0.3 };
 const HEAD_BAR = 0.05;           // a panel's title strip
 const GAP = 0.03;
@@ -220,17 +220,20 @@ export function pickerLayout(scene, modelId, view = "front") {
         const xs = [0, ...pts.map((q) => q.p[0])], ys = [0, ...pts.map((q) => q.p[1])];
         const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
         const iw = box.w * 0.82, ih = (box.h - HEAD_BAR) * 0.84;
-        const k = Math.min(iw / Math.max(1e-6, x1 - x0), ih / Math.max(1e-6, y1 - y0));
-        const ox = box.x + box.w / 2 - ((x0 + x1) / 2) * k;
-        const oy = box.y + HEAD_BAR + (box.h - HEAD_BAR) / 2 - ((y0 + y1) / 2) * k;
+        // Fingers lie close side by side: the panel spreads them apart (up to 3 times more across
+        // than along), so every button gets room.
+        let kx = iw / Math.max(1e-6, x1 - x0), ky = ih / Math.max(1e-6, y1 - y0);
+        kx = Math.min(kx, ky * 3); ky = Math.min(ky, kx * 3);
+        const ox = box.x + box.w / 2 - ((x0 + x1) / 2) * kx;
+        const oy = box.y + HEAD_BAR + (box.h - HEAD_BAR) / 2 - ((y0 + y1) / 2) * ky;
         let near = Infinity;
         for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
-            near = Math.min(near, Math.hypot(pts[i].p[0] - pts[j].p[0], pts[i].p[1] - pts[j].p[1]) * k);
+            near = Math.min(near, Math.hypot((pts[i].p[0] - pts[j].p[0]) * kx, (pts[i].p[1] - pts[j].p[1]) * ky));
         }
-        const rU = Math.min(0.016, Math.max(0.007, (Number.isFinite(near) ? near : 0.04) * 0.42));
+        const rU = Math.min(0.02, Math.max(0.007, (Number.isFinite(near) ? near : 0.04) * 0.45));
         const placed = new Map();
         for (const { c, p } of pts) {
-            const U = ox + p[0] * k, V = oy + p[1] * k;
+            const U = ox + p[0] * kx, V = oy + p[1] * ky;
             placed.set(c.id, [U, V]);
             buttons.push({ id: c.id, name: c.name, type: type(c), side: box.side, role: role(c),
                            color: (c.control.shape && c.control.shape.color) || "#ffd24d", U, V, rU, region: `hand.${box.side}` });
