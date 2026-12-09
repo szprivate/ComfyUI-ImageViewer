@@ -160,7 +160,28 @@ export const AnimLayersMixin = {
             notice("info", "The layer is locked", `${layer.name} takes no keys while it is locked. Unlock it in Anim Layers, or pick another layer.`);
             return true;
         }
+        this._previzLayerWarnUnseen(layer);
         return false;
+    },
+
+    /**
+     * Keys go onto the active layer even where it does not show (Sebastian
+     * 2026-12-09: after a Kimodo take its layer was active with weight 0, and
+     * keying "did nothing"). Say so - at most once every few seconds per layer.
+     */
+    _previzLayerWarnUnseen(layer) {
+        if (!layer) return;
+        const scene = this.previzScene();
+        const f = Math.round(this.currentFrame || 0);
+        const live = L.liveLayers(scene).some((l) => l.id === layer.id);
+        const w = L.layerWeightAt(layer, f);
+        if (live && w > 1e-6) return;
+        const now = Date.now(), last = this._alUnseenWarned || {};
+        if (last.id === layer.id && now - last.t < 4000) return;
+        this._alUnseenWarned = { id: layer.id, t: now };
+        const why = !live ? (layer.mute ? "is muted" : "is left out by a soloed layer") : `has weight 0 at frame ${f}`;
+        notice("info", `Keys go onto ${layer.name}, which ${why}`,
+            "So they do not show. Pick Base (or another layer) in Anim Layers, or raise this layer's weight.");
     },
 
     /** After any layer change: the picture, the panels, the ticks, the saved scene. */

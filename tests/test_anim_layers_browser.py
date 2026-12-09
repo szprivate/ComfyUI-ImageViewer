@@ -190,6 +190,45 @@ class AnimLayersBrowserTests(unittest.TestCase):
         self.assertNotEqual(ai["active"], ai["id"], "the wrapper puts the active layer back")
         self.assertEqual(errors, [])
 
+    def test_keying_onto_a_layer_that_does_not_show_says_so(self):
+        """Sebastian 2026-12-09: after a Kimodo take its layer was active with weight 0 where he keyed,
+        so his keys "did nothing". The key still lands on that layer, and a notice says why it does not show."""
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors, logs = [], []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.on("console", lambda m: logs.append(m.text))
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            out = pg.evaluate("""async () => {
+              const P = window.__panel;
+              const { app } = await import('/scripts/app.js');
+              app.graph.nodes = app.graph.nodes || []; app.graph.links = app.graph.links || {};
+              const toasts = []; app.extensionManager.toast.add = (t) => toasts.push(t.summary);
+              P.setViewerToggleState(true);
+              await P.spaceOpen('3d');
+              await P.previzAddPrimitive('box');
+              const it = P.previzSelectedItem();
+              P.setPanelDocked('animLayers', true);
+              const id = P.previzLayerAdd({ name: 'Take', mode: 'override' });
+              const L = P.previzScene().animLayers.find((l) => l.id === id);
+              P.setFrame(10); P.previzKeyAll('position');
+              const first = (it.layerTracks[id].position || []).length;
+              P.previzLayerSet(id, { weight: 0 }); P._alUnseenWarned = null;
+              P.setFrame(12); P.previzKeyAll('position');
+              P.setFrame(14); P.previzApplyTransform(it.id, { position: [1, 2, 3] }, ['position']);
+              return { first, keys: it.layerTracks[id].position.map((k) => k.f), weight: L.weight, toasts };
+            }""")
+        finally:
+            pg.close()
+        self.assertEqual(out["first"], 1)
+        self.assertEqual(out["weight"], 0)
+        self.assertEqual(out["keys"], [10, 12, 14], "keys still land on the layer")
+        warned = [t for t in out["toasts"] if "Keys go onto Take" in t]
+        self.assertEqual(len(warned), 1, out["toasts"])
+        self.assertIn("weight 0 at frame 12", warned[0])
+        self.assertEqual(errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -806,6 +806,8 @@ export const PrevizMixin = {
         // edit of its own and gets its own step.
         if (live) this.previzBeginDrag(`move ${item.name}`);
         else if (!this._previzDragging) this.previzSnapshot(`move ${item.name}`);
+        // A layer that does not show here would swallow the move: say so (throttled).
+        if (this._previzLayerWarnUnseen) this._previzLayerWarnUnseen(S.activeLayerOf(scene));
         const frame = Math.round(this.currentFrame || 0);
         // Through the animation layers: what is keyed (or set) is what makes the
         // whole stack show `value` here (scene3d.setPose).
