@@ -15,6 +15,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -455,6 +456,12 @@ class RigRoutes(unittest.TestCase):
         self.assertFalse(no_ckpt["skintokens"]["ready"])
         self.assertIn("checkpoint", no_ckpt["skintokens"]["why"])
         self.assertFalse(missing_cfg["kimodo"]["ready"])
+        # SkinTokens needs CUDA: greyed out on a Mac (Sebastian 2026-12-09).
+        with mock.patch.object(sys, "platform", "darwin"):
+            mac = self.routes.tool_status({"skintokens": {"python": sys.executable, "repo": self.tmp}})
+        self.assertFalse(mac["skintokens"]["ready"])
+        self.assertTrue(mac["skintokens"]["unsupported"])
+        self.assertIn("NVIDIA", mac["skintokens"]["why"])
 
     def test_agent_requests_go_to_the_page_and_back(self):
         async def go(c):

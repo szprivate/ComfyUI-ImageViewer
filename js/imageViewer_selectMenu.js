@@ -29,6 +29,7 @@ export function selectMenuRows(sel) {
             index,
             disabled: !!(o.disabled || (g && g.disabled)),
             current: index === sel.selectedIndex,
+            title: o.title || "",
         });
     });
     return rows;
@@ -129,6 +130,7 @@ export const SelectMenuMixin = {
             b.textContent = r.label;
             b.dataset.index = String(r.index);
             if (r.disabled) b.setAttribute("aria-disabled", "true");
+            if (r.title) b.title = r.title;
             // mousedown: nothing takes the focus off the select; the pick is on the click.
             b.addEventListener("mousedown", (ev) => ev.preventDefault());
             b.addEventListener("click", (ev) => {

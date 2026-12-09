@@ -123,6 +123,22 @@ def tools_config():
     return cfg
 
 
+def skintokens_unsupported():
+    """Why SkinTokens cannot run on this machine, or "": it needs an NVIDIA GPU (CUDA), so not on a Mac and not
+    where ComfyUI's own PyTorch sees no CUDA (Sebastian 2026-12-09: grey it out rather than let it fail)."""
+    if os.environ.get("IMAGE_VIEWER_SKINTOKENS_ANYWAY") == "1":
+        return ""
+    if sys.platform == "darwin":
+        return "SkinTokens needs an NVIDIA GPU, which a Mac does not have: use UniRig"
+    torch = sys.modules.get("torch")      # ComfyUI's, already loaded; never imported here for this
+    try:
+        if torch is not None and not torch.cuda.is_available():
+            return "SkinTokens needs an NVIDIA GPU, and none is found on this machine: use UniRig"
+    except Exception:
+        pass
+    return ""
+
+
 def tool_status(cfg=None):
     cfg = tools_config() if cfg is None else cfg
     out = {}
@@ -136,7 +152,10 @@ def tool_status(cfg=None):
     else:
         out["unirig"] = {"ready": True, "why": ""}
     t = cfg.get("skintokens") or {}
-    if not t.get("python"):
+    no_gpu = skintokens_unsupported()
+    if no_gpu:
+        out["skintokens"] = {"ready": False, "unsupported": True, "why": no_gpu}
+    elif not t.get("python"):
         out["skintokens"] = {"ready": False, "why": "SkinTokens is not set up (scripts/rig/install_rig_tools.py --only skintokens)"}
     elif not os.path.isfile(t["python"]):
         out["skintokens"] = {"ready": False, "why": f"SkinTokens' Python is not there: {t['python']}"}
