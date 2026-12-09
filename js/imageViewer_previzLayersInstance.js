@@ -350,12 +350,9 @@ export function createPickerInstance(v, host, st, saved) {
         charSel.className = "previz-sel pk-char";
         charSel.title = "Which character";
         charSel.onchange = () => { st._pkChar = charSel.value; render(true); };
+        // The body is seen from the front only; the hands' panels inside it are seen from above.
         const views = {};
-        for (const [id, label, title] of [["front", "Front", "Seen from the front"], ["side", "Side", "Seen from its left"],
-                                          ["top", "Top", "Seen from above"]]) {
-            views[id] = btn(doc, label, title, () => { st._pkView = id; render(true); }, `pk-${id}`);
-        }
-        head.append(charSel, views.front, views.side, views.top);
+        head.append(charSel);
         // Group buttons: the whole character, the body, the spine, an arm, a leg, a hand, the face.
         const groups = doc.createElement("div");
         groups.className = "pk-groups";
@@ -379,7 +376,7 @@ export function createPickerInstance(v, host, st, saved) {
         const scene = v.previzScene();
         const ch = character();
         const chars = v.previzCharacters();
-        const view = st._pkView || "front";
+        const view = "front";
         const ctrls = ch ? controlsOf(scene, ch.id) : [];
         const shape = `${chars.map((c) => `${c.id}:${c.name}`).join(",")}|${ch ? ch.id : ""}|${view}|`
                     + `${ctrls.map((c) => c.id).join(",")}|${JSON.stringify(scene.selectionSets || [])}`;
@@ -427,6 +424,7 @@ export function createPickerInstance(v, host, st, saved) {
             ui.charSel.append(o);
         }
         ui.charSel.style.display = chars.length > 1 ? "" : "none";
+        ui.charSel.parentNode.style.display = chars.length > 1 ? "" : "none";
         if (ch) ui.charSel.value = ch.id;
         for (const [id, el] of Object.entries(ui.views)) el.classList.toggle("active", view === id);
         ui.stage.innerHTML = "";

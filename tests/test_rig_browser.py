@@ -229,14 +229,15 @@ IDLE_AND_PICKER = """async () => {
   return r;
 }"""
 
-# The picker's sheet: round buttons whatever the panel's shape, hand panels, groups, three views, the Animate menu.
+# The picker's sheet: round buttons whatever the panel's shape, hand panels (from above) inside it, groups, the Animate menu.
 PICKER_SHEET = """async () => {
   const P = window.__panel;
   P.setPanelDocked('picker', true);
   const tick = () => new Promise((r) => setTimeout(r, 150));
   const out = {};
-  for (const view of ['front', 'top', 'side']) {
-    P._pkUI.views[view].click(); await tick();
+  await tick();
+  out.viewButtons = P._pkUI.root.querySelectorAll('.pk-front, .pk-side, .pk-top').length;
+  for (const view of ['front']) {
     const ui = P._pkUI;
     const st = ui.stage.getBoundingClientRect();
     const btns = [...ui.stage.querySelectorAll('.pk-btn:not(.labelled):not(.pole)')].map((b) => b.getBoundingClientRect());
@@ -250,7 +251,6 @@ PICKER_SHEET = """async () => {
         return cx >= st.left - 1 && cx <= st.right + 1 && cy >= st.top - 1 && cy <= st.bottom + 1; }),
     };
   }
-  P._pkUI.views.front.click(); await tick();
   const ui = P._pkUI;
   out.groups = [...ui.groups.querySelectorAll('.pk-group')].map((b) => b.textContent);
   ui.groups.querySelector('[data-group="hand.L"]').click(); await tick();
@@ -378,7 +378,7 @@ class RigBrowserTests(unittest.TestCase):
         self.assertLess(got["toeAfter"], 0.005, got)
         self.assertEqual(errors, [])
 
-    def test_the_picker_sheet_keeps_its_shape_and_has_hands_groups_and_views(self):
+    def test_the_picker_sheet_keeps_its_shape_and_has_hands_and_groups(self):
         pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -392,13 +392,12 @@ class RigBrowserTests(unittest.TestCase):
             if shots:
                 os.makedirs(shots, exist_ok=True)
                 pg.evaluate("() => window.__panel.dockToggleMaximized('picker')")
-                for view in ("front", "top", "side"):
-                    pg.evaluate("(v) => { window.__panel._pkUI.views[v].click(); }", view)
-                    pg.wait_for_timeout(200)
-                    pg.locator(".picker-panel").first.screenshot(path=os.path.join(shots, f"picker-{view}.png"))
+                pg.wait_for_timeout(200)
+                pg.locator(".picker-panel").first.screenshot(path=os.path.join(shots, "picker-front.png"))
         finally:
             pg.close()
-        for view in ("front", "top", "side"):
+        self.assertEqual(r["viewButtons"], 0)
+        for view in ("front",):
             v = r[view]
             self.assertAlmostEqual(v["aspect"], v["want"], delta=0.03, msg=(view, v))
             self.assertTrue(v["round"], (view, v))

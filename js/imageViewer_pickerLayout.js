@@ -1,8 +1,9 @@
 // imageViewer_pickerLayout.js
 // Where a character's controls go on its Character Picker (pure: no DOM, no three.js; tests
 // tests/test_picker_layout.mjs). Sebastian 2026-12-09: "a more comprehensive picker" - the body
-// seen from the front, the side or the top, each hand's fingers on a panel of their own (seen
-// with the fingers pointing up, the thumb towards the body), the face controls on a panel, the
+// seen from the front (only: "I don't need a view from the top and side for the body"), each
+// hand's fingers on a panel of their own INSIDE the body's sheet, seen from above (the fingers
+// pointing out the way the hand does, the thumb towards you), the face controls on a panel, the
 // big controls labelled, lines along the skeleton, and group buttons (spine, an arm, a leg, a
 // hand, the face, all). Written from what a picker has to show, no other picker's code.
 //
@@ -23,10 +24,10 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
 const norm = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
-export const PICKER_VIEWS = ["front", "side", "top"];
+export const PICKER_VIEWS = ["front"];
 
 /** A panel's size, in sheet units. */
-const HAND = { w: 0.24, h: 0.34 };
+const HAND = { w: 0.3, h: 0.22 };
 const FACE = { w: 0.27, h: 0.3 };
 const HEAD_BAR = 0.05;           // a panel's title strip
 const GAP = 0.03;
@@ -43,7 +44,7 @@ const LABELS = {
 };
 
 /**
- * The sheet for `modelId`'s controls, seen from `view` (front | side | top). Answers
+ * The sheet for `modelId`'s controls, seen from the front (`view` is kept for older callers). Answers
  * { buttons: [{ id, name, type, side, role, x, y, r, w?, h?, label?, color, region }],
  *   limbs: [{ ik, side, role, x, y }], panels: [{ kind, side, group, label, x, y, w, h }],
  *   links: [[x1, y1, x2, y2]], groups: [{ key, label, ids }], aspect }.
@@ -53,7 +54,7 @@ export function pickerLayout(scene, modelId, view = "front") {
     const ctrls = items.filter((it) => it.kind === "control" && it.control && it.control.model === modelId);
     const empty = { buttons: [], limbs: [], panels: [], links: [], groups: [], aspect: 1 };
     if (!ctrls.length) return empty;
-    if (!PICKER_VIEWS.includes(view)) view = "front";
+    view = "front";
     const byId = new Map(ctrls.map((c) => [c.id, c]));
     const world = new Map();
     const at = (c, depth = 0) => {
@@ -167,43 +168,54 @@ export function pickerLayout(scene, modelId, view = "front") {
         return true;
     };
     const fingers = { L: ctrls.filter((c) => fingerOf.get(c.id) === "L"), R: ctrls.filter((c) => fingerOf.get(c.id) === "R") };
-    const want = [];
-    if (face.length) want.push({ kind: "face", side: "C", size: FACE, inside: [mid + 0.1, 0.02] });
+    if (face.length) {
+        const [x0, y0] = [mid + 0.1, 0.02];
+        if (free(x0, y0, FACE.w, FACE.h)) boxes.push({ kind: "face", side: "C", x: x0, y: y0, w: FACE.w, h: FACE.h });
+        else boxes.push({ kind: "face", side: "C", x: BW + GAP, y: 0, w: FACE.w, h: FACE.h });
+    }
+    // A hand's panel always lies inside the body's sheet (Sebastian 2026-12-09): the first empty place
+    // on its side, beside the legs first, else the least crowded one, made smaller where the body is narrow.
+    const crowd = (x0, y0, w, h) => {
+        let n = 0;
+        for (const b of buttons) if (Math.abs(b.U - (x0 + w / 2)) < w / 2 + b.rU && Math.abs(b.V - (y0 + h / 2)) < h / 2 + b.rU) n++;
+        return n;
+    };
     for (const s of ["L", "R"]) {
         if (!fingers[s].length) continue;
-        // The character's left is on your right (front and top), so its hand's panel is too.
-        const right = view === "side" ? s === "R" : s === "L";
-        want.push({ kind: "hand", side: s, size: HAND, right,
-                    inside: [right ? mid + 0.1 : mid - 0.1 - HAND.w, BH * 0.5] });
-    }
-    const outside = { L: [], R: [] };
-    for (const p of want) {
-        const [x0, y0] = p.inside;
-        if (free(x0, y0, p.size.w, p.size.h)) boxes.push({ ...p, x: x0, y: y0, w: p.size.w, h: p.size.h });
-        else outside[p.kind === "face" || p.right ? "R" : "L"].push(p);
-    }
-    // Columns beside the body: stacked from the top, the hands level with each other.
-    const colR = { x: BW + GAP, y: 0 }, colL = { x: -GAP - HAND.w, y: 0 };
-    const faceOut = outside.R.find((p) => p.kind === "face");
-    if (faceOut) { boxes.push({ ...faceOut, x: colR.x, y: 0, w: FACE.w, h: FACE.h }); colR.y = FACE.h + GAP; }
-    const handY = Math.max(colR.y, Math.min(BH * 0.5, Math.max(0, BH - HAND.h)));
-    for (const p of [...outside.R.filter((q) => q.kind === "hand"), ...outside.L]) {
-        const onRight = outside.R.includes(p);
-        boxes.push({ ...p, x: onRight ? colR.x : colL.x, y: onRight ? Math.max(colR.y, handY) : handY, w: HAND.w, h: HAND.h });
+        const right = s === "L";                       // the character's left is on your right
+        const w = Math.max(0.12, Math.min(HAND.w, BW / 2 - 0.05)), h = Math.min(HAND.h, w * HAND.h / HAND.w, BH * 0.45);
+        const spots = [];
+        // Under the hand, beside the legs first; then higher up and in towards the body.
+        const fys = [0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.55, 0.5, 0.45];
+        for (const fy of fys) {
+            for (let fx = 1; fx >= -0.0001; fx -= 0.1) {
+                const room = BW / 2 - 0.04 - w;
+                const x = right ? mid + 0.04 + fx * Math.max(0, room) : mid - 0.04 - w - fx * Math.max(0, room);
+                spots.push([Math.max(0, Math.min(BW - w, x)), Math.max(0, Math.min(BH - h, BH * fy - h / 2))]);
+            }
+        }
+        let at = spots.find(([x, y]) => free(x, y, w, h));
+        if (!at) {
+            const clear = (x, y) => !boxes.some((o) => o.x < x + w && o.x + o.w > x && o.y < y + h && o.y + o.h > y);
+            const ok = spots.filter(([x, y]) => clear(x, y));
+            at = (ok.length ? ok : spots).reduce((a, b) => (crowd(...b, w, h) < crowd(...a, w, h) ? b : a));
+        }
+        boxes.push({ kind: "hand", side: s, right, x: at[0], y: at[1], w, h });
     }
 
-    // ── A hand's fingers: along the hand, the thumb towards the body ──
+    // ── A hand's fingers, seen from above: pointing out the way the hand points, the thumb towards you ──
     for (const box of boxes.filter((b) => b.kind === "hand")) {
         const hand = hands[box.side], list = fingers[box.side];
         const h0 = pos(hand);
         const ps = list.map(pos);
         const mean = ps.reduce((a, p) => [a[0] + p[0] / ps.length, a[1] + p[1] / ps.length, a[2] + p[2] / ps.length], [0, 0, 0]);
         const d = norm(sub(mean, h0));
-        let sp = sub([0, 0, 1], d.map((x) => x * d[2]));
-        if (len(sp) < 0.2) sp = sub([0, 1, 0], d.map((x) => x * d[1]));
-        sp = norm(sp);
-        const flip = box.right ? -1 : 1;                 // the thumb (forward) towards the middle
-        const local = (p) => { const q = sub(p, h0); return [flip * dot(q, sp), -dot(q, d)]; };
+        let up = sub([0, 1, 0], d.map((x) => x * d[1]));        // the back of the hand: up, made square to it
+        if (len(up) < 0.2) up = sub([0, 0, 1], d.map((x) => x * d[2]));
+        up = norm(up);
+        const sign = box.right ? 1 : -1;                          // fingers out to your right / left
+        const fw = [d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]].map((x) => x * sign);
+        const local = (p) => { const q = sub(p, h0); return [sign * dot(q, d), dot(q, fw)]; };
         const pts = list.map((c, i) => ({ c, p: local(ps[i]) }));
         const xs = [0, ...pts.map((q) => q.p[0])], ys = [0, ...pts.map((q) => q.p[1])];
         const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);

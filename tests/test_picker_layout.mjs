@@ -62,13 +62,19 @@ test("the fingers have a panel per hand, the left one on your right, the thumb t
         assert.ok(b.x >= p.x && b.x <= p.x + p.w && b.y >= p.y && b.y <= p.y + p.h, `${b.name} on its hand's panel`);
         assert.equal(b.region, `hand.${b.name.includes("Left") ? "L" : "R"}`);
     }
-    // Fingers point up the panel; the thumb is on the side towards the body.
+    // Seen from above: the fingers point out the way the hand does, the thumb towards you (down).
     const li1 = lay.buttons.find((b) => /LeftHandIndex1/.test(b.name)), li3 = lay.buttons.find((b) => /LeftHandIndex3/.test(b.name));
     const lt = lay.buttons.find((b) => /LeftHandThumb1/.test(b.name));
-    assert.ok(li3.y < li1.y, "the finger points up");
-    assert.ok(lt.x < li1.x, "the left thumb is towards the middle (your left)");
-    const ri1 = lay.buttons.find((b) => /RightHandIndex1/.test(b.name)), rt = lay.buttons.find((b) => /RightHandThumb1/.test(b.name));
-    assert.ok(rt.x > ri1.x, "the right thumb is towards the middle (your right)");
+    assert.ok(li3.x > li1.x, "the left hand's finger points to your right");
+    assert.ok(lt.y > li1.y, "the left thumb is towards you");
+    const ri1 = lay.buttons.find((b) => /RightHandIndex1/.test(b.name)), ri3 = lay.buttons.find((b) => /RightHandIndex3/.test(b.name));
+    const rt = lay.buttons.find((b) => /RightHandThumb1/.test(b.name));
+    assert.ok(ri3.x < ri1.x, "the right hand's finger points to your left");
+    assert.ok(rt.y > ri1.y, "the right thumb is towards you");
+    // Both hands' panels lie inside the body's sheet: nothing beside it.
+    const handsX = lay.panels.filter((p) => p.kind === "hand");
+    const bodyX = lay.buttons.filter((q) => q.region === "body").map((q) => q.x);
+    for (const p of handsX) assert.ok(p.x >= Math.min(...bodyX) - 1e-9 && p.x + p.w <= Math.max(...bodyX) + 1e-9, `${p.side} hand panel inside the body`);
     // Nothing of the body lies on a panel.
     for (const b of lay.buttons.filter((q) => q.region === "body")) {
         for (const p of lay.panels) assert.ok(!(b.x > p.x && b.x < p.x + p.w && b.y > p.y && b.y < p.y + p.h), `${b.name} off the ${p.kind} panel`);
@@ -81,28 +87,21 @@ test("the fingers have a panel per hand, the left one on your right, the thumb t
     assert.ok(lay.links.length > 10, "lines along the skeleton");
 });
 
-test("a face rig gets its panel; side and top views keep every button inside", () => {
+test("a face rig gets its panel; every button stays inside; the body is seen from the front only", () => {
     const { scene, model } = hero({ face: true });
-    for (const view of ["front", "side", "top"]) {
-        const lay = pickerLayout(scene, model.id, view);
-        assert.equal(lay.buttons.length, R.controlsOf(scene, model.id).length, view);
-        const face = lay.panels.find((p) => p.kind === "face");
-        assert.ok(face, `${view}: a face panel`);
-        for (const b of lay.buttons) {
-            assert.ok(b.x >= 0 && b.x <= 1 && b.y >= 0 && b.y <= 1 && b.r > 0, `${view}: ${b.name} inside`);
-        }
-        for (const b of lay.buttons.filter((q) => q.region === "face")) {
-            assert.ok(b.x >= face.x && b.x <= face.x + face.w && b.y >= face.y && b.y <= face.y + face.h, `${view}: ${b.name} on the face panel`);
-        }
-        // Panels never overlap.
-        for (let i = 0; i < lay.panels.length; i++) for (let j = i + 1; j < lay.panels.length; j++) {
-            const a = lay.panels[i], b = lay.panels[j];
-            assert.ok(a.x + a.w <= b.x + 1e-9 || b.x + b.w <= a.x + 1e-9 || a.y + a.h <= b.y + 1e-9 || b.y + b.h <= a.y + 1e-9,
-                      `${view}: ${a.kind} ${a.side} and ${b.kind} ${b.side} apart`);
-        }
+    const lay = pickerLayout(scene, model.id, "top");
+    assert.deepEqual(lay, pickerLayout(scene, model.id), "another view asked for is the front");
+    assert.equal(lay.buttons.length, R.controlsOf(scene, model.id).length);
+    const face = lay.panels.find((p) => p.kind === "face");
+    assert.ok(face, "a face panel");
+    for (const b of lay.buttons) assert.ok(b.x >= 0 && b.x <= 1 && b.y >= 0 && b.y <= 1 && b.r > 0, `${b.name} inside`);
+    for (const b of lay.buttons.filter((q) => q.region === "face")) {
+        assert.ok(b.x >= face.x && b.x <= face.x + face.w && b.y >= face.y && b.y <= face.y + face.h, `${b.name} on the face panel`);
     }
-    const top = pickerLayout(scene, model.id, "top");
-    const toe = top.buttons.find((b) => /LeftToeBase/.test(b.name)), foot = top.buttons.find((b) => b.type === "fk" && b.role === "foot.L");
-    assert.ok(toe.y > foot.y, "seen from the top, the toes (forward) are lower down");
-    assert.ok(top.groups.find((q) => q.key === "face").ids.length >= 3);
+    for (let i = 0; i < lay.panels.length; i++) for (let j = i + 1; j < lay.panels.length; j++) {
+        const a = lay.panels[i], b = lay.panels[j];
+        assert.ok(a.x + a.w <= b.x + 1e-9 || b.x + b.w <= a.x + 1e-9 || a.y + a.h <= b.y + 1e-9 || b.y + b.h <= a.y + 1e-9,
+                  `${a.kind} ${a.side} and ${b.kind} ${b.side} apart`);
+    }
+    assert.ok(lay.groups.find((q) => q.key === "face").ids.length >= 3);
 });
