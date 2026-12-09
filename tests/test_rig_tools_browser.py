@@ -224,7 +224,9 @@ class RigToolsBrowserTests(unittest.TestCase):
             ready = getattr(self, "installed", True)
             route.fulfill(status=200, content_type="application/json", body=json.dumps({
                 "unirig": {"ready": ready, "why": "" if ready else "UniRig is not set up"},
-                "skintokens": {"ready": ready and getattr(self, "skin_ready", False), "why": "SkinTokens is not set up"},
+                "skintokens": ({"ready": False, "unsupported": True, "why": "SkinTokens needs an NVIDIA GPU, which a Mac does not have: use UniRig"}
+                               if getattr(self, "skin_mac", False) else
+                               {"ready": ready and getattr(self, "skin_ready", False), "why": "SkinTokens is not set up"}),
                 "kimodo": {"ready": ready, "why": "" if ready else "Kimodo is not set up", "model": "Kimodo-SOMA-RP-v1.2"},
                 "posetrack": {"ready": ready, "why": "" if ready else "Motion from video is not set up"},
                 "install": {"root": "D:/AI/rigtools", "hf_token": False, "running": None,
@@ -744,6 +746,44 @@ class RigToolsBrowserTests(unittest.TestCase):
         self.assertEqual(done["state"], "error")
         self.assertIn("only SkinTokens", done["error"])
         self.assertEqual(self.errors, [])
+
+    def test_skintokens_is_greyed_out_without_an_nvidia_gpu(self):
+        """On a Mac SkinTokens cannot run (it needs CUDA): its entry is there but off, saying why (Sebastian
+        2026-12-09); UniRig is offered, and the agent's road refuses SkinTokens with the same reason."""
+        self.skin_mac = True
+        pg = self.page()
+        try:
+            pg.evaluate(OPEN, ["statue.glb", "Statue"])
+            pg.evaluate("() => { try { localStorage.setItem('imageviewer.viewer.autorigEngine', 'skintokens'); } catch (_) {} }")
+            self._menu(pg, "Auto-rig")
+            box = pg.locator('.rd-box[aria-label="Auto-rig"]')
+            box.wait_for(state="visible", timeout=10000)
+            first = box.locator("select.rig-engine").input_value()
+            opt = pg.evaluate("""() => { const o = [...document.querySelector('comfyui-image-viewer-panel').shadowRoot
+                                   .querySelectorAll('select.rig-engine option')].find((o) => o.value === 'skintokens');
+                                   return { disabled: o.disabled, text: o.textContent, title: o.title }; }""")
+            box.locator("select.rig-engine").click()
+            row = pg.locator(".iv-select-menu .previz-menu-item", has_text="SkinTokens")
+            row.wait_for(state="visible", timeout=5000)
+            row_off = "off" in (row.get_attribute("class") or "")
+            row_title = row.get_attribute("title")
+            row.click(force=True)
+            still = box.locator("select.rig-engine").input_value()
+            pg.keyboard.press("Escape")
+            out = pg.evaluate("() => window.__panel.previzAutoRig(window.__panel.previzScene().items.find((it) => it.name === 'Statue').id, { engine: 'skintokens' })")
+        finally:
+            pg.close()
+            self.skin_mac = False
+        self.assertEqual(first, "unirig")
+        self.assertTrue(opt["disabled"])
+        self.assertIn("needs an NVIDIA GPU", opt["text"])
+        self.assertIn("Mac", opt["title"])
+        self.assertTrue(row_off)
+        self.assertIn("Mac", row_title or "")
+        self.assertEqual(still, "unirig")
+        self.assertFalse(out["ok"])
+        self.assertIn("NVIDIA", out["message"])
+        self.assertEqual([b for k, b in self.requests if k == "autorig" and b.get("engine") == "skintokens"], [])
 
     def test_drive_everything_from_the_rig_menu(self):
         """The same road as the agent's, by hand: Rig menu, dialogs, their buttons."""
