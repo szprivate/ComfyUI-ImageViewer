@@ -350,13 +350,15 @@ export function createPickerInstance(v, host, st, saved) {
         charSel.className = "previz-sel pk-char";
         charSel.title = "Which character";
         charSel.onchange = () => { st._pkChar = charSel.value; render(true); };
-        const front = btn(doc, "Front", "Seen from the front", () => { st._pkView = "front"; render(true); }, "pk-front");
-        const side = btn(doc, "Side", "Seen from its left", () => { st._pkView = "side"; render(true); }, "pk-side");
-        const all = btn(doc, "All", "Select every control of the character (Shift adds)", (e) => {
-            const ch = character();
-            if (ch) v.previzSelectIds(controlsOf(v.previzScene(), ch.id).map((c) => c.id), { add: e.shiftKey });
-        }, "pk-all");
-        head.append(charSel, front, side, all);
+        const views = {};
+        for (const [id, label, title] of [["front", "Front", "Seen from the front"], ["side", "Side", "Seen from its left"],
+                                          ["top", "Top", "Seen from above"]]) {
+            views[id] = btn(doc, label, title, () => { st._pkView = id; render(true); }, `pk-${id}`);
+        }
+        head.append(charSel, views.front, views.side, views.top);
+        // Group buttons: the whole character, the body, the spine, an arm, a leg, a hand, the face.
+        const groups = doc.createElement("div");
+        groups.className = "pk-groups";
         const wrap = doc.createElement("div");
         wrap.className = "pk-wrap";
         const stage = doc.createElement("div");
@@ -364,9 +366,9 @@ export function createPickerInstance(v, host, st, saved) {
         wrap.append(stage);
         const sets = doc.createElement("div");
         sets.className = "pk-sets";
-        root.append(head, wrap, sets);
+        root.append(head, groups, wrap, sets);
         host.appendChild(root);
-        ui = { root, charSel, front, side, wrap, stage, sets, sig: "", buttons: new Map() };
+        ui = { root, charSel, views, groups, wrap, stage, sets, sig: "", buttons: new Map(), groupBtns: new Map() };
         st._pkUI = ui;
         wireMarquee(ui);
         return ui;
@@ -406,6 +408,9 @@ export function createPickerInstance(v, host, st, saved) {
                      + (blend > 0 && blend < 1 ? ` (${Math.round(blend * 100)} % IK)` : "")
                      + `: click to switch it to ${mode === "IK" ? "FK" : "IK"} without a jump`;
         }
+        for (const [el, list] of ui.groupBtns) {
+            el.classList.toggle("on", list.length > 0 && list.every((id) => sel.has(id)));
+        }
         for (const b of ui.sets.querySelectorAll(".pk-set")) {
             const set = L.setById(scene, b.dataset.setId);
             b.classList.toggle("on", !!(set && set.members.length && set.members.every((id) => sel.has(id))));
@@ -423,34 +428,89 @@ export function createPickerInstance(v, host, st, saved) {
         }
         ui.charSel.style.display = chars.length > 1 ? "" : "none";
         if (ch) ui.charSel.value = ch.id;
-        ui.front.classList.toggle("active", view === "front");
-        ui.side.classList.toggle("active", view === "side");
+        for (const [id, el] of Object.entries(ui.views)) el.classList.toggle("active", view === id);
         ui.stage.innerHTML = "";
         ui.sets.innerHTML = "";
+        ui.groups.innerHTML = "";
         ui.buttons.clear();
+        ui.groupBtns.clear();
         if (!ch) {
-            ui.stage.style.aspectRatio = "";
+            ui.stage.style.removeProperty("--pk-a");
+            ui.stage.classList.add("empty");
             const d = doc.createElement("div");
             d.className = "previz-empty";
             d.textContent = "No rigged character. Rig › Add controls on a character, and its picker is here.";
             ui.stage.append(d);
             return;
         }
+        ui.stage.classList.remove("empty");
         const lay = L.pickerLayout(scene, ch.id, view);
-        ui.stage.style.aspectRatio = String(Math.max(0.2, Math.min(5, lay.aspect)));
+        // The stage keeps the sheet's shape (CSS: as big as the panel allows), and every size
+        // on it is a share of its width, so nothing is stretched one way only.
+        ui.stage.style.setProperty("--pk-a", String(Math.max(0.15, Math.min(8, lay.aspect))));
         const COLOR = { L: "#4aa3ff", R: "#ff5a5a", C: "#ffd24d" };
-        // Big ones first, so the small ones lie on top and can be hit.
-        for (const b of [...lay.buttons].sort((x, y) => y.r - x.r)) {
+        const select = (ids, e) => v.previzSelectIds(ids, { add: !!(e.shiftKey || e.ctrlKey || e.metaKey) });
+        for (const g of lay.groups) {
             const el = doc.createElement("button");
-            el.className = `pk-btn ${b.type}`;
+            el.className = `previz-btn pk-group${g.key === "all" ? " pk-all" : ""}`;
+            el.dataset.group = g.key;
+            el.textContent = g.label;
+            el.title = `Select ${g.key === "all" ? "every control" : g.label.toLowerCase()} (${g.ids.length}) - Shift adds`;
+            el.onclick = (e) => select(g.ids, e);
+            ui.groups.append(el);
+            ui.groupBtns.set(el, g.ids);
+        }
+        // The skeleton's lines and the panels' grounds, under the buttons.
+        const NS = "http://www.w3.org/2000/svg";
+        const svg = doc.createElementNS(NS, "svg");
+        svg.setAttribute("class", "pk-lines");
+        const VB = 1000;
+        svg.setAttribute("viewBox", `0 0 ${VB} ${VB}`);
+        svg.setAttribute("preserveAspectRatio", "none");
+        for (const p of lay.panels) {
+            const r = doc.createElementNS(NS, "rect");
+            r.setAttribute("class", `pk-panel ${p.kind}`);
+            r.setAttribute("x", p.x * VB); r.setAttribute("y", p.y * VB);
+            r.setAttribute("width", p.w * VB); r.setAttribute("height", p.h * VB);
+            svg.append(r);
+        }
+        for (const [x1, y1, x2, y2] of lay.links) {
+            const l = doc.createElementNS(NS, "line");
+            l.setAttribute("x1", x1 * VB); l.setAttribute("y1", y1 * VB);
+            l.setAttribute("x2", x2 * VB); l.setAttribute("y2", y2 * VB);
+            svg.append(l);
+        }
+        ui.stage.append(svg);
+        const groupOf = new Map(lay.groups.map((g) => [g.key, g]));
+        for (const p of lay.panels) {
+            const g = groupOf.get(p.group);
+            const el = doc.createElement("button");
+            el.className = `pk-panel-head ${p.kind}`;
+            el.dataset.group = p.group || "";
+            el.textContent = p.label;
+            el.style.left = `${p.x * 100}%`;
+            el.style.top = `${p.y * 100}%`;
+            el.style.width = `${p.w * 100}%`;
+            el.title = g ? `Select the ${p.label.toLowerCase()} (${g.ids.length}) - Shift adds` : p.label;
+            el.onpointerdown = (e) => e.stopPropagation();
+            el.onclick = (e) => { e.stopPropagation(); if (g) select(g.ids, e); };
+            ui.stage.append(el);
+            if (g) ui.groupBtns.set(el, g.ids);
+        }
+        // Big ones first, so the small ones lie on top and can be hit.
+        const area = (b) => b.w ? b.w * b.h : b.r * b.r * 4;
+        for (const b of [...lay.buttons].sort((x, y) => area(y) - area(x))) {
+            const el = doc.createElement("button");
+            el.className = `pk-btn ${b.type}${b.label ? " labelled" : ""}`;
             el.dataset.id = b.id;
+            el.dataset.region = b.region || "body";
             el.title = b.name + (b.role ? ` (${b.role})` : "");
             el.style.left = `${b.x * 100}%`;
             el.style.top = `${b.y * 100}%`;
-            el.style.width = el.style.height = `${b.r * 200}%`;
-            if (b.type === "root") { el.style.width = `${b.r * 400}%`; el.style.height = `${b.r * 60}%`; }
-            if (b.type === "cog") { el.style.width = `${b.r * 300}%`; el.style.height = `${b.r * 90}%`; }
-            el.style.setProperty("--pk", COLOR[b.side] || b.color);
+            el.style.setProperty("--w", String((b.w || b.r * 2) * 100));
+            el.style.setProperty("--h", String((b.h || b.r * 2) * 100));
+            if (b.label) el.textContent = b.label;
+            el.style.setProperty("--pk", b.type === "face" || b.type === "board" ? b.color : (COLOR[b.side] || b.color));
             el.onpointerdown = (e) => e.stopPropagation();
             el.onclick = (e) => {
                 e.stopPropagation();
