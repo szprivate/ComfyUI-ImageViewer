@@ -132,6 +132,9 @@ def clean_layer(L):
         out["parent"] = str(L["parent"])[:40]
     if L.get("clip") and kind != "group":
         out["clip"] = True
+    # The file the layer's picture came from (a placed picture, the opened one): the Dependencies tab's input.
+    if isinstance(L.get("origin"), str) and L["origin"].strip() and kind != "group":
+        out["origin"] = L["origin"].strip()[:2048]
     if kind == "pixel":
         out.update(x=int(M._num(L.get("x"), 0)), y=int(M._num(L.get("y"), 0)),
                    w=int(M._num(L.get("w"), 0, 0, MAX_SIDE)), h=int(M._num(L.get("h"), 0, 0, MAX_SIDE)))

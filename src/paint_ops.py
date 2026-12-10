@@ -272,6 +272,15 @@ def _add_layer(doc, op, read_image, _fonts):
     L = doc.add_pixel_layer(px, name[:120], x, y, index=idx, opacity=M._num(op.get("opacity"), 100, 0, 100) / 100,
                             blend=op.get("blend") if op.get("blend") in M.BLEND_MODES else "normal")
     _placed(L, op)
+    if op.get("file"):
+        # The file it came from, as the caller resolved it (``read_image.origin``): the Dependencies tab's input.
+        try:
+            where = getattr(read_image, "origin", None)
+            origin = where(str(op["file"]).strip()) if where else ""
+        except Exception:  # noqa: BLE001
+            origin = ""
+        if origin:
+            L["origin"] = str(origin)[:2048]
     if source is not None:
         sid = "s" + P.new_id()[:20]
         doc.sources[sid] = np.ascontiguousarray(source, dtype=np.uint8)

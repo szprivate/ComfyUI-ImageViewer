@@ -61,6 +61,7 @@ from . import paint_generate as G
 from . import paint_io as P
 from . import paint_ops as O
 from . import paint_math as M
+from . import deps_write as DW
 
 PICTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".tga", ".gif", ".exr", ".hdr", ".dpx"}
 EXPORT_FORMATS = {"png": "PNG", "jpg": "JPEG", "webp": "WebP", "tif": "TIFF", "psd": "Photoshop (.psd)", "ora": "OpenRaster (.ora)"}
@@ -150,8 +151,41 @@ def open_doc(path=None, new=None):
             raise PaintError(str(e)) from None
         doc.add_pixel_layer(px, "Background")
         return BOOK.add(doc, None)
-    doc = P.open_any(path)
+    doc = stamp_origin(P.open_any(path), path)
     return BOOK.add(doc, path if path.lower().endswith(".ora") else None, path), doc
+
+
+def stamp_origin(doc, path):
+    """A picture or .psd opened: each of its layers came from that file (``origin``, the Dependencies tab's
+    input). An .ora's layers keep the origins saved in it."""
+    if path and not path.lower().endswith(".ora"):
+        where = os.path.abspath(path)
+        for L in doc.meta.get("layers") or []:
+            if L.get("kind") != "group" and not L.get("origin"):
+                L["origin"] = where
+    return doc
+
+
+def paint_inputs(s, out, document=None):
+    """What a save / export of the session to *out* was made from: every layer's ``origin`` and, when it is
+    another file, the document it was saved as before (*document*: ``s.path`` unless given)."""
+    out = os.path.abspath(out)
+    found = []
+    doc_path = s.path if document is None else document
+    if doc_path and os.path.abspath(doc_path) != out:
+        found.append({"path": doc_path, "node": "", "input": "document"})
+    for L in s.doc.meta.get("layers") or []:
+        if L.get("origin"):
+            found.append({"path": L["origin"], "node": L.get("name") or L.get("id") or "", "input": "layer"})
+    return found
+
+
+def record_deps(s, out, document=None):
+    """The dependency record of a Paint file (deps_write: the Send node's format). Best effort."""
+    try:
+        DW.record([out], paint_inputs(s, out, document), "paint", "Paint")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def pixels_of(s, part):
@@ -258,6 +292,7 @@ def save(s, export_rules, output_dir, *, as_new=False, name=None, context=None, 
         t = _rule_target(export_rules, output_dir, name or doc.meta.get("name") or "paint", "ora", context)
         path, version = t["path"], t["version"]
     P.write_ora(path, doc)
+    record_deps(s, path)
     s.path = path
     return {"path": path, "version": version}
 
@@ -312,6 +347,7 @@ def save_as(s, folder, name, fmt="ora", *, overwrite=False, is_allowed=None):
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
+    record_deps(s, path)
     s.path = path
     return {"path": path, "notes": notes}
 
@@ -349,6 +385,7 @@ def export(s, export_rules, output_dir, fmt, *, name=None, context=None, quality
             im.save(path, format="TIFF", compression="tiff_deflate")
         else:
             im.save(path, format="PNG", compress_level=4)
+    record_deps(s, path)
     return {"path": path, "version": t["version"], "notes": list(notes)}
 
 
@@ -405,7 +442,7 @@ def agent_ops(doc_ref, ops, *, resolve, is_allowed, may_serve, export_rules, out
     if s is not None:
         doc = s.doc
     else:
-        doc = P.open_any(path)
+        doc = stamp_origin(P.open_any(path), path)
     if not ops:
         return {"path": path, "outline": P.outline(doc), "notes": list(doc.notes)}, tok
 
@@ -415,6 +452,7 @@ def agent_ops(doc_ref, ops, *, resolve, is_allowed, may_serve, export_rules, out
             raise O.OpError(f"{f} is not a picture the viewer may open")
         return P.image_pixels(p)
 
+    read_image.origin = resolve     # where an added layer's picture came from (paint_ops._add_layer)
     work = _copy(doc)
     said = O.apply_ops(work, ops, read_image, _fonts())
     answer = {"said": said}

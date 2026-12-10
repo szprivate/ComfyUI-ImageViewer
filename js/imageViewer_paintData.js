@@ -130,6 +130,8 @@ export function cleanLayer(L) {
     if (L.parent) out.parent = String(L.parent).slice(0, 40);
     // A clipping mask: laid only where the layer under it (its base) is. Not for a group.
     if (L.clip && kind !== "group") out.clip = true;
+    // The file the layer's picture came from (a placed picture, the opened one): the Dependencies tab's input.
+    if (typeof L.origin === "string" && L.origin.trim() && kind !== "group") out.origin = L.origin.trim().slice(0, 2048);
     if (kind === "pixel") {
         Object.assign(out, { x: Math.trunc(num(L.x, 0)), y: Math.trunc(num(L.y, 0)),
                              w: Math.trunc(num(L.w, 0, 0, MAX_SIDE)), h: Math.trunc(num(L.h, 0, 0, MAX_SIDE)) });

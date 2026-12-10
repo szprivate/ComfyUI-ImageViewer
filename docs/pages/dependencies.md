@@ -6,7 +6,7 @@ Shows a file's provenance as a graph: inputs above, files derived from it below.
 
 ![The Dependencies tab of a lookdev frame, with prompts and the renders made from it](../images/dependencies-tab.jpg)
 
-The Send To Image Viewer node and agentY record the inputs of every file they write. For files from other save nodes that embed the workflow (Save Image, Save Video, VHS Video Combine), the graph is reconstructed the first time the file is opened. Everything runs inside ComfyUI; agentY is not required.
+The Send To Image Viewer node and agentY record the inputs of every file they write. Paint and Comp do too: a Paint save or export (.ora, .psd, flattened pictures) lists the opened picture, every placed picture and generated layer, and the .ora it came from; a Comp Write, a Comp render and a saved comp list the Reads, SceneFiles and DeepReads up their wires, plus the comp file. A rendered sequence records every frame, but only its first frame shows up under each input, so a long render does not crowd out an input's list. For files from other save nodes that embed the workflow (Save Image, Save Video, VHS Video Combine), the graph is reconstructed the first time the file is opened. Everything runs inside ComfyUI; agentY is not required.
 
 - Each node is a file. Stills have a green frame, videos a blue one; the caption names the model used (hover for the full list). Files without an embedded graph show what their C2PA manifest or download metadata reports.
 - Prompts are shown above the files they produced, with a **Copy** button. A file built from an older version of its input is flagged **out of date**.

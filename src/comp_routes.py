@@ -104,6 +104,7 @@ from . import comp_io
 from . import comp_nuke
 from . import comp_track
 from . import comp_write as CW
+from . import deps_write as DW
 from . import comp_pipeline as CP
 from . import comp_model as M
 
@@ -191,6 +192,13 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
             out["autosave"] = {"time": rec["time"]}
         return web.json_response(out, headers={"Cache-Control": "no-cache"})
 
+    def record_comp_file(path, comp):
+        """The comp file's dependency record: every file it reads (deps_write). Best effort."""
+        try:
+            DW.record([path], CW.upstream_files(M.normalize(comp)[0], path, "all")[1:], "comp", "Comp")
+        except Exception:  # noqa: BLE001
+            pass
+
     async def save_comp(request):
         body = await body_of(request)
         path = abspath(body.get("path"))
@@ -203,6 +211,7 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
             return err(e, 422)
         except OSError as e:
             return err(f"not saved: {e}", 500)
+        await off(record_comp_file, path, body.get("comp"))
         await off(CP.drop_autosave, path)
         return web.json_response({"ok": True, "path": path})
 
@@ -239,6 +248,7 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
             return err(e, 422)
         except OSError as e:
             return err(f"not saved: {e}", 500)
+        await off(record_comp_file, path, body.get("comp"))
         return web.json_response({"ok": True, "path": path})
 
     def new_target(name, context):
@@ -363,6 +373,8 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
                 writer.close(True)
                 writer = None
             result["frames"] = f1 - f0 + 1
+            files = result.get("paths") or ([result["path"]] if result.get("path") else [])
+            DW.record(files, CW.upstream_files(comp, sources.comp_path, None, view), "comp", "Comp render")
             return result
         finally:
             if writer is not None:

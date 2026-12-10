@@ -290,12 +290,13 @@ export const SmartLayerMixin = {
     },
 
     /** Place a picture as a smart layer: its own size, or fitted inside the canvas when bigger, in the middle. */
-    addSmartLayer(px, w, h, name, { fit = true, cm = null, index = null } = {}) {
+    addSmartLayer(px, w, h, name, { fit = true, cm = null, index = null, origin = "" } = {}) {
         if (!this.doc) return false;
-        if (w > MAX_SRC_SIDE || h > MAX_SRC_SIDE) return this.addPixelLayer(px, w, h, name);
+        if (w > MAX_SRC_SIDE || h > MAX_SRC_SIDE) return this.addPixelLayer(px, w, h, name, 0, 0, origin ? { origin } : {});
         return this.change("Place smart layer", () => {
             const src = this.addSource(px, w, h);
-            const L = D.cleanLayer({ id: D.newId(), name, kind: "pixel", x: 0, y: 0, w: 1, h: 1 });
+            // origin: the file the picture came from, kept for the Dependencies tab.
+            const L = D.cleanLayer({ id: D.newId(), name, kind: "pixel", x: 0, y: 0, w: 1, h: 1, origin });
             L.smart = { src, sw: w, sh: h, m: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
             this._smartDraw(L, cm || placeMatrix(w, h, this.doc.w, this.doc.h, { fit }));
             const i = index != null ? index : this.doc.layers.length ? this._placeNew(L) : 0;
