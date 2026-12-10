@@ -440,13 +440,23 @@ def _format_option_inputs():
         # the default every export shares - ProRes for a MOV, H.264 for an MP4.
         # `imageviewer_available` says which this install can write (the JS
         # narrows the menu to them), `imageviewer_labels` how they read.
-        "codec": (getattr(fw, "NODE_CODEC_MENU", fw.CODEC_MENU),
-                  {"default": fw.AUTO, "imageviewer_formats": getattr(fw, "NODE_CODECS", fw.CODECS),
+        "codec": (_first_attr(fw, "NODE_CODEC_MENU", "CODEC_MENU", default=[fw.AUTO]),
+                  {"default": fw.AUTO, "imageviewer_formats": _first_attr(fw, "NODE_CODECS", "CODECS", default={}),
                    "imageviewer_available": _codec_available(fw),
                    "imageviewer_codec_depths": getattr(fw, "CODEC_DEPTHS", {}),
                    "imageviewer_codec_alpha": getattr(fw, "CODEC_ALPHA", []),
                    "tooltip": "The codec of a film. auto: H.264 in an MP4, ProRes 422 in a MOV, VP9 in a WebM."}),
     }
+
+
+def _first_attr(obj, *names, default=None):
+    """The first of these attributes the module has. Not getattr(a, x, a.y):
+    its default is read even when x is there, and file_writer has no CODEC_MENU
+    any more (2026-12-10: the node failed to load)."""
+    for name in names:
+        if hasattr(obj, name):
+            return getattr(obj, name)
+    return default
 
 
 def _codec_available(fw):
