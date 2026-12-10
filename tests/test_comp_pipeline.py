@@ -132,7 +132,7 @@ class CommandLine(unittest.TestCase):
         self.assertEqual((w["first"], w["last"]), (-1, 5))
         p = self.run_cli("--frames", "2-3", "--frame-offset", "1")     # comp frames 1..2
         self.assertEqual(p.returncode, 0, p.stderr)
-        out = sorted(os.listdir(os.path.join(self.tmp, "cli_main")))
+        out = sorted(f for f in os.listdir(os.path.join(self.tmp, "cli_main")) if f != "agent_metadata")
         self.assertEqual(out, ["main.1002.exr", "main.1003.exr"])
         p = self.run_cli("--writes", "nope")
         self.assertEqual(p.returncode, 1)

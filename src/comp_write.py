@@ -428,6 +428,56 @@ def files_of(p):
     return [frame_file(p["pattern"], p["numbers"][f], p["padding"]) for f in p["frames"]]
 
 
+# ── what a render was made from (the Dependencies tab) ───────────────────────
+
+FILE_NODES = ("read", "scenefile3d", "deepread")
+
+
+def upstream_files(comp, comp_path, root=None, view=None):
+    """The files the picture of node *root* (the comp's Output when None; every file node when "all") reads:
+    ``[{"path", "node", "input"}]`` - its Reads, SceneFiles and DeepReads up the wires (a sequence by its first
+    frame on disk), and the comp file itself first. For ``deps_write.record``."""
+    try:
+        flat = M.G.flatten(comp)
+        nodes = {n.get("id"): n for n in flat.get("nodes") or []}
+        if root == "all":
+            ids = list(nodes)
+        else:
+            start = root if root is not None else flat.get("output") or comp.get("output")
+            start = (flat.get("_alias") or {}).get(start, start)
+            ids, todo = [], [start]
+            while todo:
+                nid = todo.pop()
+                if nid in ids or nid not in nodes:
+                    continue
+                ids.append(nid)
+                todo.extend(x for x in nodes[nid].get("inputs") or [] if isinstance(x, str))
+        out = [{"path": os.path.abspath(comp_path), "node": "", "input": "comp"}] if comp_path else []
+        for nid in ids:
+            n = M.view_node(nodes[nid], view) if view else nodes[nid]
+            if n.get("type") not in FILE_NODES or n.get("disable") or not n.get("file"):
+                continue
+            from . import deps_write
+            p = deps_write.first_frame(comp_io.resolve_file(n["file"], comp_path))
+            if p:
+                out.append({"path": p, "node": str(n.get("name") or nid), "input": n["type"]})
+        return out
+    except Exception:  # noqa: BLE001 - only ever a record
+        return []
+
+
+def record_deps(comp, comp_path, written, view=None):
+    """Each Write's files (``render``'s answer) get what they were made from. Best effort."""
+    try:
+        from . import deps_write
+        for w in written or []:
+            if w.get("files"):
+                deps_write.record(w["files"], upstream_files(comp, comp_path, w["id"], view), "comp",
+                                  f"Comp {w.get('name') or w['id']}")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ── writing ──────────────────────────────────────────────────────────────────
 
 def _comp_attrs(node, comp, comp_path, frame, md, fps):
@@ -561,7 +611,9 @@ def render(comp, comp_path, plans, sources=None, *, progress=None, cancelled=Non
     finally:
         for w in films.values():
             w.close(False)
-    return [results[p["id"]] for p in plans]
+    written = [results[p["id"]] for p in plans]
+    record_deps(comp, comp_path, written)
+    return written
 
 
 def _film_settings(ft):

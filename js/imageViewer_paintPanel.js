@@ -209,7 +209,8 @@ export const PaintPanelMixin = {
             const L = data.doc.layers.find((x) => x.kind === "pixel");
             const px = await this._paintFetch(data.token, { layer: L.id }, L.w * L.h * 4);
             // A smart layer: the picture keeps its own pixels, in the middle (fitted inside the canvas when bigger).
-            rec.editor.addSmartLayer(new Uint8ClampedArray(px), L.w, L.h, data.doc.name || "Picture");
+            rec.editor.addSmartLayer(new Uint8ClampedArray(px), L.w, L.h, data.doc.name || "Picture",
+                                     { origin: L.origin || data.source || "" });
             return true;
         } catch (e) {
             notice("error", "Not added", String(e.message || e));
