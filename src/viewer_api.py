@@ -3715,12 +3715,15 @@ try:
 
         async def _imageviewer_viewer_state(request):
             """The viewer's saved state (History, tabs, layout) from the ComfyUI user folder:
-            the JSON the page wrote, or 204 when there is none yet."""
+            the JSON the page wrote, or 204 when there is none yet. `?context=` names an AYON /
+            agentY context whose own file is read (viewer_state.names)."""
             try:
                 where = _viewer_state_folder(request)
+                context = request.query.get("context") or None
+                viewer_state.names(context)
             except ValueError as e:
                 return web.json_response({"error": str(e)}, status=400)
-            text = await _off_loop(viewer_state.load, where)
+            text = await _off_loop(viewer_state.load, where, context)
             if text is None:
                 return web.Response(status=204, headers={"Cache-Control": "no-store"})
             return web.Response(text=text, content_type="application/json",
@@ -3732,8 +3735,10 @@ try:
                 return web.json_response({"error": why}, status=403)
             try:
                 where = _viewer_state_folder(request)
+                context = request.query.get("context") or None
+                viewer_state.names(context)
                 text = await request.text()
-                path = await _off_loop(viewer_state.save, where, text)
+                path = await _off_loop(viewer_state.save, where, text, context)
             except ValueError as e:
                 return web.json_response({"error": str(e)}, status=400)
             except OSError as e:
