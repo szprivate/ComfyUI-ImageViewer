@@ -148,6 +148,26 @@ class FilmChoices(unittest.TestCase):
             self.assertEqual(len(c.streams.audio), 1)
 
 
+    @unittest.skipIf(av is None, "needs PyAV")
+    def test_auto_films_are_written_without_imageio(self):
+        """ComfyUI does not bring imageio (Sebastian's Mac 2026-12-10): an auto film goes through PyAV."""
+        fw = self.fw
+        real = fw._have_imageio
+        fw._have_imageio = lambda: False
+        try:
+            for ext, want in (("mp4", "h264"), ("mov", "prores"), ("webm", "vp9")):
+                with self.subTest(ext=ext):
+                    saved, shown = fw.write_output(_frames(), f"films/plain_{ext}", ext, 24)
+                    self.assertTrue(saved[0].endswith("." + ext))
+                    with av.open(saved[0]) as c:
+                        self.assertEqual(c.streams.video[0].codec_context.name, want)
+                        self.assertEqual(sum(1 for _ in c.decode(video=0)), 3)
+                    self.assertEqual(shown[0]["kind"], "video")
+                    self.assertTrue(shown[0]["thumb"] and os.path.exists(shown[0]["thumb"]))
+        finally:
+            fw._have_imageio = real
+
+
 class StillsAndLayers(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
