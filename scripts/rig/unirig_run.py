@@ -80,6 +80,7 @@ def why_failed():
 
 TAIL = []
 LAUNCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unirig_launch.py")
+FLATTEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unirig_flatten.py")
 
 
 def device():
@@ -224,6 +225,18 @@ def extract(repo, model, npz_dir, faces):
         sys.exit(1)
 
 
+def plain_mesh(repo, model, work):
+    """The model as one plain mesh in its bind pose, transforms applied, old skeletons gone
+    (unirig_flatten.py). UniRig rigs that and merges onto it, so the skeleton, the weights and the
+    mesh come back in one space; on a file holding a skeleton already (a Mixamo FBX, an earlier
+    auto-rig) they did not: the rig came back turned and the weights smeared."""
+    flat = os.path.join(work, "plain.glb")
+    if step("making a plain mesh of the model", [FLATTEN, model, flat], repo, fatal=False) == 0 and os.path.isfile(flat):
+        return flat
+    print(f"-- could not make a plain mesh ({why_failed()}); rigging the file as it is", flush=True)
+    return model
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
@@ -248,6 +261,7 @@ def main():
     print(f"== UniRig on {dev} ({sys.platform}, Python {sys.version.split()[0]}: {sys.executable})", flush=True)
     if sys.platform == "darwin":
         check_open3d()
+    model = plain_mesh(repo, model, work)
     extract(repo, model, npz, a.faces)
     predict("predicting the skeleton", repo, SKELETON_TASK, dev,
             [f"--seed={a.seed}", f"--input={model}", f"--output={skeleton}", f"--npz_dir={npz}"])
