@@ -11,6 +11,7 @@
 import { app } from "../../scripts/app.js";
 import { isParamLocked } from "./imageViewer_paramLocks.js";
 import * as S from "./imageViewer_scene3d.js";
+import { autoSizeTextarea } from "./imageViewer_paramAutoSize.js";
 
 /** The input element for one widget; `apply(name, value)` writes the value where this view wants it. */
 export function buildParamInput(w, node, isConnected, apply, doc, contentEl) {
@@ -68,7 +69,7 @@ export function buildParamInput(w, node, isConnected, apply, doc, contentEl) {
 
         if (typeof w.value === 'string') {
             const len = w.value.length;
-            if (len > 100) {
+            if (len > 100 && input.tagName !== 'TEXTAREA') {
                 const maxW   = contentEl ? contentEl.clientWidth - 20 : null;
                 let estWidth = Math.min(800, Math.max(200, len * 7));
                 if (maxW && estWidth > maxW) estWidth = maxW;
@@ -202,12 +203,18 @@ export function createParamsInstance(v, host, st, saved, id) {
             const isConnected = node.inputs && node.inputs.some(i => i.name === w.name && i.link != null);
             const input = buildParamInput(w, node, isConnected, applyToNode, doc, content);
             const stored = st.textSizes[node.id] && st.textSizes[node.id][w.name];
-            if (stored) {
-                const maxW = content.clientWidth - 20;
-                if (stored.width > 0) input.style.width = Math.min(stored.width, maxW || stored.width) + "px";
-                if (input.tagName === "TEXTAREA" && stored.height > 20) input.style.height = stored.height + "px";
-            }
-            if (input.tagName === "TEXTAREA" || input.type === "text") {
+            if (input.tagName === "TEXTAREA") {
+                // Grows to fit its text; a resize by hand is kept per node (imageViewer_paramAutoSize.js).
+                st.observers.push({ disconnect: autoSizeTextarea(input, {
+                    panel: content, manual: stored && stored.manual ? stored : null,
+                    onManual: (size) => {
+                        if (!st.textSizes[node.id]) st.textSizes[node.id] = {};
+                        if (size) st.textSizes[node.id][w.name] = { ...size, manual: true };
+                        else delete st.textSizes[node.id][w.name];
+                    },
+                }) });
+            } else if (input.type === "text") {
+                if (stored && stored.width > 0) input.style.width = Math.min(stored.width, (content.clientWidth - 20) || stored.width) + "px";
                 try {
                     const ro = new ResizeObserver(entries => {
                         for (const ent of entries) {
