@@ -3974,6 +3974,13 @@ try:
                                      resolve=lambda p: _resolve_raw_path(str(p))[0] if p else None)
         except Exception as e:  # noqa: BLE001 - the rest of the viewer works without it
             print(f"[ImageViewer] Clip VFX routes not registered: {e}")
+        # Destutter a film of the History (destutter_film.py; destutter).
+        try:
+            from . import destutter_film
+            destutter_film.register(_safe_add, web=web, path_access=path_access, folder_paths=folder_paths,
+                                    resolve=lambda p: _resolve_raw_path(str(p))[0] if p else None)
+        except Exception as e:  # noqa: BLE001 - the rest of the viewer works without it
+            print(f"[ImageViewer] Destutter route not registered: {e}")
         # The install log: what every install and model download prints, for the page's log window (install_log.py).
         try:
             from . import install_log

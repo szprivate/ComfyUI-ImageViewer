@@ -57,6 +57,9 @@ export const SEQUENCE_WIDGETS = ["first_frame_number", "padding"];
 // (`imageviewer_formats`), and a menu is narrowed to that format's entries.
 export const FORMAT_OPTION_WIDGETS = ["bit_depth", "compression", "quality", "compress_level", "codec", "alpha"];
 const CODEC_WIDGET = "codec";
+// Destutter's switch and the sensitivity it shows while on (any input, saving or not).
+export const DESTUTTER_TOGGLE = "destutter";
+export const DESTUTTER_WIDGETS = ["destutter_sensitivity"];
 export const OUTPUT_CFG_WIDGETS = [FORMAT_WIDGET, FPS_WIDGET, "filename_prefix",
                                    SEQUENCE_TOGGLE, ...SEQUENCE_WIDGETS,
                                    ...FORMAT_OPTION_WIDGETS];
@@ -350,6 +353,7 @@ export function registerSendNode(nodeType, nodeData) {
         resyncOnChange(this, FORMAT_WIDGET);
         resyncOnChange(this, SEQUENCE_TOGGLE);
         resyncOnChange(this, CODEC_WIDGET);
+        resyncOnChange(this, DESTUTTER_TOGGLE);
         adoptOldTabName(this);
         this.imageViewerSyncOutputWidgets();
         return r;
@@ -398,6 +402,8 @@ export function registerSendNode(nodeType, nodeData) {
             }
             setWidgetVisible(this, getToolWidget(this, name), show);
         }
+        const destutterOn = !!(getToolWidget(this, DESTUTTER_TOGGLE) || {}).value;
+        for (const name of DESTUTTER_WIDGETS) setWidgetVisible(this, getToolWidget(this, name), destutterOn);
         const sz = this.computeSize();
         this.setSize([Math.max(this.size[0], sz[0]), sz[1]]);
         this.setDirtyCanvas?.(true, true);
@@ -433,6 +439,7 @@ export function registerSendNode(nodeType, nodeData) {
         resyncOnChange(this, FORMAT_WIDGET);
         resyncOnChange(this, SEQUENCE_TOGGLE);
         resyncOnChange(this, CODEC_WIDGET);
+        resyncOnChange(this, DESTUTTER_TOGGLE);
         adoptOldTabName(this);
         this.imageViewerSyncOutputWidgets?.();
         return r;
