@@ -132,3 +132,14 @@ def save(where, text, context=None):
                 except OSError:
                     pass
     return path
+
+
+def write_export(path, text):
+    """An exported copy of the state (the export rule chose `path`, a new file): the same JSON,
+    indented so it reads. Never over a file that is there."""
+    data = check(text)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "x", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    return path

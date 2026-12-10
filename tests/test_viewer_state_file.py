@@ -166,5 +166,33 @@ class StateFileRouteTests(unittest.TestCase):
         self.assertEqual((other, bad), (204, 400))
 
 
+    def test_the_state_is_exported_as_a_new_version_by_the_export_rule(self):
+        app, dirs = _load(tempfile.mkdtemp())
+
+        async def go():
+            async with TestClient(TestServer(app)) as c:
+                h = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{c.port}"}
+                body = {"state": json.dumps(STATE), "name": "my state"}
+                a = await (await c.post("/imageviewer/viewer_state_export", data=json.dumps(body), headers=h)).json()
+                b = await (await c.post("/imageviewer/viewer_state_export", data=json.dumps(body), headers=h)).json()
+                shot = dict(body, context={"sequence": "sq010", "shot": "sh020"})
+                s = await (await c.post("/imageviewer/viewer_state_export", data=json.dumps(shot), headers=h)).json()
+                bad = await c.post("/imageviewer/viewer_state_export",
+                                   data=json.dumps({"state": "[1]", "name": "x"}), headers=h)
+                foreign = await c.post("/imageviewer/viewer_state_export", data=json.dumps(body),
+                                       headers={"Content-Type": "application/json", "Origin": "http://evil.example"})
+                return a, b, s, bad.status, foreign.status
+        a, b, s, bad, foreign = asyncio.run(go())
+        self.assertNotEqual(a["path"], b["path"])
+        for got in (a, b):
+            self.assertTrue(got["path"].startswith(os.path.join(dirs["output"], "imageviewer", "viewer_states")))
+            with open(got["path"], encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh)["savedAt"], STATE["savedAt"])
+        self.assertIn(os.path.join("sq010", "sh020"), s["path"])
+        self.assertEqual((bad, foreign), (400, 403))
+        # the user folder's own state is not touched by an export
+        self.assertFalse(os.path.exists(os.path.join(dirs["user"], "default", "imageviewer", "viewer_state.json")))
+
+
 if __name__ == "__main__":
     unittest.main()

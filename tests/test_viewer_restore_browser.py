@@ -350,5 +350,44 @@ class ViewerRestoreTests(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
 
+    def test_export_viewer_state_writes_what_is_on_screen(self):
+        posted = []
+        pg = self.browser.new_page(viewport={"width": 1400, "height": 900})
+        self.addCleanup(pg.close)
+        self.errors = []
+        pg.on("pageerror", lambda e: self.errors.append(str(e)))
+
+        def handle(route):
+            req = route.request
+            if req.url.endswith("/__export"):
+                posted.append(json.loads(req.post_data))
+                return route.fulfill(status=200, content_type="application/json",
+                                     body=json.dumps({"ok": True, "path": "/out/imageviewer/viewer_states/s_v001.json",
+                                                      "relative": "imageviewer/viewer_states/s_v001.json"}))
+            if req.url.endswith("/__state/other"):
+                return route.fulfill(status=404, body="{}")
+            if req.method == "POST":
+                return route.fulfill(status=200, content_type="application/json", body='{"ok": true}')
+            return route.fulfill(status=200, content_type="application/json", body=json.dumps(SAVED))
+        pg.route("**/__state**", handle)
+        pg.route("**/__export", handle)
+        pg.add_init_script("""window.__fetchApi = (path, opts) => {
+            if (path.includes('viewer_state_export')) return fetch('/__export', opts);
+            return fetch(path.includes('viewer_state') ? '/__state' : '/__state/other', opts);
+        };""")
+        self.open_viewer(pg)
+        has = pg.evaluate("() => [...window.__panel.layoutSel.options].some((o) => o.value === '__state_export__')")
+        self.assertTrue(has, "the layout menu offers the export")
+        pg.evaluate("() => window.__panel.applyLayout('__state_export__')")
+        pg.wait_for_function("() => !!window.__panel.shadowRoot.querySelector('.export-dlg .rd-go')", timeout=8000)
+        pg.evaluate("() => window.__panel.shadowRoot.querySelector('.export-dlg .rd-go').click()")
+        pg.wait_for_function("() => !!window.__panel._stateExported", timeout=8000)
+        self.assertEqual(len(posted), 1)
+        state = json.loads(posted[0]["state"])
+        self.assertEqual(len(state["history"]["all"]), 2)
+        self.assertEqual(posted[0]["name"], "viewer_state")
+        self.assertEqual(self.errors, [])
+
+
 if __name__ == "__main__":
     unittest.main()
