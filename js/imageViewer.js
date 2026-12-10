@@ -53,6 +53,7 @@ import { CompPipelineMixin } from "./imageViewer_compPipeline.js";
 import { compBottomTabs } from "./imageViewer_compComfyTab.js";
 import { PaintPanelMixin } from "./imageViewer_paintPanel.js";
 import { ClipVfxMixin } from "./imageViewer_clipVfx.js";
+import { DestutterMixin } from "./imageViewer_destutter.js";
 import { LoraPanelMixin } from "./imageViewer_loraPanel.js";
 import { PrevizChannelsMixin } from "./imageViewer_previzChannels.js";
 import { PrevizLayersMixin } from "./imageViewer_previzLayers.js";
@@ -1710,6 +1711,7 @@ Object.assign(
     CompPipelineMixin,
     PaintPanelMixin,
     ClipVfxMixin,
+    DestutterMixin,
     LoraPanelMixin,
     PrevizChannelsMixin,
     PrevizLayersMixin,

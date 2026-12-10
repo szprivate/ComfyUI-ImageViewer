@@ -35,6 +35,6 @@ Thumbnails are sorted into groups. The group comes from the `group` input of the
 
 - **Drag onto the canvas** to create a loader node (one per selected item), or onto an existing loader to replace its file.
 - **Drag into a cut, a Paint canvas, a 3D scene** or the agentY chat.
-- **Right-click**: copy path, remove, move to group, **Convert Footage** for films (alpha matte, SDR to HDR, reframe, upscale), **Show dependencies** ([Dependencies](dependencies.md)), **Load workflow**, **Edit in Paint** / **Edit in Motion**, and with agentY the tags and approvals ([Working with agentY](agentY.md)).
+- **Right-click**: copy path, remove, move to group, **Convert Footage** for films (alpha matte, SDR to HDR, reframe, upscale), **Destutter…** for films (finds stalled or repeated frames and rebuilds only those; Find lists them (a click on one moves the playhead there), Rebuild puts the mended film beside the original - same frame count and sound, written to `output/destutter/`; see [Destutter](nodes.md#destutter)), **Show dependencies** ([Dependencies](dependencies.md)), **Load workflow**, **Edit in Paint** / **Edit in Motion**, and with agentY the tags and approvals ([Working with agentY](agentY.md)).
 
 Items whose file has been deleted are removed once the server has confirmed it twice. Duplicate renders are kept once.

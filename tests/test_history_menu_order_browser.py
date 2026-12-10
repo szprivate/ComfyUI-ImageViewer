@@ -119,7 +119,7 @@ class HistoryMenuOrderTests(unittest.TestCase):
         self.assertEqual(self.menu(pg, 0), [
             "Copy image path", "Remove from history", "Recreate thumbnail", "Move to group", "--",
             "Show dependencies", "Load workflow", "--",
-            "Convert Footage", "Edit in Comp", "--",
+            "Convert Footage", "Destutter…", "Edit in Comp", "--",
             "Tag as asset…", "(colours)",
         ])
         self.assertEqual(self.errors, [])
@@ -130,6 +130,27 @@ class HistoryMenuOrderTests(unittest.TestCase):
         self.assertEqual(rows, ["Copy image path", "Remove from history", "Recreate thumbnail", "Move to group", "--",
                                 "Show dependencies", "Load workflow", "--",
                                 "Edit in Paint", "Edit in Comp", "--", "Tag as asset…", "(colours)"])
+
+    def test_destutter_opens_its_dialog_and_lists_the_stalled_frames(self):
+        pg = self.page()
+        pg.evaluate("""() => { const P = window.__panel; window.__asked = [];
+          P.destutterRun = async (snap, o) => { window.__asked.push(o);
+            return { text: "Destutter: 3 of 40 frames stutter", report: { flagged: [8, 18, 19],
+              runs: [{ start: 8, end: 8, before: 7, after: 9, rebuild: true },
+                     { start: 18, end: 19, before: 17, after: 20, rebuild: false, why: "a cut lies inside it" }] } }; }; }""")
+        self.menu(pg, 0)
+        pg.locator("comfyui-image-viewer-panel .thumb-ctx-item", has_text="Destutter").click()
+        dlg = pg.locator("comfyui-image-viewer-panel .destutter-dlg")
+        dlg.wait_for()
+        dlg.locator(".destutter-find").click()
+        pg.wait_for_function("() => window.__panel.shadowRoot.querySelectorAll('.destutter-run').length === 2")
+        asked = pg.evaluate("() => window.__asked")
+        self.assertEqual(asked[0]["mode"], "find")
+        self.assertEqual(asked[0]["max_run"], 8)
+        self.assertEqual(pg.evaluate("() => [...window.__panel.shadowRoot.querySelectorAll('.destutter-run')]"
+                                     ".map((b) => b.textContent + (b.classList.contains('warn') ? '!' : ''))"),
+                         ["8", "18-19!"])
+        self.assertEqual(self.errors, [])
 
     def test_a_splat_opens_in_3d(self):
         pg = self.page()
