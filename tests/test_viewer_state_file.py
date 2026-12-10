@@ -61,6 +61,26 @@ class StateFileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 viewer_state.folder(root, bad)
 
+    def test_a_context_has_its_own_file_beside_the_shared_one(self):
+        """An AYON / agentY context node in the workflow: that context's own file, same folder."""
+        where = viewer_state.folder(tempfile.mkdtemp())
+        viewer_state.save(where, json.dumps(STATE))
+        key = "ayon:proj|/03_sequences/spec/spec_0210|comp"
+        file, prev = viewer_state.names(key)
+        self.assertTrue(file.startswith("viewer_state.ayon_proj_03_sequences_spec_spec_0210_comp-"), file)
+        self.assertTrue(prev.endswith(".prev.json"))
+        self.assertIsNone(viewer_state.load(where, key), "a new context starts with nothing, not the shared state")
+        viewer_state.save(where, json.dumps(dict(STATE, savedAt=9)), key)
+        self.assertEqual(json.loads(viewer_state.load(where, key))["savedAt"], 9)
+        self.assertEqual(json.loads(viewer_state.load(where))["savedAt"], 5, "the shared state is untouched")
+        # Keys that clean up alike stay apart; odd keys are refused.
+        self.assertNotEqual(viewer_state.names("agenty:a b|c"), viewer_state.names("agenty:a_b|c"))
+        self.assertEqual(viewer_state.names(""), (viewer_state.FILE, viewer_state.PREV))
+        for bad in ("x" * 501, "a\nb", "a\x00b"):
+            with self.assertRaises(ValueError):
+                viewer_state.names(bad)
+        self.assertTrue(all(os.path.dirname(os.path.join(where, n)) == where for n in viewer_state.names("../../etc|x")))
+
 
 def _load(tmp):
     fp = types.ModuleType("folder_paths")
@@ -123,6 +143,27 @@ class StateFileRouteTests(unittest.TestCase):
         self.assertEqual(ok, 200)
         self.assertEqual(okj["file"], os.path.join(dirs["user"], "default", "imageviewer", "viewer_state.json"))
         self.assertEqual((back, backj), (200, STATE))
+
+    def test_a_context_is_named_on_the_route(self):
+        app, dirs = _load(tempfile.mkdtemp())
+        key = "agenty:characters|male lead"
+
+        async def go():
+            async with TestClient(TestServer(app)) as c:
+                h = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{c.port}"}
+                q = {"context": key}
+                await c.post("/imageviewer/viewer_state", data=json.dumps(STATE), headers=h)
+                ok = await c.post("/imageviewer/viewer_state", params=q, data=json.dumps(dict(STATE, savedAt=7)), headers=h)
+                mine = await c.get("/imageviewer/viewer_state", params=q)
+                shared = await c.get("/imageviewer/viewer_state")
+                other = await c.get("/imageviewer/viewer_state", params={"context": "agenty:x|y"})
+                bad = await c.get("/imageviewer/viewer_state", params={"context": "x" * 600})
+                return (await ok.json())["file"], await mine.json(), await shared.json(), other.status, bad.status
+        file, mine, shared, other, bad = asyncio.run(go())
+        self.assertEqual(os.path.dirname(file), os.path.join(dirs["user"], "default", "imageviewer"))
+        self.assertEqual(os.path.basename(file), viewer_state.names(key)[0])
+        self.assertEqual((mine["savedAt"], shared["savedAt"]), (7, 5))
+        self.assertEqual((other, bad), (204, 400))
 
 
 if __name__ == "__main__":

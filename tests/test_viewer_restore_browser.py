@@ -285,6 +285,70 @@ class ViewerRestoreTests(unittest.TestCase):
         pg.wait_for_timeout(1500)
         self.assertEqual(self.posts, 0)
 
+    # ── Per context: an AYON / agentY context node in the workflow (imageViewer_stateContext.js) ──
+
+    CTX_API = """window.__fetchApi = (path, opts) => {
+        const q = path.indexOf('?') >= 0 ? path.slice(path.indexOf('?')) : '';
+        return fetch(path.includes('viewer_state') ? '/__state' + q : '/__state/other', opts);
+    };"""
+
+    def test_a_context_node_gives_the_viewer_a_state_of_its_own(self):
+        from urllib.parse import parse_qs, urlparse
+        files = {"": json.dumps(SAVED)}
+        pg = self.browser.new_page(viewport={"width": 1400, "height": 900})
+        self.addCleanup(pg.close)
+        self.errors = []
+        pg.on("pageerror", lambda e: self.errors.append(str(e)))
+
+        def handle(route):
+            req = route.request
+            if req.url.endswith("/__state/other"):
+                return route.fulfill(status=404, body="{}")
+            key = (parse_qs(urlparse(req.url).query).get("context") or [""])[0]
+            if req.method == "POST":
+                files[key] = req.post_data
+                return route.fulfill(status=200, content_type="application/json", body='{"ok": true}')
+            if key not in files:
+                return route.fulfill(status=204, body="")
+            return route.fulfill(status=200, content_type="application/json", body=files[key])
+        pg.route("**/__state**", handle)
+        pg.add_init_script(self.CTX_API)
+        self.assertEqual(self.open_viewer(pg)["history"], {"all": 2}, "no context node: the shared state")
+
+        count = "() => (window.__panel.history.all || []).length"
+        offer = "() => !!window.__panel.shadowRoot.querySelector('.iv-ctx-offer')"
+        node = """async (on) => { const { app } = await import('/scripts/app.js');
+            app.graph._nodes = on ? [{ type: 'AgentYContext', mode: 0,
+                widgets: [{ name: 'sequence', value: 'spec' }, { name: 'shot', value: 'spec_0210' }] }] : []; }"""
+        key = "agenty:spec|spec_0210"
+        pg.evaluate(node, True)
+        pg.wait_for_function("() => window.__panel._stateContext && !window.__panel._stateCtxBusy", timeout=8000)
+        pg.wait_for_timeout(300)
+        self.assertEqual(pg.evaluate(count), 0, "a new context starts empty")
+        self.assertTrue(pg.evaluate(offer), "and offers the History of the one before")
+        self.assertEqual(len(json.loads(files[""])["history"]["all"]), 2, "the shared state was kept")
+        self.assertNotIn(key, files)
+
+        pg.evaluate("() => [...window.__panel.shadowRoot.querySelectorAll('.iv-ctx-offer button')][0].click()")
+        pg.wait_for_timeout(1500)
+        self.assertEqual(pg.evaluate(count), 2)
+        self.assertEqual(len(json.loads(files[key])["history"]["all"]), 2)
+        self.assertEqual(json.loads(files[key])["context"]["key"], key)
+        pg.evaluate("() => { window.__panel.history.all.shift(); window.__panel.persistViewerState(); }")
+        pg.wait_for_timeout(1500)
+        self.assertEqual(len(json.loads(files[key])["history"]["all"]), 1)
+
+        # The node gone: back to the shared state, which kept its two; the node back: the context's one.
+        pg.evaluate(node, False)
+        pg.wait_for_function("() => !window.__panel._stateContext && !window.__panel._stateCtxBusy", timeout=8000)
+        self.assertEqual(pg.evaluate(count), 2)
+        pg.evaluate(node, True)
+        pg.wait_for_function("() => window.__panel._stateContext && !window.__panel._stateCtxBusy", timeout=8000)
+        pg.wait_for_timeout(300)
+        self.assertEqual(pg.evaluate(count), 1)
+        self.assertFalse(pg.evaluate(offer), "a context seen before offers nothing")
+        self.assertEqual(self.errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()

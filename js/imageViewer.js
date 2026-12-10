@@ -26,6 +26,7 @@ import { DockMixin }     from "./imageViewer_mixinDock.js";
 import { PageDockMixin } from "./imageViewer_mixinPageDock.js";
 import { ReconnectMixin } from "./imageViewer_mixinReconnect.js";
 import { StateFileMixin, pickNewerState } from "./imageViewer_stateFile.js";
+import { contextStorageKey } from "./imageViewer_stateContext.js";
 import { ModelMixin }    from "./imageViewer_mixinModel.js";
 import { PrevizMixin }   from "./imageViewer_mixinPreviz.js";
 import { PrevizCurvesMixin } from "./imageViewer_previzCurves.js";
@@ -357,6 +358,7 @@ class ViewerPanel extends HTMLElement {
 
     disconnectedCallback() {
         if (this._agentTagTimer) { clearInterval(this._agentTagTimer); this._agentTagTimer = null; }
+        if (this._stateContextWatchStop) this._stateContextWatchStop();
         this.persistViewerState();
         this._stateFileFlush();
         if (this._beforeUnloadHandler) {
@@ -368,7 +370,8 @@ class ViewerPanel extends HTMLElement {
     _getViewerStateStorageKey() {
         let path = 'default';
         try { path = (window?.location?.pathname || 'default'); } catch (e) {}
-        return `imageViewer:state:v1:${path}`;
+        // Per context (an AYON / agentY context node): its own copy (imageViewer_stateContext.js).
+        return contextStorageKey(`imageViewer:state:v1:${path}`, this._stateContext);
     }
 
     queuePersistViewerState() {
@@ -444,9 +447,12 @@ class ViewerPanel extends HTMLElement {
                 scenes: pick(this._scenes || {}),
                 dock: this.serializeDock ? this.serializeDock() : null,
                 historyLimit: clampHistoryLimit(this.historyLimit),
+                // The AYON / agentY context this state belongs to (null: the shared state).
+                context: this._stateContext ? { key: this._stateContext.key, label: this._stateContext.label } : null,
                 savedAt: Date.now(),
             };
             const text = JSON.stringify(payload);
+            this._lastStateText = text;
             // Two copies: the browser's (per origin - a launcher that changes the port starts
             // with an empty one) and a file in ComfyUI's user folder (imageViewer_stateFile.js).
             try { window.localStorage.setItem(this._getViewerStateStorageKey(), text); }
@@ -603,7 +609,9 @@ class ViewerPanel extends HTMLElement {
 
     //  Async init 
     async init() {
-        // The saved state in ComfyUI's user folder, read while the panel is built.
+        // The saved state in ComfyUI's user folder, read while the panel is built: the context's own
+        // when the workflow already names one (an AYON / agentY context node), else the shared one.
+        this._stateContext = this._stateContextNow();
         const stateFileRead = this._stateFileRead();
         const [css, html, icons] = await Promise.all([cssPromise, htmlPromise, iconsPromise]);
 
@@ -713,6 +721,8 @@ class ViewerPanel extends HTMLElement {
         // Only the browser had it (a viewer from before, or the file's save did not get through):
         // write it into the file now, so a start on another origin finds it.
         if (this._restoredFrom === 'local') this.persistViewerState();
+        // From here on the state follows the workflow's context node (imageViewer_stateFile.js).
+        this._stateContextWatchStart();
         this.startParamMonitor();
         this._initReconnect();
         this._editTlListenTakes();      // agentY's new versions of shots come in as takes (imageViewer_editTakes.js)
