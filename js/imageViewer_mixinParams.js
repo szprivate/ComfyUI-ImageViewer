@@ -5,6 +5,7 @@
 import { app } from "../../scripts/app.js";
 import { isParamLocked } from "./imageViewer_paramLocks.js";
 import { createParamsInstance, buildParamInput } from "./imageViewer_paramsInstance.js";
+import { autoSizeTextarea } from "./imageViewer_paramAutoSize.js";
 
 export const ParamsMixin = {
 
@@ -83,13 +84,14 @@ export const ParamsMixin = {
             const name  = r.dataset.paramName;
             if (!name) return;
             const input = r.querySelector('textarea.param-input');
-            if (!input) return;
+            // A fitted field is fitted again next time; only a size given by hand is kept.
+            if (!input || input.dataset.ivManual !== "1") return;
             const rect = input.getBoundingClientRect();
             if (rect.width <= 0 || rect.height <= 0) return;
             let wval = Math.round(rect.width);
             if (maxW && wval > maxW) wval = maxW;
             if (!this.paramTextSizes[nodeId]) this.paramTextSizes[nodeId] = {};
-            this.paramTextSizes[nodeId][name] = { width: wval, height: Math.round(rect.height) };
+            this.paramTextSizes[nodeId][name] = { width: wval, height: Math.round(rect.height), manual: true };
         });
     },
 
@@ -232,25 +234,26 @@ export const ParamsMixin = {
                 const isConnected = node.inputs && node.inputs.some(i => i.name === w.name && i.link != null);
                 const input = this._buildParamInput(w, node, isConnected);
 
-                // Restore saved size
-                try {
-                    const stored = this.paramTextSizes[node.id] && this.paramTextSizes[node.id][w.name];
-                    if (stored) {
-                        const maxW = this.paramsContent ? this.paramsContent.clientWidth - 20 : null;
-                        if (stored.width > 0) {
-                            let wval = stored.width;
-                            if (maxW && wval > maxW) wval = maxW;
-                            input.style.width = wval + "px";
+                const stored = this.paramTextSizes[node.id] && this.paramTextSizes[node.id][w.name];
+                if (input.tagName === 'TEXTAREA') {
+                    // Grows to fit its text (selection, edits, the panel's width); a resize by hand wins and is
+                    // kept per node until the grip is double-clicked (imageViewer_paramAutoSize.js).
+                    this.paramResizeObservers.push({ disconnect: autoSizeTextarea(input, {
+                        panel: this.paramsContent, manual: stored && stored.manual ? stored : null,
+                        onManual: (size) => {
+                            if (!this.paramTextSizes[node.id]) this.paramTextSizes[node.id] = {};
+                            if (size) this.paramTextSizes[node.id][w.name] = { ...size, manual: true };
+                            else delete this.paramTextSizes[node.id][w.name];
+                        },
+                    }) });
+                } else if (input.type === 'text') {
+                    // Restore saved width
+                    try {
+                        if (stored && stored.width > 0) {
+                            const maxW = this.paramsContent ? this.paramsContent.clientWidth - 20 : null;
+                            input.style.width = (maxW && stored.width > maxW ? maxW : stored.width) + "px";
                         }
-                        if (input.tagName === 'TEXTAREA' && stored.height > 20) {
-                            input.style.height = stored.height + "px";
-                        }
-                    }
-                } catch (e) { /* ignore */ }
-
-                // Observe resize on text controls
-                const isTextControl = input.tagName === 'TEXTAREA' || input.type === 'text';
-                if (isTextControl) {
+                    } catch (e) { /* ignore */ }
                     try {
                         const ro = new ResizeObserver(entries => {
                             for (const ent of entries) {
@@ -263,13 +266,6 @@ export const ParamsMixin = {
                         ro.observe(input);
                         this.paramResizeObservers.push(ro);
                     } catch (e) { /* ResizeObserver unavailable */ }
-
-                    input.addEventListener('mouseup', () => {
-                        const rect = input.getBoundingClientRect();
-                        if (rect.width <= 0 || rect.height <= 0) return;
-                        if (!this.paramTextSizes[node.id]) this.paramTextSizes[node.id] = {};
-                        this.paramTextSizes[node.id][w.name] = { width: Math.round(rect.width), height: Math.round(rect.height) };
-                    });
                 }
 
                 row.appendChild(input);
