@@ -387,6 +387,19 @@ def titled_api(r):
     return g
 
 
+# Split into layers (Sebastian 2026-12-10): templates newer than any checkout this script reads, so they are
+# read from ComfyUI's own template packages when they run.
+TEMPLATE_ENTRIES = [
+    {"id": "nano_banana3_layers", "label": "Nano Banana 3 (API)", "template": "api_nano_banana_pro_3_layer_split",
+     "api": True, "format": "ui", "actions": ["layers"], "size": {"mp": 4.0, "mult": 8, "max": 4096},
+     "from": "api_nano_banana_pro_3_layer_split", "nodes": []},
+    {"id": "seedream5_layers", "label": "Seedream 5.0 layer separation (API)",
+     "template": "api_bytedance_seedream_5_0_layer_separation", "api": True, "format": "ui", "actions": ["layers"],
+     "size": {"mp": 4.0, "mult": 8, "max": 4096, "min": 1024}, "from": "api_bytedance_seedream_5_0_layer_separation",
+     "nodes": []},
+]
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     index = []
@@ -417,6 +430,8 @@ def main():
             if r.get("models_from"):
                 e["models"] = [m for m in models_of(load(r["models_from"]))]
         index.append(e)
+    # Built-ins read from ComfyUI's installed templates at run time (paint_generate.template_path): no file here.
+    index += [dict(t) for t in TEMPLATE_ENTRIES]
     with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as fh:
         json.dump(index, fh, indent=1)
     print(f"{len(index)} workflows written to {os.path.normpath(OUT)}")
