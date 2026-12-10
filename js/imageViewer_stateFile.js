@@ -48,6 +48,42 @@ export function pickNewerState(local, file) {
 }
 
 export const StateFileMixin = {
+
+    /**
+     * Export viewer state…: the state as it is now (the same JSON the user folder keeps)
+     * written as a new .json by the export rule (kind `state`). Nothing is read back here.
+     */
+    async exportViewerStateDialog() {
+        const ui = await import("./imageViewer_exportUI.js");
+        this.persistViewerState();
+        const text = this._lastStateText;
+        if (!text) { ui.notice("warn", "Nothing to export yet", "The viewer has not restored its state yet."); return null; }
+        const ctx = this._stateContext;
+        const name = ctx ? `viewer_state_${String(ctx.label || "context")}` : "viewer_state";
+        return ui.openExportDialog(this.container, {
+            title: "Export viewer state",
+            kind: "state",
+            name: name.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "viewer_state",
+            fixed: [{ value: "json", label: "JSON" }],
+            note: "The History, the tabs and the panel layout as they are now"
+                + (ctx ? `, for ${ctx.label}.` : "."),
+            onExport: async (values) => {
+                let got = null, said = "";
+                try {
+                    const res = await api.fetchApi("/imageviewer/viewer_state_export", {
+                        method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ state: this._lastStateText || text, name: values.name, context: values.context }),
+                    });
+                    if (res.ok) got = await res.json();
+                    else { try { said = (await res.json()).error || ""; } catch (e) { said = `HTTP ${res.status}`; } }
+                } catch (e) { said = String((e && e.message) || e); }
+                if (!got || !got.path) return { ok: false, message: said || "Nothing was exported." };
+                ui.notice("success", "Viewer state exported", ui.shownWhere(got.relative || got.path));
+                this._stateExported = got.path;
+                return { ok: true };
+            },
+        });
+    },
     /** Read the file (of `ctx`, the current context by default): {ok: true, state: object | null}
      *  or {ok: false} when it could not be read. */
     async _stateFileRead(ctx = this._stateContext) {

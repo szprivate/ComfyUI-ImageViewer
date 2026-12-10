@@ -3745,6 +3745,32 @@ try:
                 return web.json_response({"error": f"could not write the viewer state: {e}"}, status=500)
             return web.json_response({"ok": True, "file": path})
 
+        async def _imageviewer_viewer_state_export(request):
+            """The viewer's state as it is now, written as a .json by the export rule (kind
+            `state`): body {state: the page's JSON text, name, context}. Never over a file."""
+            ok, why = path_access.same_origin(request)
+            if not ok:
+                return web.json_response({"error": why}, status=403)
+            try:
+                body = await request.json()
+            except Exception:
+                body = None
+            if not isinstance(body, dict):
+                return web.json_response({"error": "bad request"}, status=400)
+            from . import export_rules
+            text = body.get("state")
+            try:
+                viewer_state.check(text)
+                where = export_rules.target("state", body.get("name") or "viewer_state", "json",
+                                            folder_paths.get_output_directory(), body.get("context"))
+                await _off_loop(viewer_state.write_export, where["path"], text)
+            except ValueError as e:
+                return web.json_response({"error": str(e)}, status=400)
+            except OSError as e:
+                return web.json_response({"error": f"could not write the viewer state: {e}"}, status=500)
+            return web.json_response({"ok": True, "path": where["path"],
+                                      "relative": where.get("relative"), "version": where.get("version")})
+
         # Routes that change something on the machine — writing a render,
         # deleting cache files — are POST only. A GET can be set off by a link
         # or an <img> on any page the user has open; a JSON POST from another
@@ -3917,6 +3943,8 @@ try:
         _safe_add("GET", "/api/imageviewer/viewer_state", _imageviewer_viewer_state)
         _safe_add("POST", "/imageviewer/viewer_state", _imageviewer_viewer_state_save)
         _safe_add("POST", "/api/imageviewer/viewer_state", _imageviewer_viewer_state_save)
+        _safe_add("POST", "/imageviewer/viewer_state_export", _imageviewer_viewer_state_export)
+        _safe_add("POST", "/api/imageviewer/viewer_state_export", _imageviewer_viewer_state_export)
         _safe_add("GET", "/imageviewer/settings", _imageviewer_settings)
         _safe_add("GET", "/api/imageviewer/settings", _imageviewer_settings)
         _safe_add("POST", "/imageviewer/settings", _imageviewer_settings_save)

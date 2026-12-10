@@ -62,6 +62,8 @@ export const LayoutMixin = {
         frag.appendChild(mkOpt("__make_default__", "🛠 Make Current Layout default"));
         // Each space keeps its own panel layout (mixinDock): this one's back to how it shipped.
         frag.appendChild(mkOpt("__space_reset__", "Reset this space's panels"));
+        // The whole viewer state (History, tabs, layout) as a .json (imageViewer_stateFile.js).
+        frag.appendChild(mkOpt("__state_export__", "Export viewer state…"));
 
         const customKeys = Object.keys(this.customLayouts);
         if (customKeys.length > 0) {
@@ -281,6 +283,7 @@ export const LayoutMixin = {
     applyLayout(mode) {
         // Only the panels of the space that is up; the viewer stays where it is.
         if (mode === "__space_reset__") { if (this.dockSpaceReset) this.dockSpaceReset(); return; }
+        if (mode === "__state_export__") { if (this.exportViewerStateDialog) this.exportViewerStateDialog(); return; }
         // A layout says where the FLOATING viewer goes; docked, the page decides.
         if (mode !== "__make_default__" && this.pageDockSide && this.pageDockSide()) this.setPageDock("");
         this.style.bottom = "auto"; this.style.right = "auto";
