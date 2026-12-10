@@ -57,6 +57,9 @@ The Generate panel and menu send the selection (plus some surrounding context) t
 | Remove background, select foreground | BiRefNet, Bria, Recraft, ComfyUI-RMBG models |
 | Select objects | SAM 3.1, by text or inside the selection box |
 | Upscale | Upscale models, SeedVR2, Magnific, Crystal, Recraft, Topaz |
+| Split into layers | Nano Banana 3, Seedream 5.0 layer separation (API) |
+
+**Split into layers** takes the whole picture apart: a clean background plate at the bottom, then each subject on a full-canvas transparent layer where it stands, all added above the active layer in one undo step. The prompt can name the subjects ("the boat, the two people"); left empty, the model picks them. It runs ComfyUI's own template (Layer Decomposition: Nano Banana 3), so it is offered once your ComfyUI has that template and the Nano Banana 3 partner node; a newer workflow of your own goes in through Generate ▸ Workflows….
 
 Only workflows whose nodes are installed are offered. Missing model files are listed with size and target folder and only downloaded (from Hugging Face) after you confirm; the [install log](reference.md#install-log) shows the download as it runs. **Generate ▸ Workflows…**, or Settings ▸ ComfyUI Image Viewer ▸ Paint, selects the workflow per action and accepts your own API-format workflow.
 

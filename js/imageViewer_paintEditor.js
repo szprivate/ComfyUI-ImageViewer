@@ -3332,6 +3332,7 @@ class PaintEditor {
                 { label: "Remove background", run: g("background") },
                 { label: "Select foreground", run: g("select_subject") },
                 { label: "Select objects (SAM3)…", disabled: !this.host.generateDialog, run: () => this.host.generateDialog("select_objects") },
+                { label: "Split into layers (the prompt names what to take apart)", run: g("layers") },
                 { label: "Extend empty areas (around the layer)", run: () => this.extendEmpty() },
                 { label: "Extend the canvas…", run: () => this.dialog("Extend the canvas", [["px", "Pixels each side", 128, 1, 4096], ["ai", "Fill the new part with the workflow", "yes", ["yes", "no"]]],
                      (v) => this.host.generate && this.host.generate("extend", { px: v.px, ai: v.ai === "yes", prompt: this._prompt || "", variations: this._variations || 1 })) },
@@ -4171,6 +4172,8 @@ class PaintEditor {
         g("Edit", "edit", "Change the selection (or the whole picture) as the prompt says: a new layer");
         g("Remove background", "background", "A mask on the layer that hides the background");
         g("Select foreground", "select_subject", "The selection becomes what stands in front (the background left out)");
+        g("Split into layers", "layers", "Take the picture apart: a clean background plate and each subject on a layer of its own, "
+          + "where it stands. The prompt can name the subjects");
         const e = this.el("button", "paint-btn", { type: "button", text: "Extend empty areas", title: "Select what the layer leaves empty on the canvas and fill it there (Generative fill)" + uses("fill") });
         e.addEventListener("pointerenter", () => { e.title = "Select what the layer leaves empty on the canvas and fill it there (Generative fill)" + uses("fill"); });
         e.addEventListener("click", () => this.extendEmpty());
