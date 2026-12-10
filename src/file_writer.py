@@ -4,7 +4,8 @@ When the node's `save_to_output` toggle is on it persists the incoming frames to
 ComfyUI's output directory in a chosen format instead of only pushing temp PNGs
 to the viewer. Image formats (exr / tiff / png / jpg / dpx / ...) are written
 with OpenImageIO — the same writer used by bepic_templates' bEpic_imageSave —
-and video formats (mp4 / mov / webm) are encoded with imageio + imageio_ffmpeg.
+and video formats (mp4 / mov / webm) are encoded with imageio + imageio_ffmpeg, or PyAV
+where imageio is not installed.
 
 Everything degrades gracefully: format discovery and every heavy import is lazy,
 so importing this module never fails even when OIIO or ffmpeg are absent — the
@@ -872,16 +873,34 @@ def _write_workflow_png(frame01, png_path, prompt, extra_pnginfo):
     return png_path
 
 
-def _first_frame_from_video(video_path):
-    """Decode the first frame of a video file as a [H,W,C] float array in [0,1]."""
+def _have_imageio():
     try:
+        import imageio  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def _first_frame_u8(video_path):
+    """The first frame of a film as [H,W,3] uint8 RGB: imageio when it is there, else PyAV."""
+    if _have_imageio():
         import imageio
         reader = imageio.get_reader(video_path)
         try:
-            frame = np.asarray(reader.get_data(0), dtype=np.float32) / 255.0
+            return np.asarray(reader.get_data(0))[:, :, :3]
         finally:
             reader.close()
-        return frame[:, :, :3]
+    import av
+    with av.open(video_path) as c:
+        for frame in c.decode(video=0):
+            return frame.to_ndarray(format="rgb24")
+    raise ValueError("no picture in the film")
+
+
+def _first_frame_from_video(video_path):
+    """Decode the first frame of a video file as a [H,W,C] float array in [0,1]."""
+    try:
+        return np.asarray(_first_frame_u8(video_path), dtype=np.float32) / 255.0
     except Exception as e:
         print(f"[ImageViewerSend] first-frame decode failed: {e}")
         return None
@@ -890,12 +909,7 @@ def _first_frame_from_video(video_path):
 def _thumb_from_video_file(video_path, tag):
     """Decode just the first frame of a written video file into a PNG thumbnail."""
     try:
-        import imageio
-        reader = imageio.get_reader(video_path)
-        try:
-            frame = reader.get_data(0)          # [H,W,C] uint8 RGB
-        finally:
-            reader.close()
+        frame = _first_frame_u8(video_path)      # [H,W,3] uint8 RGB
         from PIL import Image
         path = _temp_png_path(tag, "thumb")
         Image.fromarray(np.asarray(frame)[:, :, :3]).save(path, compress_level=4)
@@ -1254,10 +1268,16 @@ def write_output(tensor, filename_prefix, file_format, fps,
                     raise
                 print(f"\033[93m[ImageViewerSend] the sound could not go in ({e}) - wrote the film without it\033[0m")
                 _write_video_av(vframes, path, fps, ext, plan)
-        else:
+        elif _have_imageio():
             _write_video(frames, path, fps, ext,
                          quality / 10.0 if quality is not None else 8,
                          codec=_video_codec(options, ext))
+        else:
+            # No imageio here (ComfyUI does not bring it; Sebastian's Mac 2026-12-10):
+            # PyAV, which ComfyUI does bring, writes the same film.
+            plan = video_plan(ext, _video_codec(options, ext), None, False,
+                              quality if quality is not None else QUALITY_DEFAULT, size=(w, h))
+            _write_video_av(frames, path, fps, ext, plan)
         saved.append(path)
         # Companion PNG (same name) carrying the ComfyUI workflow, reused as the
         # history thumbnail — a video container can't hold ComfyUI's metadata.
