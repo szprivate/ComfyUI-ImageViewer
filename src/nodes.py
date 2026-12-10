@@ -430,11 +430,38 @@ def _format_option_inputs():
                             "imageviewer_formats": fw.QUALITY_FORMATS}),
         "compress_level": ("INT", {"default": fw.COMPRESS_LEVEL_DEFAULT, "min": 0, "max": 9,
                                    "step": 1, "imageviewer_formats": fw.COMPRESS_LEVEL_FORMATS}),
-        # LAST, and it must stay last: a saved workflow holds widget values by
-        # position, so anything new goes after what was there. Shown for a
-        # container that can hold more than one codec (mov); "auto" is the
-        # default every export shares - ProRes for a MOV.
-        "codec": (fw.CODEC_MENU, {"default": fw.AUTO, "imageviewer_formats": fw.CODECS}),
+        # After compression..compress_level, where it always was: a saved workflow
+        # holds widget values by position. Shown for every film format; "auto" is
+        # the default every export shares - ProRes for a MOV, H.264 for an MP4.
+        # `imageviewer_available` says which this install can write (the JS
+        # narrows the menu to them), `imageviewer_labels` how they read.
+        "codec": (getattr(fw, "NODE_CODEC_MENU", fw.CODEC_MENU),
+                  {"default": fw.AUTO, "imageviewer_formats": getattr(fw, "NODE_CODECS", fw.CODECS),
+                   "imageviewer_available": _codec_available(fw),
+                   "imageviewer_codec_depths": getattr(fw, "CODEC_DEPTHS", {}),
+                   "imageviewer_codec_alpha": getattr(fw, "CODEC_ALPHA", []),
+                   "tooltip": "The codec of a film. auto: H.264 in an MP4, ProRes 422 in a MOV, VP9 in a WebM."}),
+    }
+
+
+def _codec_available(fw):
+    try:
+        return fw.node_codec_available()
+    except Exception:
+        return {}
+
+
+def _alpha_inputs():
+    """The alpha choice and the mask it can come from, LAST of the node's inputs (after group / label)."""
+    fw = file_writer
+    if fw is None or not hasattr(fw, "ALPHA_MENU"):
+        return {}
+    return {
+        "alpha": (fw.ALPHA_MENU, {"default": fw.ALPHA_AUTO, "imageviewer_formats": fw.ALPHA_FORMATS,
+                                  "imageviewer_codec_alpha": fw.CODEC_ALPHA,
+                                  "tooltip": "Save with an alpha channel. auto: the picture's own alpha, else the "
+                                             "wired mask (white = opaque). For films only ProRes 4444, PNG and VP9 "
+                                             "keep it."}),
     }
 
 
@@ -553,6 +580,12 @@ class ImageViewerSend:
                 "label": ("STRING", {"default": "", "tooltip":
                           "What these pictures are, e.g. a character's name. Shown on "
                           "the thumbnail."}),
+                # LAST (2026-12-10), after label: widget values go by position.
+                **_alpha_inputs(),
+                # A socket, no widget: the alpha (or a layer's alpha) for pictures
+                # that come as RGB, e.g. a background remover's matte.
+                "mask": ("MASK", {"tooltip": "The alpha for the pictures (white = opaque, unless alpha says "
+                                             "otherwise). Used when the format keeps alpha."}),
             },
             "hidden": {
                 "unique_id": "UNIQUE_ID",
@@ -574,10 +607,11 @@ class ImageViewerSend:
              file_format="png", fps=24.0, filename_prefix="ImageViewer",
              is_sequence=False, first_frame_number=1001, padding=4,
              bit_depth="auto", compression="auto", quality=None, compress_level=None,
-             codec="auto", group="", label="", unique_id=None, prompt=None,
+             codec="auto", group="", label="", alpha="auto", mask=None, unique_id=None, prompt=None,
              extra_pnginfo=None):
         options = {"bit_depth": bit_depth, "compression": compression,
-                   "quality": quality, "compress_level": compress_level, "codec": codec}
+                   "quality": quality, "compress_level": compress_level, "codec": codec,
+                   "alpha": alpha}
         group = " ".join(str(group or tab_name or "").split())
         safe_label = group.replace(" ", "_") if group else "send"
 
@@ -610,7 +644,7 @@ class ImageViewerSend:
                     input, save_to_output, filename_prefix, file_format, fps,
                     prompt, extra_pnginfo, options=options,
                     sequence=is_sequence, first_frame=first_frame_number,
-                    padding=padding)
+                    padding=padding, mask=mask)
             except Exception as e:
                 print(f"\033[91m[ImageViewerSend] video input failed: {e}\033[0m")
                 tab_frames = None
@@ -620,7 +654,7 @@ class ImageViewerSend:
                     input, filename_prefix, file_format, fps,
                     prompt, extra_pnginfo,
                     sequence=is_sequence, first_frame=first_frame_number,
-                    padding=padding, options=options)
+                    padding=padding, options=options, mask=mask)
             except Exception as e:
                 print(f"\033[91m[ImageViewerSend] save to output failed: {e}\033[0m")
                 tab_frames = None
