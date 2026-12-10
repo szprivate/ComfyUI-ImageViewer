@@ -1174,6 +1174,10 @@ export const HistoryMixin = {
         if (batch.length <= 1 && this.clipVfxMenuRow) {
             this.clipVfxMenuRow(doc, menu, (this.history[HISTORY_KEY] || [])[idx], actionsEnd);
         }
+        // A film: find its stalled frames and rebuild them (DestutterMixin).
+        if (batch.length <= 1 && this.destutterMenuRow) {
+            this.destutterMenuRow(doc, menu, (this.history[HISTORY_KEY] || [])[idx], actionsEnd);
+        }
         // A picture can be painted on in layers (PaintPanelMixin). Paint opens a
         // picture's paint document when it has one.
         if (one && this.paintAddEditItem) {

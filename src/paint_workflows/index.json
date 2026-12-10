@@ -2317,5 +2317,40 @@
    "SAM3_Detect",
    "SaveImage"
   ]
+ },
+ {
+  "id": "nano_banana3_layers",
+  "label": "Nano Banana 3 (API)",
+  "template": "api_nano_banana_pro_3_layer_split",
+  "api": true,
+  "format": "ui",
+  "actions": [
+   "layers"
+  ],
+  "size": {
+   "mp": 4.0,
+   "mult": 8,
+   "max": 4096
+  },
+  "from": "api_nano_banana_pro_3_layer_split",
+  "nodes": []
+ },
+ {
+  "id": "seedream5_layers",
+  "label": "Seedream 5.0 layer separation (API)",
+  "template": "api_bytedance_seedream_5_0_layer_separation",
+  "api": true,
+  "format": "ui",
+  "actions": [
+   "layers"
+  ],
+  "size": {
+   "mp": 4.0,
+   "mult": 8,
+   "max": 4096,
+   "min": 1024
+  },
+  "from": "api_bytedance_seedream_5_0_layer_separation",
+  "nodes": []
  }
 ]

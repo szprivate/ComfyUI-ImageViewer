@@ -42,12 +42,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUILTIN_DIR = os.path.join(HERE, "paint_workflows")
 COMP_DIR = os.path.join(HERE, "comp_ai_workflows")   # the Comp's own workflows (comp_ai.py); not listed in Paint
 
-ACTIONS = ("fill", "remove", "extend", "edit", "background", "select_subject", "select_objects", "upscale")
+ACTIONS = ("fill", "remove", "extend", "edit", "background", "select_subject", "select_objects", "upscale", "layers")
 COMP_ACTIONS = ("depth", "normals")           # what only the Comp's AI nodes ask for (its own workflows, comp_ai_workflows/)
 LABELS = {"fill": "Generative fill", "remove": "Remove object", "extend": "Extend (fill the new border)",
           "edit": "Edit with a prompt", "background": "Remove background", "select_subject": "Select foreground",
           "select_objects": "Select objects", "upscale": "Upscale with detail", "depth": "Depth map",
-          "normals": "Normal map"}
+          "normals": "Normal map", "layers": "Split into layers"}
+# Split into layers (Sebastian 2026-12-10, Nano Banana 3): the model answers a batch - a clean background plate
+# first, then each subject on a full-canvas transparent layer where it stands. Each picture becomes a layer, the
+# first at the bottom. The words name what to take apart; without them, every subject.
+LAYER_PROMPT = ("Split this picture into separate layers: first a clean background plate with every subject "
+                "removed and the place behind it filled in, then each subject on its own full-canvas transparent "
+                "layer at its exact original position and size{what}. Keep every pixel of each subject as it is.")
+# Built-ins kept in ComfyUI's own template packages (the comfyui_workflow_templates* wheels ComfyUI installs) and
+# read from there at run time, as the canvas saves them ("ui"): a template that only came out after this viewer.
+TEMPLATE_PACKAGES = "comfyui_workflow_templates"
 # A model that takes no mask (an edit model) is shown the place to change as a flat grey, and told so;
 # its picture is then laid in through the selection, so nothing outside it changes.
 GREY = 128
@@ -119,13 +128,38 @@ def comp_table():
         return json.load(fh)
 
 
+def template_path(name):
+    """Where ComfyUI's installed template *name* (``api_nano_banana_pro_3_layer_split``) lies, or None: the
+    ``templates/<name>.json`` of any installed ``comfyui_workflow_templates*`` package."""
+    import importlib.util
+    import pkgutil
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", str(name or "")):
+        return None
+    for mod in pkgutil.iter_modules():
+        if not mod.name.startswith(TEMPLATE_PACKAGES):
+            continue
+        try:
+            spec = importlib.util.find_spec(mod.name)
+        except Exception:
+            continue
+        for root in (spec.submodule_search_locations or []) if spec else []:
+            p = os.path.join(root, "templates", f"{name}.json")
+            if os.path.isfile(p):
+                return p
+    return None
+
+
 def _builtin(wid):
     """(entry, workflow) of a built-in: the workflow in the API format, or as the canvas has it ("ui"). Paint's
-    built-ins and the Comp's own (``comp_*``)."""
+    built-ins and the Comp's own (``comp_*``). One with ``template`` is read from ComfyUI's installed templates
+    (None, None when that template is not installed)."""
     for folder, table in ((BUILTIN_DIR, builtins()), (COMP_DIR, comp_table().get("entries") or [])):
         for e in table:
             if e["id"] == wid:
-                with open(os.path.join(folder, e["file"]), encoding="utf-8") as fh:
+                path = template_path(e["template"]) if e.get("template") else os.path.join(folder, e["file"])
+                if not path:
+                    return None, None
+                with open(path, encoding="utf-8") as fh:
                     return e, json.load(fh)
     return None, None
 
@@ -140,7 +174,10 @@ def workflow_file(wid):
 
 
 def installed(e, node_classes):
-    """Whether this ComfyUI has every node the built-in *e* uses (None: not known - the tests)."""
+    """Whether this ComfyUI has every node the built-in *e* uses (None: not known - the tests), and, for one read
+    from ComfyUI's templates, that template."""
+    if e.get("template") and not template_path(e["template"]):
+        return False
     if node_classes is None:
         return True
     return all(n in node_classes or n in FRONTEND_ONLY for n in e.get("nodes") or [])
@@ -716,6 +753,8 @@ def prepare(s, token, action, input_dir, *, wid=None, prompt="", variations=1, k
         raise GenerateError("say what to make")
     if action == "edit" and not words:
         raise GenerateError("say what to change")
+    if action == "layers" and not (entry.get("prompts") or {}).get(action):
+        text = LAYER_PROMPT.format(what=(" - the subjects: " + words) if words else "")
     if grey and action in GREY_PROMPTS and not (entry.get("prompts") or {}).get(action):
         text = GREY_PROMPTS[action].format(prompt=words, prompt_tail=(": " + words) if words else "")
     g0 = graph
@@ -760,6 +799,8 @@ def prepare(s, token, action, input_dir, *, wid=None, prompt="", variations=1, k
     if "filename_prefix" in out_node.get("inputs", {}):
         out_node["inputs"]["filename_prefix"] = f"paint/generate/{action}"
     graphs = []
+    if action == "layers":
+        variations = 1                  # one split; its pictures are the layers
     for _ in range(max(1, min(4, int(variations or 1)))):
         g = copy.deepcopy(g0)
         for nid, inp in slots["seeds"]:
@@ -821,6 +862,16 @@ def place(job, result_path, input_dir, n=0):
             fh.write(P.png_bytes(_cover(px, W, H)))
         ops = [{"op": "resize", "w": W, "h": H}, {"op": "add_layer", "file": out, "name": f"Upscaled {k}x", "x": 0, "y": 0}]
         return {"token": rec["token"], "ops": ops, "label": rec["label"]}
+    if a == "layers":
+        # One picture of the split: full canvas, its own alpha kept. The first is the background plate.
+        px = _cover(px, rec["w"], rec["h"]).copy()
+        if px.shape[2] == 3:
+            px = np.concatenate([px, np.full(px.shape[:2] + (1,), 255, np.uint8)], 2)
+        with open(out, "wb") as fh:
+            fh.write(P.png_bytes(px))
+        name = "Background plate" if n == 0 else f"Layer {n}"
+        return {"token": rec["token"], "ops": [{"op": "add_layer", "file": out, "name": name, "x": 0, "y": 0}],
+                "label": rec["label"]}
     if a in MATTES:
         m = matte_of(_cover(px, rec["w"], rec["h"]))
         with open(out, "wb") as fh:

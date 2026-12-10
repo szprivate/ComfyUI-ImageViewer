@@ -678,6 +678,8 @@ def main():
     if a.only in (None, "unirig"):
         keep("unirig", step("UniRig", lambda: install_unirig(root, a.python, cuda, a.flash_attn_wheel, sysname)))
     if a.only == "skintokens":
+        if sysname == "mac":
+            raise SystemExit("!! SkinTokens needs an NVIDIA GPU (CUDA), which a Mac does not have: use UniRig")
         keep("skintokens", install_skintokens(root, a.python, cuda, a.flash_attn_wheel, sysname))
     elif a.only is None:
         ok, why = skintokens_in_full_run(cuda, sysname)

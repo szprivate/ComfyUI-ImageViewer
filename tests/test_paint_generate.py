@@ -96,6 +96,8 @@ class PaintGenerate(unittest.TestCase):
     def test_every_built_in_workflow_has_its_slots(self):
         for e in self.G.builtins():
             _e, g = self.G._builtin(e["id"])
+            if e.get("template") and g is None:
+                continue                    # read from ComfyUI's own templates, not installed here
             for a in e["actions"]:
                 self.assertIn(a, self.G.ACTIONS)
             if e.get("format") == "ui":
@@ -338,6 +340,73 @@ class PaintGenerate(unittest.TestCase):
         self.assertIn("flux1-fill-dev.safetensors", [m["what"] for m in flux["missing"]])
         self.assertNotIn("ae.safetensors", [m["what"] for m in flux["missing"]])
         self.assertTrue(any(w["api"] for w in L["actions"]["fill"]["workflows"]))
+
+    def test_split_into_layers_runs_comfyuis_own_template_and_lays_in_every_layer(self):
+        import importlib as IL
+        pk = os.path.join(self.tmp, "tplpkgs", "comfyui_workflow_templates_fake")
+        os.makedirs(os.path.join(pk, "templates"), exist_ok=True)
+        open(os.path.join(pk, "__init__.py"), "w").close()
+        ui = {"nodes": [{"id": 1, "type": "LoadImage"}, {"id": 2, "type": "GeminiNanoBanana3"},
+                        {"id": 3, "type": "SaveImage"}], "links": []}
+        with open(os.path.join(pk, "templates", "api_nano_banana_pro_3_layer_split.json"), "w") as fh:
+            json.dump(ui, fh)
+        sys.path.insert(0, os.path.dirname(pk))
+        IL.invalidate_caches()
+        try:
+            self.assertTrue(self.G.template_path("api_nano_banana_pro_3_layer_split"))
+            self.assertIsNone(self.G.template_path("../etc/passwd"))
+            L = self.G.listing(self.fp, None)
+            ids = [w["id"] for w in L["actions"]["layers"]["workflows"]]
+            self.assertEqual(ids, ["nano_banana3_layers"])        # Seedream's template is not installed here
+            self.assertEqual(L["actions"]["layers"]["choice"], "nano_banana3_layers")
+            self.assertEqual(self.G.workflow_file("nano_banana3_layers")["workflow"], ui)
+            # What the page makes of the template (ComfyUI's graphToPrompt), sent along as for every "ui" built-in.
+            graph = {"1": {"class_type": "LoadImage", "inputs": {"image": "example.png"}},
+                     "2": {"class_type": "GeminiNanoBanana3", "inputs": {"prompt": "split the scene", "seed": 5,
+                                                                         "images": ["1", 0]}},
+                     "3": {"class_type": "SaveImage", "inputs": {"images": ["2", 0], "filename_prefix": "x"}}}
+
+            async def go(c):
+                st, d = await self.j(c, "/imageviewer/paint/open", {"path": self.png})
+                tok = d["token"]
+                st, d = await self.j(c, "/imageviewer/paint/generate", {"token": tok, "action": "layers", "prompt": "the boat",
+                                                                       "workflow": "nano_banana3_layers", "graph": graph,
+                                                                       "variations": 3})
+                self.assertEqual(st, 200, d)
+                self.assertEqual(len(d["graphs"]), 1)               # one split, however many variations
+                words = d["graphs"][0]["2"]["inputs"]["prompt"]
+                self.assertIn("background plate", words)
+                self.assertIn("the boat", words)
+                self.assertEqual(d["box"], [0, 0, 200, 100])         # the whole picture
+                from PIL import Image
+                folder = os.path.join(self.dirs["output"], "paint", "generate")
+                os.makedirs(folder, exist_ok=True)
+                ops = []
+                for n in range(3):
+                    a = np.zeros((50, 100, 4), np.uint8)
+                    a[..., n % 3] = 255
+                    a[..., 3] = 255 if n == 0 else 0
+                    if n:
+                        a[10:20, 10:20, 3] = 255
+                    Image.fromarray(a, "RGBA").save(os.path.join(folder, f"layers_{n}.png"))
+                    st, p = await self.j(c, "/imageviewer/paint/generate_place", {
+                        "job": d["job"], "n": n,
+                        "image": {"filename": f"layers_{n}.png", "subfolder": "paint/generate", "type": "output"}})
+                    self.assertEqual(st, 200, p)
+                    ops += p["ops"]
+                self.assertEqual([o["name"] for o in ops], ["Background plate", "Layer 1", "Layer 2"])
+                self.assertTrue(all((o["x"], o["y"]) == (0, 0) for o in ops))
+                st, r = await self.j(c, "/imageviewer/paint/doc", {"doc": tok, "ops": ops, "write": False})
+                self.assertEqual(st, 200, r)
+                names = [L["name"] for L in r["outline"]["layers"]]
+                self.assertEqual(names[:3], ["Layer 2", "Layer 1", "Background plate"])   # top first
+                top = Image.open(ops[2]["file"])
+                alpha = np.asarray(top)[..., 3]
+                self.assertEqual(top.size, (200, 100))              # scaled to the canvas
+                self.assertEqual((int(alpha[30, 30]), int(alpha[90, 150])), (255, 0))   # its own alpha kept
+            self.run_c(go)
+        finally:
+            sys.path.remove(os.path.dirname(pk))
 
     def test_fill_cuts_out_the_selection_with_context_and_places_the_result(self):
         async def go(c):

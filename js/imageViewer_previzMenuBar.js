@@ -43,7 +43,8 @@ const MENUS = [
     ["Create", "previz-mb-create", (p) => p._previzAddMenuEntries()],
     ["Mesh", "previz-mb-mesh", (p) => p._previzMeshMenuEntries()],
     ["Rig", "previz-rig", (p, a) => rigMenuOf(p._previzRigMenuEntries(a), "rig")],
-    ["Animate", "previz-anim", (p, a) => [...p._previzKeyMenuEntries(), "-", ...rigMenuOf(p._previzRigMenuEntries(a), "anim")]],
+    ["Animate", "previz-anim", (p, a) => [...p._previzKeyMenuEntries(), "-", ...rigMenuOf(p._previzRigMenuEntries(a), "anim"),
+                                          "-", p._previzPickerMenuEntry()]],
     ["Constrain", "previz-constrain", (p) => p._previzConstrainMenuEntries()],
     ["World", "previz-atlas-menu", (p) => p._previzWorldBarEntries()],
     ["Terrain", "previz-mb-terrain", (p) => p._previzTerrainMenuEntries()],
@@ -368,6 +369,13 @@ export const PrevizMenuBarMixin = {
         const usd = this._previzUsdMenuEntries ? this._previzUsdMenuEntries(ids) : [];
         if (usd.length) out.push(...usd);
         return out;
+    },
+
+    /** The Character Picker, in the Animate menu too (Sebastian 2026-12-09): shows / hides the panel. */
+    _previzPickerMenuEntry() {
+        return { label: tick(this.isPanelDocked && this.isPanelDocked("picker"), "Character Picker"),
+                 title: "A character's controls as buttons: body, hands, face and groups",
+                 run: () => this.togglePanelDocked("picker") };
     },
 
     _previzWindowsMenuEntries() {

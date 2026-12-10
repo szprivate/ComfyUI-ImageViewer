@@ -301,7 +301,7 @@ class CompRoutes(unittest.TestCase):
             f = await r.json()
             FW = importlib.import_module(self.pkg + ".file_writer")
             self.assertEqual(f["quality_default"], FW.QUALITY_DEFAULT)
-            self.assertEqual(f["bit_depths"], FW.BIT_DEPTHS)
+            self.assertEqual(f["bit_depths"], {k: v for k, v in FW.BIT_DEPTHS.items() if k not in FW.VIDEO_EXTS})
             for e in ("png", "exr", "jpg", "tiff"):
                 self.assertIn(e, f["stills"])
             self.assertEqual(f["videos"], ["mp4", "mov", "webm"])

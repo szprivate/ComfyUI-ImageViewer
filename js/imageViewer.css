@@ -2638,26 +2638,55 @@ audio.src-media { width: 90%; }
 
 .pk-head { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .pk-char { max-width: 140px; }
+.pk-groups { display: flex; gap: 3px; flex-wrap: wrap; }
+.pk-groups:empty { display: none; }
+.pk-body .pk-group, .pk-body .pk-head .pl-btn {
+    height: 18px; min-height: 0; padding: 0 6px; font-size: 10px; line-height: 16px; box-sizing: border-box;
+}
+.pk-group.on { color: #f60; border-color: #f60; }
 .pk-wrap {
     flex: 1 1 auto; min-height: 80px; display: flex; align-items: center; justify-content: center;
     background: #121212; border: 1px solid #333; border-radius: 3px; overflow: hidden; container-type: size;
 }
+/* The sheet keeps its shape: as wide as the panel allows at its aspect (--pk-a = width / height),
+   and every button is sized in shares of its width (cqw), so a circle stays a circle. */
 .pk-stage {
-    position: relative; height: 100%; max-width: 100%; max-height: 100%;
+    --pk-a: 1;
+    position: relative; flex: 0 0 auto;
+    width: min(100cqw, calc(100cqh * var(--pk-a))); aspect-ratio: var(--pk-a);
+    container-type: inline-size;
     background: radial-gradient(ellipse at 50% 45%, #1e1e1e, #141414 70%);
 }
+.pk-stage.empty { width: 100%; height: 100%; aspect-ratio: auto; }
 .pk-stage > .previz-empty { position: absolute; inset: 0; padding: 10px; width: 160px; }
+.pk-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.pk-lines line { stroke: #4a4a4a; stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.pk-lines .pk-panel { fill: rgba(255, 255, 255, 0.035); stroke: #2e2e2e; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pk-panel-head {
+    position: absolute; box-sizing: border-box; height: 4.2cqw; min-height: 12px; padding: 0 4px;
+    background: rgba(255, 255, 255, 0.05); border: none; border-bottom: 1px solid #2e2e2e; border-radius: 0;
+    color: #aaa; font: 600 clamp(8px, 2.2cqw, 12px)/1 system-ui, sans-serif; text-align: left; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 1;
+}
+.pk-panel-head:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.pk-panel-head.on { color: #f60; }
 .pk-btn {
     position: absolute; transform: translate(-50%, -50%); box-sizing: border-box;
-    min-width: 9px; min-height: 9px; padding: 0; cursor: pointer;
+    width: calc(var(--w, 3) * 1cqw); height: calc(var(--h, 3) * 1cqw);
+    min-width: 8px; min-height: 8px; padding: 0; cursor: pointer;
     background: color-mix(in srgb, var(--pk) 35%, transparent);
     border: 1.5px solid var(--pk); border-radius: 50%;
 }
 .pk-btn.ik { border-radius: 2px; }
 .pk-btn.pole { border-radius: 1px; transform: translate(-50%, -50%) rotate(45deg); }
-.pk-btn.root, .pk-btn.cog { border-radius: 4px; }
+.pk-btn.root, .pk-btn.cog, .pk-btn.board { border-radius: 4px; }
+.pk-btn.labelled {
+    border-radius: 4px; color: #eee; font: 600 clamp(7px, 2.1cqw, 12px)/1 system-ui, sans-serif;
+    white-space: nowrap; overflow: hidden; min-width: 22px; min-height: 11px;
+}
+.pk-btn.board { color: #ccc; }
 .pk-btn:hover { background: color-mix(in srgb, var(--pk) 65%, transparent); z-index: 2; }
-.pk-btn.on { background: #fff; border-color: #fff; box-shadow: 0 0 0 1px #f60; z-index: 3; }
+.pk-btn.on { background: #fff; border-color: #fff; color: #111; box-shadow: 0 0 0 1px #f60; z-index: 3; }
 .pk-btn.idle:not(.on) { opacity: 0.3; }
 .pk-ikfk {
     position: absolute; transform: translate(-50%, -50%); z-index: 4;

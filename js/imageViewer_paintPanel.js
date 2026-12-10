@@ -745,6 +745,11 @@ export const PaintPanelMixin = {
 
     /** Run the workflow picked for *kind*: prepared by the server, queued here, the pictures laid back as layers. */
     async _paintRun(rec, kind, opts) {
+        const allPictures = (out) => {
+            const ims = ((out && out.images) || []).filter((im) => im && im.filename)
+                .map((im) => ({ filename: im.filename, subfolder: im.subfolder || "", type: im.type || "output" }));
+            return ims.length ? ims : null;
+        };
         const ed = rec.editor;
         const t = await this._paintWorkflows();
         const a = t && t.actions && t.actions[kind];
@@ -770,7 +775,7 @@ export const PaintPanelMixin = {
                                                                   workflow: wid, k: Number(opts.k) || 2, graph,
                                                                   tune: (item && item.tune.length && this._paintTune(wid)) || null,
                                                                   box: !!opts.box,
-                                                                  variations: kind === "upscale" ? 1 : Math.max(1, Math.min(4, Number(opts.variations) || 1)) });
+                                                                  variations: (kind === "upscale" || kind === "layers") ? 1 : Math.max(1, Math.min(4, Number(opts.variations) || 1)) });
         } catch (e) {
             rec.genBusy = Math.max(0, (rec.genBusy || 1) - 1);
             if (e.quiet) { over(false, "Not started"); return; }
@@ -813,6 +818,8 @@ export const PaintPanelMixin = {
             for (const w of watches) {
                 w.id = await this._paintQueue(w.graph);
                 const p = this._paintWait(w.id, prep.output, {
+                    // A split answers every layer as one batch: all of the output node's pictures.
+                    pick: kind === "layers" ? allPictures : undefined,
                     start: () => { w.started = true; show(); },
                     node: (nodeId) => { w.started = true; w.node = nodeId; w.value = 0; w.max = 0; show(); },
                     progress: (v, m, nodeId) => { w.started = true; if (nodeId != null) w.node = nodeId; w.value = v; w.max = m; show(); },
@@ -827,6 +834,13 @@ export const PaintPanelMixin = {
                 try { img = await runs[i]; }
                 catch (e) { failed = failed || e; continue; }
                 say({ text: n > 1 ? `Laying in the result (${i + 1} of ${n})` : "Laying in the result", share: null, value: null, max: null, stop: null });
+                if (Array.isArray(img)) {             // the layers of a split, bottom first
+                    for (let j = 0; j < img.length; j++) {
+                        const placed = await postJson("/imageviewer/paint/generate_place", { job: prep.job, image: img[j], n: j });
+                        ops.push(...placed.ops);
+                    }
+                    continue;
+                }
                 const placed = await postJson("/imageviewer/paint/generate_place", { job: prep.job, image: img, n: i });
                 ops.push(...placed.ops);
             }
@@ -1178,6 +1192,9 @@ export const PaintPanelMixin = {
                 + `the result back with ${call('{"op": "add_layer", "file": <result>, "name": "Extended", "mask": "selection", "below": "active"}')}.`,
             edit: `Edit the picture as the prompt says: "${prompt}"${snap.selection ? " (only inside the selection)" : ""}. Use the picture's own size `
                 + `(${snap.w}x${snap.h}), then put the result back with ${call(`{"op": "add_layer", "file": <result>, "name": "Edit", "fit": "cover"${snap.selection ? ', "mask": "selection"' : ""}}`)}.`,
+            layers: `Split the picture into layers${prompt ? ` (${prompt})` : ""} with Nano Banana 3: a clean background plate, then each subject `
+                + `on a full-canvas transparent layer where it stands. Add them bottom first, each with `
+                + `${call('{"op": "add_layer", "file": <layer>, "name": "Background plate" | "Layer N", "x": 0, "y": 0}')}.`,
             upscale: `Upscale ${k}x with detail: run an upscale workflow on the picture, then `
                 + `${call(`{"op": "resize", "scale": ${k}}`, '{"op": "add_layer", "file": <result>, "name": "Upscaled"}')}.`,
         }[kind];

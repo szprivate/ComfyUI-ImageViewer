@@ -33,6 +33,11 @@ except Exception:
     previz = None
 
 try:
+    from . import destutter as destutter_mod
+except Exception:
+    destutter_mod = None
+
+try:
     from . import provenance_write
 except Exception:
     provenance_write = None
@@ -430,11 +435,38 @@ def _format_option_inputs():
                             "imageviewer_formats": fw.QUALITY_FORMATS}),
         "compress_level": ("INT", {"default": fw.COMPRESS_LEVEL_DEFAULT, "min": 0, "max": 9,
                                    "step": 1, "imageviewer_formats": fw.COMPRESS_LEVEL_FORMATS}),
-        # LAST, and it must stay last: a saved workflow holds widget values by
-        # position, so anything new goes after what was there. Shown for a
-        # container that can hold more than one codec (mov); "auto" is the
-        # default every export shares - ProRes for a MOV.
-        "codec": (fw.CODEC_MENU, {"default": fw.AUTO, "imageviewer_formats": fw.CODECS}),
+        # After compression..compress_level, where it always was: a saved workflow
+        # holds widget values by position. Shown for every film format; "auto" is
+        # the default every export shares - ProRes for a MOV, H.264 for an MP4.
+        # `imageviewer_available` says which this install can write (the JS
+        # narrows the menu to them), `imageviewer_labels` how they read.
+        "codec": (getattr(fw, "NODE_CODEC_MENU", fw.CODEC_MENU),
+                  {"default": fw.AUTO, "imageviewer_formats": getattr(fw, "NODE_CODECS", fw.CODECS),
+                   "imageviewer_available": _codec_available(fw),
+                   "imageviewer_codec_depths": getattr(fw, "CODEC_DEPTHS", {}),
+                   "imageviewer_codec_alpha": getattr(fw, "CODEC_ALPHA", []),
+                   "tooltip": "The codec of a film. auto: H.264 in an MP4, ProRes 422 in a MOV, VP9 in a WebM."}),
+    }
+
+
+def _codec_available(fw):
+    try:
+        return fw.node_codec_available()
+    except Exception:
+        return {}
+
+
+def _alpha_inputs():
+    """The alpha choice and the mask it can come from, LAST of the node's inputs (after group / label)."""
+    fw = file_writer
+    if fw is None or not hasattr(fw, "ALPHA_MENU"):
+        return {}
+    return {
+        "alpha": (fw.ALPHA_MENU, {"default": fw.ALPHA_AUTO, "imageviewer_formats": fw.ALPHA_FORMATS,
+                                  "imageviewer_codec_alpha": fw.CODEC_ALPHA,
+                                  "tooltip": "Save with an alpha channel. auto: the picture's own alpha, else the "
+                                             "wired mask (white = opaque). For films only ProRes 4444, PNG and VP9 "
+                                             "keep it."}),
     }
 
 
@@ -492,6 +524,81 @@ def _write_provenance(frames, saved, unique_id, prompt, extra_pnginfo):
                                         unique_id, prompt, extra_pnginfo, pid or "")
     except Exception as e:  # noqa: BLE001
         print(f"[ImageViewerSend] provenance not written: {e}")
+
+
+# ── destutter ────────────────────────────────────────────────────────────────
+
+def _destutter_input(input, sensitivity=0.5, max_run=8, method="auto", rebuild=True):
+    """Destutter an IMAGE batch or a VIDEO (destutter.py). Returns
+    (the same kind back - a VIDEO keeps its sound and rate, report dict, the
+    original pictures of the flagged frames as a batch or None).
+
+    Anything else comes back as it is, with report None."""
+    if destutter_mod is None:
+        return input, None, None
+    video = file_writer is not None and file_writer.is_video_input(input)
+    comps = None
+    if video:
+        try:
+            comps = input.get_components()
+            images = comps.images
+        except Exception as e:  # noqa: BLE001
+            print(f"[Destutter] could not read the video: {e}")
+            return input, None, None
+    elif isinstance(input, torch.Tensor) and input.ndim == 4 and input.shape[-1] in (1, 3, 4):
+        images = input
+    else:
+        return input, None, None
+    n = int(images.shape[0])
+    if n < 3:
+        return input, {"frames": n, "flagged": [], "rebuilt": [], "runs": [], "cuts": []}, None
+
+    def get(i):
+        return images[i].detach().cpu().float().numpy()
+
+    swaps, report = destutter_mod.destutter(get, n, sensitivity=sensitivity, max_run=int(max_run),
+                                            method=method, rebuild=rebuild)
+    flagged = None
+    if report.get("flagged"):
+        flagged = torch.stack([images[i].detach().cpu().float() for i in report["flagged"]])
+    print(destutter_mod.report_text(report))
+    if not swaps:
+        return input, report, flagged
+    out = images.clone()
+    for i, f in swaps.items():
+        out[i] = torch.from_numpy(f).to(device=out.device, dtype=out.dtype)
+    if not video:
+        return out, report, flagged
+    try:
+        from comfy_api.latest import InputImpl, Types
+        kwargs = {}
+        try:
+            kwargs["bit_depth"] = input.get_bit_depth()
+        except Exception:
+            pass
+        rebuilt = InputImpl.VideoFromComponents(
+            Types.VideoComponents(images=out, audio=getattr(comps, "audio", None),
+                                  frame_rate=comps.frame_rate), **kwargs)
+        return rebuilt, report, flagged
+    except Exception as e:  # noqa: BLE001
+        print(f"[Destutter] could not rebuild the video ({e}); passing it on unchanged")
+        return input, report, flagged
+
+
+def _destutter_inputs():
+    """Send to Image Viewer's destutter switch, LAST of its widgets (after alpha)."""
+    if destutter_mod is None:
+        return {}
+    return {
+        "destutter": ("BOOLEAN", {"default": False, "tooltip":
+                      "Find frames whose motion stalls (repeated or barely moving, then a jump) "
+                      "and rebuild only those between the good frames around them. The frame "
+                      "count and a video's sound stay as they are."}),
+        "destutter_sensitivity": ("FLOAT", {"default": destutter_mod.SENSITIVITY, "min": 0.0,
+                                            "max": 1.0, "step": 0.05, "tooltip":
+                                            "Higher finds smaller stalls. 0.5 catches repeated "
+                                            "frames and clear stalls."}),
+    }
 
 
 class ImageViewerSend:
@@ -553,6 +660,14 @@ class ImageViewerSend:
                 "label": ("STRING", {"default": "", "tooltip":
                           "What these pictures are, e.g. a character's name. Shown on "
                           "the thumbnail."}),
+                # LAST (2026-12-10), after label: widget values go by position.
+                **_alpha_inputs(),
+                # A socket, no widget: the alpha (or a layer's alpha) for pictures
+                # that come as RGB, e.g. a background remover's matte.
+                "mask": ("MASK", {"tooltip": "The alpha for the pictures (white = opaque, unless alpha says "
+                                             "otherwise). Used when the format keeps alpha."}),
+                # After alpha (2026-12-10): widget values go by position.
+                **_destutter_inputs(),
             },
             "hidden": {
                 "unique_id": "UNIQUE_ID",
@@ -574,12 +689,21 @@ class ImageViewerSend:
              file_format="png", fps=24.0, filename_prefix="ImageViewer",
              is_sequence=False, first_frame_number=1001, padding=4,
              bit_depth="auto", compression="auto", quality=None, compress_level=None,
-             codec="auto", group="", label="", unique_id=None, prompt=None,
+             codec="auto", group="", label="", alpha="auto", mask=None,
+             destutter=False, destutter_sensitivity=0.5, unique_id=None, prompt=None,
              extra_pnginfo=None):
         options = {"bit_depth": bit_depth, "compression": compression,
-                   "quality": quality, "compress_level": compress_level, "codec": codec}
+                   "quality": quality, "compress_level": compress_level, "codec": codec,
+                   "alpha": alpha}
         group = " ".join(str(group or tab_name or "").split())
         safe_label = group.replace(" ", "_") if group else "send"
+
+        # Destutter first, so what is shown, saved and passed on is the mended film.
+        if destutter:
+            try:
+                input, _rep, _bad = _destutter_input(input, sensitivity=destutter_sensitivity)
+            except Exception as e:  # noqa: BLE001
+                print(f"\033[91m[ImageViewerSend] destutter failed: {e}\033[0m")
 
         # A MESH or 3D file opens as a 3D tab, and "save to output" writes it
         # the way core's Save 3D Model does — in file_format when that is a 3D
@@ -610,7 +734,7 @@ class ImageViewerSend:
                     input, save_to_output, filename_prefix, file_format, fps,
                     prompt, extra_pnginfo, options=options,
                     sequence=is_sequence, first_frame=first_frame_number,
-                    padding=padding)
+                    padding=padding, mask=mask)
             except Exception as e:
                 print(f"\033[91m[ImageViewerSend] video input failed: {e}\033[0m")
                 tab_frames = None
@@ -620,7 +744,7 @@ class ImageViewerSend:
                     input, filename_prefix, file_format, fps,
                     prompt, extra_pnginfo,
                     sequence=is_sequence, first_frame=first_frame_number,
-                    padding=padding, options=options)
+                    padding=padding, options=options, mask=mask)
             except Exception as e:
                 print(f"\033[91m[ImageViewerSend] save to output failed: {e}\033[0m")
                 tab_frames = None
@@ -881,6 +1005,47 @@ class ImageViewerBodyPose:
         return {"ui": {"imageviewer_body": [body_pose.hand_over(mhr_pose_data)]}}
 
 
+class ImageViewerDestutter:
+    """Finds stuttering frames in a film and rebuilds only those (destutter.py)."""
+
+    @classmethod
+    def INPUT_TYPES(s):
+        methods = list(destutter_mod.METHODS) if destutter_mod else ["auto"]
+        return {
+            "required": {
+                "input": (IO.ANY, ) if IO is not None else ("IMAGE",),
+                "sensitivity": ("FLOAT", {"default": 0.5, "min": 0.0, "max": 1.0, "step": 0.05,
+                                          "tooltip": "Higher finds smaller stalls. 0.5 catches "
+                                                     "repeated frames and clear stalls."}),
+                "max_run": ("INT", {"default": 8, "min": 1, "max": 64, "step": 1,
+                                    "tooltip": "Longer runs of stalled frames are only reported."}),
+                "method": (methods, {"default": "auto", "tooltip":
+                           "auto: RIFE or FILM when the Frame Interpolation nodes are installed, "
+                           "else optical flow. blend: a plain cross-fade."}),
+                "mode": (["rebuild", "find only"], {"default": "rebuild"}),
+            },
+        }
+
+    RETURN_TYPES = (_ANY, "STRING", "IMAGE")
+    RETURN_NAMES = ("output", "report", "stutter_frames")
+    FUNCTION = "run"
+    CATEGORY = "image/ComfyUI Image Viewer"
+    DESCRIPTION = ("Finds frames of a video or image batch whose motion stalls - repeated, or "
+                   "barely moving before a jump - and rebuilds only those between the good frames "
+                   "before and after them. Frame count and sound stay as they are.")
+
+    def run(self, input, sensitivity=0.5, max_run=8, method="auto", mode="rebuild"):
+        out, rep, bad = _destutter_input(input, sensitivity=sensitivity, max_run=max_run,
+                                         method=method, rebuild=(mode != "find only"))
+        if rep is None:
+            text = "Destutter: the input is not a video or an image batch; passed on unchanged."
+        else:
+            text = destutter_mod.report_text(rep)
+        if bad is None:
+            bad = torch.zeros((1, 64, 64, 3), dtype=torch.float32)
+        return {"ui": {"text": [text]}, "result": (out, text, bad)}
+
+
 # mapping dictionaries for external use (nodes.py imports these)
 
 NODE_CLASS_MAPPINGS = {
@@ -889,6 +1054,7 @@ NODE_CLASS_MAPPINGS = {
     "ImageViewerSAM3Collector": ImageViewerSAM3Collector,
     "ImageViewerScene3D": ImageViewerScene3D,
     "ImageViewerBodyPose": ImageViewerBodyPose,
+    "ImageViewerDestutter": ImageViewerDestutter,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -897,6 +1063,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ImageViewerSAM3Collector": "Image Viewer SAM3 Collector",
     "ImageViewerScene3D": "Image Viewer 3D Scene (Previz)",
     "ImageViewerBodyPose": "Image Viewer Body Pose (from SAM 3D Body)",
+    "ImageViewerDestutter": "Image Viewer Destutter",
 }
 
 # The ids these nodes had before the viewer was renamed (it was "bEpic" until

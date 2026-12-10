@@ -55,7 +55,11 @@ export const SEQUENCE_TOGGLE = "is_sequence";
 export const SEQUENCE_WIDGETS = ["first_frame_number", "padding"];
 // Per-format settings: each is shown only for the formats its definition lists
 // (`imageviewer_formats`), and a menu is narrowed to that format's entries.
-export const FORMAT_OPTION_WIDGETS = ["bit_depth", "compression", "quality", "compress_level", "codec"];
+export const FORMAT_OPTION_WIDGETS = ["bit_depth", "compression", "quality", "compress_level", "codec", "alpha"];
+const CODEC_WIDGET = "codec";
+// Destutter's switch and the sensitivity it shows while on (any input, saving or not).
+export const DESTUTTER_TOGGLE = "destutter";
+export const DESTUTTER_WIDGETS = ["destutter_sensitivity"];
 export const OUTPUT_CFG_WIDGETS = [FORMAT_WIDGET, FPS_WIDGET, "filename_prefix",
                                    SEQUENCE_TOGGLE, ...SEQUENCE_WIDGETS,
                                    ...FORMAT_OPTION_WIDGETS];
@@ -106,6 +110,44 @@ function formatOptionsFromDef(nodeData) {
         if (formats && typeof formats === "object") out[name] = formats;
     }
     return out;
+}
+
+/** What the codec's definition says of the codecs: which this install writes,
+ *  each one's bit depths, and which keep alpha. Empty on an older server. */
+function codecFactsFromDef(nodeData) {
+    const opt = (nodeData && nodeData.input && nodeData.input.optional) || {};
+    const spec = Array.isArray(opt.codec) && opt.codec[1] ? opt.codec[1] : {};
+    return {
+        available: spec.imageviewer_available && typeof spec.imageviewer_available === "object" ? spec.imageviewer_available : null,
+        depths: spec.imageviewer_codec_depths && typeof spec.imageviewer_codec_depths === "object" ? spec.imageviewer_codec_depths : null,
+        alpha: Array.isArray(spec.imageviewer_codec_alpha) ? spec.imageviewer_codec_alpha : null,
+    };
+}
+
+/**
+ * The per-format offer narrowed by the codec, for a film: the codec menu to
+ * what this install writes, the bit depths to the codec's, and alpha only for
+ * a codec that keeps it. *offer* is formatOptionFor's answer. Pure.
+ */
+export function narrowForCodec(name, offer, codecOffer, codecValue, facts) {
+    if (!offer || !facts) return offer;
+    const codecs = Array.isArray(codecOffer) ? codecOffer : [];
+    if (name === CODEC_WIDGET) {
+        if (!facts.available || !Array.isArray(offer)) return offer;
+        const here = offer.filter((c) => facts.available[c] !== false);
+        return here.length ? here : offer;
+    }
+    if (!codecs.length) return offer;                       // a still format
+    const codec = codecs.includes(codecValue) ? codecValue : codecs[0];
+    if (name === "bit_depth" && facts.depths && Array.isArray(offer)) {
+        const d = facts.depths[codec];
+        if (Array.isArray(d)) {
+            const both = offer.filter((v) => d.includes(v));
+            return both.length ? both : null;
+        }
+    }
+    if (name === "alpha" && facts.alpha && !facts.alpha.includes(codec)) return null;
+    return offer;
 }
 
 /** What a per-format setting offers for `format`: a menu's entries, `true` for
@@ -286,6 +328,7 @@ export function registerSendNode(nodeType, nodeData) {
     const videoFormats = videoFormatsFromDef(nodeData);
     const modelFormats = modelFormatsFromDef(nodeData);
     const formatOptions = formatOptionsFromDef(nodeData);
+    const codecFacts = codecFactsFromDef(nodeData);
     const outCount = ((nodeData && nodeData.output) || []).length;
 
     const onNodeCreated = nodeType.prototype.onNodeCreated;
@@ -294,6 +337,7 @@ export function registerSendNode(nodeType, nodeData) {
         this._imageViewerVideoFormats = videoFormats;
         this._imageViewerModelFormats = modelFormats;
         this._imageViewerFormatOptions = formatOptions;
+        this._imageViewerCodecFacts = codecFacts;
         // The node reports its files to ComfyUI (that is how they reach history
         // and the asset list), and that report is also what the frontend draws
         // an inline preview from. The picture belongs in the viewer, so the
@@ -308,6 +352,8 @@ export function registerSendNode(nodeType, nodeData) {
         resyncOnChange(this, OUTPUT_TOGGLE);
         resyncOnChange(this, FORMAT_WIDGET);
         resyncOnChange(this, SEQUENCE_TOGGLE);
+        resyncOnChange(this, CODEC_WIDGET);
+        resyncOnChange(this, DESTUTTER_TOGGLE);
         adoptOldTabName(this);
         this.imageViewerSyncOutputWidgets();
         return r;
@@ -329,6 +375,11 @@ export function registerSendNode(nodeType, nodeData) {
         // A 3D format writes a model: no frame rate, no frame numbering.
         const isModel = isModelFormat(this, fmt && fmt.value);
         const seqOn  = !!(getToolWidget(this, SEQUENCE_TOGGLE) || {}).value;
+        // The codec first: the bit depths and alpha of a film follow it.
+        const codecW = getToolWidget(this, CODEC_WIDGET);
+        const codecOffer = narrowForCodec(CODEC_WIDGET, formatOptionFor(this, CODEC_WIDGET, fmt && fmt.value),
+                                          null, null, this._imageViewerCodecFacts);
+        if (codecW && Array.isArray(codecOffer) && !["auto", ...codecOffer].includes(codecW.value)) codecW.value = "auto";
         for (const name of OUTPUT_CFG_WIDGETS) {
             let show = saving;
             if (name === FPS_WIDGET) show = saving && isVideo;
@@ -336,19 +387,23 @@ export function registerSendNode(nodeType, nodeData) {
             else if (SEQUENCE_WIDGETS.includes(name)) show = saving && !isVideo && !isModel && seqOn;
             else if (FORMAT_OPTION_WIDGETS.includes(name)) {
                 const w = getToolWidget(this, name);
-                const offer = formatOptionFor(this, name, fmt && fmt.value);
+                const offer = narrowForCodec(name, formatOptionFor(this, name, fmt && fmt.value), codecOffer,
+                                             codecW && codecW.value, this._imageViewerCodecFacts);
                 show = saving && !isModel && !!offer;
                 // A menu holds every format's entries; while it is up it lists
                 // this format's only, and a value left over from another format
                 // goes back to "auto". Hidden, it is left alone — the backend
                 // ignores a value the format has no use for.
                 if (show && w && Array.isArray(offer) && w.options) {
-                    w.options.values = ["auto", ...offer];
+                    // alpha's menu has "auto" in its own table's place.
+                    w.options.values = offer.includes("auto") ? offer : ["auto", ...offer];
                     if (!w.options.values.includes(w.value)) w.value = "auto";
                 }
             }
             setWidgetVisible(this, getToolWidget(this, name), show);
         }
+        const destutterOn = !!(getToolWidget(this, DESTUTTER_TOGGLE) || {}).value;
+        for (const name of DESTUTTER_WIDGETS) setWidgetVisible(this, getToolWidget(this, name), destutterOn);
         const sz = this.computeSize();
         this.setSize([Math.max(this.size[0], sz[0]), sz[1]]);
         this.setDirtyCanvas?.(true, true);
@@ -360,6 +415,7 @@ export function registerSendNode(nodeType, nodeData) {
         this._imageViewerVideoFormats = videoFormats;
         this._imageViewerModelFormats = modelFormats;
         this._imageViewerFormatOptions = formatOptions;
+        this._imageViewerCodecFacts = codecFacts;
         // Workflows saved before the tools moved out carry roto_mask / SAM3
         // slots this node no longer has. Litegraph restores whatever was
         // serialized, so drop the extras rather than leave slots that can never
@@ -382,6 +438,8 @@ export function registerSendNode(nodeType, nodeData) {
         resyncOnChange(this, OUTPUT_TOGGLE);
         resyncOnChange(this, FORMAT_WIDGET);
         resyncOnChange(this, SEQUENCE_TOGGLE);
+        resyncOnChange(this, CODEC_WIDGET);
+        resyncOnChange(this, DESTUTTER_TOGGLE);
         adoptOldTabName(this);
         this.imageViewerSyncOutputWidgets?.();
         return r;

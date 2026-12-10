@@ -103,7 +103,8 @@ def _build_format_menu():
             imgs.append(e)
     if not imgs:
         imgs = ["png"]
-    return imgs + VIDEO_EXTS
+    # Layered files are Paint's own writers (paint_io), there with or without OIIO.
+    return imgs + ["psd", "ora"] + VIDEO_EXTS
 
 
 # Computed once at import; drives the INPUT_TYPES dropdown.
@@ -136,7 +137,7 @@ COMPRESS_LEVEL_DEFAULT = 6
 
 
 def _menu(table):
-    """Every entry of a per-format table, once, behind "auto"."""
+    """Every entry of a per-format table, once, behind "auto". Kept in its first order: a menu only grows."""
     out = [AUTO]
     for values in table.values():
         out += [v for v in values if v not in out]
@@ -155,16 +156,91 @@ try:
 except Exception:  # run outside the package
     _export_rules = None
     CODECS = {"mov": ["prores", "h264"]}
-CODEC_MENU = _menu(CODECS)
+
+# ── the node's own codecs, bit depths and alpha (Sebastian 2026-12-10) ──────
+# The node offers more than the export dialogs: every codec PyAV can write into
+# that container. The first of each list is the default ("auto"), the same as
+# the rule's, so a node left on auto writes what it always wrote. A codec this
+# install has no encoder for is still in the menu (a workflow saved on another
+# machine must validate here) - the JS narrows the menu to what is here
+# (`imageviewer_available`), and the writer falls back to the default with a
+# note when it is asked for one that is not.
+NODE_CODECS = {
+    "mp4": ["h264", "h265", "av1"],
+    "mov": ["prores", "prores_proxy", "prores_lt", "prores_hq", "prores_4444", "prores_4444xq",
+            "h264", "h265", "dnxhr", "png"],
+    "webm": ["vp9", "av1"],
+}
+NODE_CODEC_LABELS = {
+    "h264": "H.264", "h265": "H.265 / HEVC", "av1": "AV1", "vp9": "VP9",
+    "prores": "ProRes 422 (by quality)", "prores_proxy": "ProRes 422 Proxy", "prores_lt": "ProRes 422 LT",
+    "prores_hq": "ProRes 422 HQ", "prores_4444": "ProRes 4444", "prores_4444xq": "ProRes 4444 XQ",
+    "dnxhr": "DNxHR HQ / HQX", "png": "PNG (lossless)",
+}
+# Encoders per codec, the first one this PyAV has is used.
+_ENCODERS = {
+    "h264": ("libx264",), "h265": ("libx265",), "av1": ("libsvtav1", "libaom-av1", "librav1e"),
+    "vp9": ("libvpx-vp9",), "dnxhr": ("dnxhd",), "png": ("png",),
+    **{c: ("prores_ks",) for c in ("prores", "prores_proxy", "prores_lt", "prores_hq", "prores_4444", "prores_4444xq")},
+}
+_PRORES_PROFILE = {"prores_proxy": 0, "prores_lt": 1, "prores_hq": 3, "prores_4444": 4, "prores_4444xq": 5}
+# Bit depths per codec ("8" for ProRes would be a lie: it is always 10-bit inside).
+CODEC_DEPTHS = {
+    "h264": ["8", "10"], "h265": ["8", "10", "12"], "av1": ["8", "10"], "vp9": ["8", "10"],
+    "dnxhr": ["8", "10"], "png": ["8", "16"],
+    **{c: ["10"] for c in ("prores", "prores_proxy", "prores_lt", "prores_hq", "prores_4444", "prores_4444xq")},
+}
+# Codecs that keep an alpha channel (VP9's alpha is 8-bit only).
+CODEC_ALPHA = ["prores_4444", "prores_4444xq", "png", "vp9"]
+for _c, _v in (("mp4", ["8", "10", "12"]), ("mov", ["8", "10", "12", "16"]), ("webm", ["8", "10"])):
+    BIT_DEPTHS[_c] = _v
+BIT_DEPTH_MENU = _menu(BIT_DEPTHS)
+NODE_CODEC_MENU = _menu(NODE_CODECS)
+
+# Layered stills: a batch is ONE file, the batch's first picture the bottom
+# layer - the order a layer split answers in (background plate first).
+LAYERED_EXTS = ["psd", "ora"]
+
+# Saving with alpha. "auto" is what saving always did: a picture with four
+# channels keeps them, one with three has none - unless a mask is wired into
+# the node, which then is the alpha (white = opaque, as the background removers
+# and matte nodes hand it over). The other two say which way a mask reads;
+# ComfyUI's own masks (LoadImage's) are white = transparent.
+ALPHA_AUTO, ALPHA_MASK, ALPHA_MASK_INV, ALPHA_NONE = "auto", "from mask (white = opaque)", \
+    "from mask (white = transparent)", "none"
+ALPHA_MENU = [ALPHA_AUTO, ALPHA_MASK, ALPHA_MASK_INV, ALPHA_NONE]
+ALPHA_STILLS = ["png", "tiff", "exr", "webp", "tga", "dpx"] + LAYERED_EXTS
+ALPHA_FORMATS = {e: ALPHA_MENU[1:] for e in ALPHA_STILLS + VIDEO_EXTS}
+
+
+def node_codec_available():
+    """{codec: True | False} - whether this PyAV can write it. Empty when PyAV is missing."""
+    try:
+        import av
+    except Exception:
+        return {}
+    out = {}
+    for codec, encs in _ENCODERS.items():
+        out[codec] = any(_has_encoder(av, e) for e in encs)
+    return out
+
+
+def _has_encoder(av, name):
+    try:
+        av.codec.Codec(name, "w")
+        return True
+    except Exception:
+        return False
 
 
 def formats():
     """What the node offers, as data: its format menu split into stills and films, and the per-format
     tables - for a dialog that saves the way the node saves (Comp's render)."""
     return {
-        "stills": [e for e in FILE_FORMATS if e not in VIDEO_EXTS],
+        # A dialog's writer takes one picture a frame and the rule's codecs: no layered files, no film depths.
+        "stills": [e for e in FILE_FORMATS if e not in VIDEO_EXTS and e not in ("psd", "ora")],
         "videos": [e for e in FILE_FORMATS if e in VIDEO_EXTS],
-        "bit_depths": BIT_DEPTHS, "compressions": COMPRESSIONS, "codecs": CODECS,
+        "bit_depths": {k: v for k, v in BIT_DEPTHS.items() if k not in VIDEO_EXTS}, "compressions": COMPRESSIONS, "codecs": CODECS,
         "quality_formats": QUALITY_FORMATS, "quality_default": QUALITY_DEFAULT,
         "compress_level_formats": COMPRESS_LEVEL_FORMATS, "compress_level_default": COMPRESS_LEVEL_DEFAULT,
         "first_frame_default": 1001, "padding_default": 4,
@@ -172,7 +248,7 @@ def formats():
 
 
 def _video_codec(options, ext):
-    """The codec *ext* is written with: the one picked, else the rule's default."""
+    """The codec *ext* is written with by the plain (imageio) writer: the one picked, else the rule's default."""
     picked = _option(options, "codec", CODECS, ext)
     if picked:
         return picked
@@ -203,13 +279,30 @@ def is_video(file_format):
 
 # ── tensor normalisation ─────────────────────────────────────────────────────
 
+class _NumpyT:
+    """Just enough of a tensor for _to_frames when torch is not there."""
+
+    def __init__(self, a):
+        self.a = a
+        self.ndim, self.shape = a.ndim, a.shape
+
+    def unsqueeze(self, dim):
+        return _NumpyT(np.expand_dims(self.a, dim))
+
+    def numpy(self):
+        return self.a
+
+
 def _to_frames(tensor):
     """Normalise an incoming IMAGE [B,H,W,C] / MASK [B,H,W] (or single-frame
     variants) tensor to a float32 numpy array of shape [B,H,W,C], C in {3,4}.
     Masks become 3-channel grayscale."""
-    if not isinstance(tensor, torch.Tensor):
-        tensor = torch.as_tensor(tensor)
-    t = tensor.detach().cpu().float()
+    if torch is None:                           # a caller with numpy frames (the tests)
+        t = _NumpyT(np.asarray(tensor, np.float32))
+    else:
+        if not isinstance(tensor, torch.Tensor):
+            tensor = torch.as_tensor(tensor)
+        t = tensor.detach().cpu().float()
 
     if t.ndim == 2:            # H,W  (single mask)
         t = t.unsqueeze(0).unsqueeze(-1)          # 1,H,W,1
@@ -451,6 +544,299 @@ def _write_video(frames, path, fps, ext, quality=8, codec=None):
         writer.close()
 
 
+def _crf(codec, q):
+    """The constant-quality number for the node's 1..100 quality (90 = the rule's "high")."""
+    q = max(1, min(100, int(q)))
+    if codec == "h264":
+        return int(round(52 - 0.4 * q))            # 90 -> 16
+    if codec == "h265":
+        return int(round(56 - 0.4 * q))            # 90 -> 20
+    if codec == "vp9":
+        return int(round(62.5 - 0.45 * q))         # 90 -> 22, as _write_video
+    if codec == "av1":
+        return max(0, min(63, int(round(68 - 0.5 * q))))   # 90 -> 23
+    return None
+
+
+DNXHR_MIN = (256, 120)          # DNxHR refuses smaller pictures
+X265_MIN = 64                   # nor is x265 safe below this
+
+
+def video_plan(ext, codec=None, depth=None, alpha=False, quality=90, available=None, size=None):
+    """How the node writes a film when one of its own choices is set:
+    {codec, encoder, pix_fmt, in_fmt, options, depth, alpha, notes}.
+
+    *codec* None / unknown = the container's default; one this PyAV cannot write
+    falls back to the default (a note says so). *depth* "8" / "10" / ... is held
+    to what the codec takes; *alpha* is kept only by a codec that holds it."""
+    ext = (ext or "").lower()
+    offered = NODE_CODECS.get(ext) or []
+    if not offered:
+        raise ValueError(f"not a film format: {ext}")
+    notes = []
+    codec = codec if codec in offered else offered[0]
+    if available is None:
+        available = node_codec_available()
+        if not available:
+            raise RuntimeError("PyAV is not installed")
+    if available and not available.get(codec):
+        notes.append(f"{NODE_CODEC_LABELS.get(codec, codec)} cannot be written here - "
+                     f"wrote {NODE_CODEC_LABELS.get(offered[0], offered[0])} instead")
+        codec = offered[0]
+    if codec == "dnxhr" and size and (size[0] < DNXHR_MIN[0] or size[1] < DNXHR_MIN[1]):
+        notes.append(f"DNxHR takes pictures of {DNXHR_MIN[0]}x{DNXHR_MIN[1]} and up - wrote "
+                     f"{NODE_CODEC_LABELS.get(offered[0], offered[0])} instead")
+        codec = offered[0]
+    if codec == "h265" and size and min(size) < X265_MIN:
+        # x265 corrupts the heap when such a stream is freed (seen with PyAV 19): never risk the server.
+        notes.append(f"H.265 takes pictures of {X265_MIN} pixels a side and up - wrote H.264 instead")
+        codec = "h264"
+    depths = CODEC_DEPTHS.get(codec, ["8"])
+    d = str(depth or "")
+    if d not in depths:
+        if d and d != AUTO:
+            notes.append(f"{NODE_CODEC_LABELS.get(codec, codec)} has no {d}-bit - wrote {depths[0]}-bit")
+        d = depths[0]
+    a = bool(alpha) and codec in CODEC_ALPHA
+    if alpha and not a:
+        notes.append(f"{NODE_CODEC_LABELS.get(codec, codec)} has no alpha - wrote it without")
+    if a and codec == "vp9" and d != "8":
+        notes.append("VP9 keeps alpha at 8 bits only - wrote 8-bit with alpha")
+        d = "8"
+    deep = int(d) > 8
+    opts = {}
+    q = quality if quality is not None else QUALITY_DEFAULT
+    if codec.startswith("prores"):
+        prof = _PRORES_PROFILE.get(codec)
+        if prof is None:                           # plain "prores": the rule's way, by quality
+            prof = 3 if q >= 85 else (2 if q >= 65 else 1)
+        opts["profile"] = str(prof)
+        opts["vendor"] = "apl0"
+        pix = ("yuva444p10le" if a else "yuv444p10le") if prof >= 4 else "yuv422p10le"
+    elif codec == "dnxhr":
+        opts["profile"] = "dnxhr_hqx" if deep else "dnxhr_hq"
+        pix = "yuv422p10le" if deep else "yuv422p"
+    elif codec == "png":
+        pix = ("rgba64be" if a else "rgb48be") if deep else ("rgba" if a else "rgb24")
+    else:
+        crf = _crf(codec, q)
+        if codec == "vp9":
+            opts.update({"crf": str(crf), "b": "0"})
+            pix = "yuva420p" if a else ("yuv420p10le" if deep else "yuv420p")
+        elif codec == "av1":
+            opts["crf"] = str(crf)
+            pix = "yuv420p10le" if deep else "yuv420p"
+        else:
+            opts["crf"] = str(crf)
+            if codec == "h265":
+                opts["x265-params"] = "log-level=error"
+                opts["tag"] = "hvc1"                # what a Mac's players want in mp4 / mov
+                pix = {"10": "yuv420p10le", "12": "yuv420p12le"}.get(d, "yuv420p")
+            else:
+                pix = "yuv420p10le" if deep else "yuv420p"
+    in_fmt = ("rgba64le" if a else "rgb48le") if deep else ("rgba" if a else "rgb24")
+    enc = next((e for e in _ENCODERS[codec] if not available or _encoder_ok(e)), _ENCODERS[codec][0])
+    return {"codec": codec, "encoder": enc, "pix_fmt": pix, "in_fmt": in_fmt, "options": opts,
+            "depth": d, "alpha": a, "notes": notes}
+
+
+def _encoder_ok(name):
+    try:
+        import av
+    except Exception:
+        return False
+    return _has_encoder(av, name)
+
+
+def wants_own_video(options, ext):
+    """True when the node's film choices differ from what saving always did (then PyAV writes it)."""
+    if ext not in VIDEO_EXTS:
+        return False
+    o = options or {}
+    codec = str(o.get("codec") or AUTO)
+    depth = str(o.get("bit_depth") or AUTO)
+    if codec not in (AUTO, NODE_CODECS[ext][0]) and codec in NODE_CODECS[ext]:
+        return True
+    if depth not in (AUTO, "8") and depth in BIT_DEPTHS.get(ext, ()):
+        return True
+    return False
+
+
+def _write_video_av(frames, path, fps, ext, plan, audio=None):
+    """Encode [B,H,W,C] float frames with PyAV by *plan* (:func:`video_plan`); *audio* = ComfyUI's AUDIO
+    ({waveform [1,C,N], sample_rate}) or None. Written beside *path* and moved over at the end."""
+    import av
+    from fractions import Fraction
+    rate = Fraction(float(fps) if fps and fps > 0 else 24.0).limit_denominator(1001)
+    tmp = path + ".part." + ext
+    n, h, w = frames.shape[0], frames.shape[1], frames.shape[2]
+    even = plan["pix_fmt"].startswith(("yuv420", "yuva420", "yuv422"))
+    W, H = (w + w % 2, h + h % 2) if even else (w, h)
+    out = av.open(tmp, "w", format="mov" if ext == "mov" else ("webm" if ext == "webm" else "mp4"))
+    try:
+        opts = dict(plan["options"])
+        tag = opts.pop("tag", None)
+        vs = out.add_stream(plan["encoder"], rate=rate, options=opts)
+        vs.width, vs.height, vs.pix_fmt = W, H, plan["pix_fmt"]
+        if tag:
+            # On the codec context: set on the stream, PyAV 14..19 writes past its buffer.
+            try:
+                vs.codec_context.codec_tag = tag
+            except Exception:
+                pass
+        if plan["alpha"] and plan["codec"] == "vp9":
+            vs.metadata["alpha_mode"] = "1"
+        astream = None
+        if audio is not None:
+            astream, samples, sr = _audio_stream(out, audio, ext)
+        nch = 4 if plan["alpha"] else 3
+        deep = plan["in_fmt"] in ("rgb48le", "rgba64le")
+        for i in range(n):
+            f = frames[i]
+            if f.shape[-1] < nch:                  # alpha asked for, the picture has none: opaque
+                f = np.concatenate([f[..., :3], np.ones(f.shape[:2] + (1,), np.float32)], -1)
+            f = np.clip(f[..., :nch], 0, 1)
+            arr = (f * 65535 + 0.5).astype(np.uint16) if deep else (f * 255 + 0.5).astype(np.uint8)
+            if (W, H) != (w, h):
+                arr = np.pad(arr, ((0, H - h), (0, W - w), (0, 0)), mode="edge")
+            vf = av.VideoFrame.from_ndarray(np.ascontiguousarray(arr), format=plan["in_fmt"])
+            vf = vf.reformat(format=plan["pix_fmt"])
+            vf.pts = i
+            for p in vs.encode(vf):
+                out.mux(p)
+        for p in vs.encode(None):
+            out.mux(p)
+        if astream is not None:
+            _audio_write(av, out, astream, samples, sr)
+        out.close()
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            out.close()
+        except Exception:
+            pass
+        raise
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def _audio_samples(audio):
+    """(float32 [C, N], sample rate) of ComfyUI's AUDIO, or None."""
+    try:
+        wave = audio["waveform"]
+        sr = int(audio["sample_rate"])
+        arr = wave.detach().cpu().float().numpy() if hasattr(wave, "detach") else np.asarray(wave, np.float32)
+        if arr.ndim == 3:
+            arr = arr[0]
+        if arr.ndim == 1:
+            arr = arr[None]
+        return np.ascontiguousarray(np.clip(arr[:2], -1, 1), np.float32), sr
+    except Exception:
+        return None
+
+
+def _audio_stream(out, audio, ext):
+    got = _audio_samples(audio)
+    if got is None:
+        return None, None, None
+    samples, sr = got
+    codec = {"mov": "pcm_s16le", "webm": "libopus", "mp4": "aac"}[ext]
+    if codec == "libopus":
+        sr_out = 48000
+    else:
+        sr_out = sr
+    st = out.add_stream(codec, rate=sr_out)
+    st.layout = "stereo" if samples.shape[0] > 1 else "mono"
+    return st, samples, sr
+
+
+def _audio_write(av, out, st, samples, sr):
+    layout = "stereo" if samples.shape[0] > 1 else "mono"
+    frame = av.AudioFrame.from_ndarray(samples.reshape(1, -1) if samples.shape[0] == 1 else samples,
+                                       format="fltp", layout=layout)
+    frame.sample_rate = sr
+    resampler = av.AudioResampler(format=st.format.name, layout=layout, rate=st.rate)
+    for rf in resampler.resample(frame):
+        for p in st.encode(rf):
+            out.mux(p)
+    for rf in resampler.resample(None):
+        for p in st.encode(rf):
+            out.mux(p)
+    for p in st.encode(None):
+        out.mux(p)
+
+
+# ── alpha and layered files ──────────────────────────────────────────────────
+
+def alpha_mode(options, ext):
+    """The alpha choice for *ext*: one of ALPHA_MENU ("auto" when the format has none or nothing was picked)."""
+    v = str((options or {}).get("alpha") or ALPHA_AUTO)
+    return v if v in ALPHA_FORMATS.get(ext, ()) else ALPHA_AUTO
+
+
+def _mask_frames(mask, n, h, w):
+    """ComfyUI's MASK as float [n, h, w] (the last one held, resized when the size differs), or None."""
+    if mask is None:
+        return None
+    t = mask
+    if torch is not None and isinstance(t, torch.Tensor):
+        t = t.detach().cpu().float().numpy()
+    m = np.asarray(t, np.float32)
+    if m.ndim == 2:
+        m = m[None]
+    if m.ndim == 4:
+        m = m[..., 0]
+    if m.shape[1:] != (h, w):
+        from PIL import Image
+        m = np.stack([np.asarray(Image.fromarray(x).resize((w, h), Image.BILINEAR), np.float32) for x in m])
+    if m.shape[0] < n:
+        m = np.concatenate([m, np.repeat(m[-1:], n - m.shape[0], 0)])
+    return np.clip(m[:n], 0, 1)
+
+
+def apply_alpha(frames, mode, mask, ext):
+    """*frames* [B,H,W,C] with the alpha *mode* asks for: four channels, three, or as they came."""
+    n, h, w = frames.shape[:3]
+    m = _mask_frames(mask, n, h, w)
+    if mode == ALPHA_NONE:
+        return frames[..., :3]
+    if mode == ALPHA_AUTO:
+        if frames.shape[-1] == 4 or m is None:
+            return frames
+        mode = ALPHA_MASK
+    if m is None:
+        print("[ImageViewerSend] alpha from a mask was asked for, but no mask is wired in - "
+              "kept the picture's own alpha")
+        return frames
+    a = (1.0 - m) if mode == ALPHA_MASK_INV else m
+    rgb = np.array(frames[..., :3], np.float32)
+    if ext == "exr":
+        rgb = rgb * a[..., None]               # an EXR's colour is premultiplied by its alpha
+    return np.concatenate([rgb, a[..., None]], -1)
+
+
+def write_layered(frames, path, ext, names=None):
+    """A batch as ONE layered .psd / .ora: the first picture the bottom layer. Returns the notes."""
+    from . import paint_io as P
+    n, h, w = frames.shape[:3]
+    doc = P.PaintDoc(w, h, os.path.splitext(os.path.basename(path))[0])
+    for i in range(n):
+        f = frames[i]
+        if f.shape[-1] == 3:
+            f = np.concatenate([f, np.ones(f.shape[:2] + (1,), np.float32)], -1)
+        px = (np.clip(f, 0, 1) * 255 + 0.5).astype(np.uint8)
+        name = (names[i] if names and i < len(names) else None) or ("Background" if i == 0 and n > 1 else f"Layer {i}")
+        doc.add_pixel_layer(px, name)
+    if ext == "psd":
+        return P.write_psd(path, doc) or []
+    P.write_ora(path, doc)
+    return []
+
+
 def _temp_png_path(tag, kind):
     tmp = folder_paths.get_temp_directory()
     os.makedirs(tmp, exist_ok=True)
@@ -690,7 +1076,7 @@ def is_video_input(obj):
 
 def write_video_input(video_obj, save_to_output, filename_prefix, file_format, fps,
                       prompt=None, extra_pnginfo=None, options=None,
-                      sequence=False, first_frame=1001, padding=4):
+                      sequence=False, first_frame=1001, padding=4, mask=None):
     """Handle a ComfyUI VIDEO input: always produce a viewer-playable file, and
     persist it to ./output when the toggle is on. Returns (saved_paths,
     viewer_frames). mp4 targets use the video's own encoder (keeps audio); other
@@ -707,7 +1093,10 @@ def write_video_input(video_obj, save_to_output, filename_prefix, file_format, f
 
     # Native mp4 path (preserves audio): used when just previewing (toggle off)
     # or when the requested output format is mp4.
-    if (not save_to_output) or ext == "mp4":
+    # A codec, a bit depth or an alpha of the node's own is written frame by frame (with the sound) below.
+    plain_mp4 = ext == "mp4" and not wants_own_video(options, ext) and mask is None \
+        and alpha_mode(options, ext) == ALPHA_AUTO
+    if (not save_to_output) or plain_mp4:
         if save_to_output:
             try:
                 w, h = video_obj.get_dimensions()
@@ -754,21 +1143,25 @@ def write_video_input(video_obj, save_to_output, filename_prefix, file_format, f
               f"video {path} ({frames} frames @ {rate} fps)")
         return saved, [vframe]
 
-    # Non-mp4 output format: extract frames and route through the image/video
-    # writer (audio is dropped for these formats).
-    images = video_obj.get_components().images
+    # Another format, or the node's own film choices: extract the frames and
+    # route them through the image / film writer.
+    comps = video_obj.get_components()
+    images = comps.images
     # The sequence settings apply here as they do to plain frames: a clip saved
-    # in a still format is an image sequence either way.
+    # in a still format is an image sequence either way. A film keeps its sound
+    # when PyAV writes it (the node's own codecs).
+    audio = getattr(comps, "audio", None) if is_video(ext) else None
     return write_output(images, filename_prefix, ext, rate, prompt, extra_pnginfo,
                         sequence=sequence, first_frame=first_frame, padding=padding,
-                        options=options)
+                        options=options, mask=mask, audio=audio)
 
 
 # ── public entry point ───────────────────────────────────────────────────────
 
 def write_output(tensor, filename_prefix, file_format, fps,
                  prompt=None, extra_pnginfo=None,
-                 sequence=False, first_frame=1001, padding=4, options=None):
+                 sequence=False, first_frame=1001, padding=4, options=None,
+                 mask=None, audio=None):
     """Persist `tensor` to the ComfyUI output directory in `file_format`.
 
     Returns (saved_paths, viewer_frames): `saved_paths` are the files written to
@@ -789,7 +1182,15 @@ def write_output(tensor, filename_prefix, file_format, fps,
     `prefix_v002.1001.ext`.
 
     `options` are the per-format settings — bit_depth, compression, quality,
-    compress_level; one that the format has no use for is ignored."""
+    compress_level, codec, alpha; one that the format has no use for is ignored.
+
+    `mask` (ComfyUI's MASK) is the alpha where `options["alpha"]` asks for it,
+    or on "auto" when the picture has no alpha of its own. `audio` (ComfyUI's
+    AUDIO) goes into a film written by PyAV (a VIDEO input's sound).
+
+    A .psd / .ora holds the whole batch as layers, the first picture at the
+    bottom: one file per run, shown by a picture of how it looks and opened in
+    Paint from the History."""
     if tensor is None:
         return [], []
     if folder_paths is None:
@@ -806,13 +1207,57 @@ def write_output(tensor, filename_prefix, file_format, fps,
 
     saved, viewer_frames = [], []
 
+    if ext in LAYERED_EXTS:
+        frames = apply_alpha(frames, alpha_mode(options, ext), mask, ext)
+        file = f"{filename}_{counter:05}_.{ext}"
+        path = os.path.join(full_folder, file)
+        for note in write_layered(frames, path, ext):
+            print(f"[ImageViewerSend] {note}")
+        saved.append(path)
+        frame = {"path": path, "type": "output"}
+        try:
+            from . import paint_io
+            prev = paint_io.preview_png(path, folder_paths.get_temp_directory())
+            frame = {"path": prev, "type": "temp", "name": file, "paint": path, "external": True}
+        except Exception as e:
+            print(f"[ImageViewerSend] no picture of {file}: {e}")
+        print(f"[ImageViewerSend] wrote {path} ({n} layer{'s' if n != 1 else ''})")
+        return saved, [frame]
+
     if is_video(ext):
         file = f"{filename}_{counter:05}_.{ext}"
         path = os.path.join(full_folder, file)
         quality = _int_option(options, "quality", QUALITY_FORMATS, ext, 1, 100)
-        _write_video(frames, path, fps, ext,
-                     quality / 10.0 if quality is not None else 8,
-                     codec=_video_codec(options, ext))
+        am = alpha_mode(options, ext)
+        vframes = apply_alpha(frames, am, mask, ext) if (am != ALPHA_AUTO or mask is not None) else frames
+        want_alpha = vframes.shape[-1] == 4 and am != ALPHA_NONE
+        codec = _option(options, "codec", NODE_CODECS, ext)
+        own = wants_own_video(options, ext) or audio is not None or (
+            want_alpha and (codec or NODE_CODECS[ext][0]) in CODEC_ALPHA)
+        plan = None
+        if own:
+            try:
+                plan = video_plan(ext, codec, _option(options, "bit_depth", BIT_DEPTHS, ext),
+                                  want_alpha, quality if quality is not None else QUALITY_DEFAULT,
+                                  size=(w, h))
+            except Exception as e:      # PyAV missing: the old writer, the old way
+                print(f"[ImageViewerSend] PyAV cannot write this film ({e}) - writing it the plain way")
+        if plan is not None:
+            for note in plan["notes"]:
+                if am == ALPHA_AUTO and "alpha" in note:
+                    continue                # alpha was not asked for, only there
+                print(f"\033[93m[ImageViewerSend] {note}\033[0m")
+            try:
+                _write_video_av(vframes, path, fps, ext, plan, audio=audio)
+            except Exception as e:
+                if audio is None:
+                    raise
+                print(f"\033[93m[ImageViewerSend] the sound could not go in ({e}) - wrote the film without it\033[0m")
+                _write_video_av(vframes, path, fps, ext, plan)
+        else:
+            _write_video(frames, path, fps, ext,
+                         quality / 10.0 if quality is not None else 8,
+                         codec=_video_codec(options, ext))
         saved.append(path)
         # Companion PNG (same name) carrying the ComfyUI workflow, reused as the
         # history thumbnail — a video container can't hold ComfyUI's metadata.
@@ -833,6 +1278,8 @@ def write_output(tensor, filename_prefix, file_format, fps,
         })
         print(f"[ImageViewerSend] wrote {path} (+ workflow PNG, {n} frames @ {viewer_frames[0]['fps']} fps)")
     else:
+        if ext in ALPHA_STILLS:
+            frames = apply_alpha(frames, alpha_mode(options, ext), mask, ext)
         pad = max(1, min(9, int(padding or 4)))
         start = max(0, int(first_frame or 0))
         for i in range(n):

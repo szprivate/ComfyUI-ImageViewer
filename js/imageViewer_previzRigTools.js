@@ -42,7 +42,8 @@ export function pickAutorigEngine(tools, remembered) {
     if (remembered && AUTORIG_ENGINES[remembered] && ready(remembered)) return remembered;
     if (ready("skintokens")) return "skintokens";
     if (ready("unirig")) return "unirig";
-    return remembered && AUTORIG_ENGINES[remembered] ? remembered : "unirig";
+    const can = (e) => !(tools && tools[e] && tools[e].unsupported);
+    return remembered && AUTORIG_ENGINES[remembered] && can(remembered) ? remembered : "unirig";
 }
 
 function rememberedEngine() {
@@ -208,7 +209,7 @@ export const PrevizRigToolsMixin = {
     async previzRigInstallDialog(tools = null, need = null, then = null) {
         tools = tools || await this._previzRigTools();
         if (!tools.install) { notice("warn", "The character tools cannot be installed from here", "The viewer could not ask the server."); return; }
-        const missing = ["unirig", "skintokens", "kimodo", "posetrack"].filter((t) => tools[t] && !tools[t].ready);
+        const missing = ["unirig", "skintokens", "kimodo", "posetrack"].filter((t) => tools[t] && !tools[t].ready && !tools[t].unsupported);
         let folder, both, token, cmdBox, psBox;
         const NAMES = { unirig: "auto-rigging (UniRig)", skintokens: "auto-rigging (SkinTokens, 14 GB GPU)",
             kimodo: "AI motion (Kimodo)", posetrack: "motion from video (MediaPipe pose)" };
@@ -357,7 +358,11 @@ export const PrevizRigToolsMixin = {
                 engine = el("select", "rd-in rig-engine");
                 for (const [value, e] of Object.entries(AUTORIG_ENGINES)) {
                     const ready = tools[value] && tools[value].ready;
-                    const o = Object.assign(el("option"), { value, textContent: ready ? e.label : `${e.label} (not set up: choose it to set it up)` });
+                    // SkinTokens needs CUDA: greyed out on a Mac or a machine without an NVIDIA GPU (Sebastian 2026-12-09).
+                    const unsupported = !!(tools[value] && tools[value].unsupported);
+                    const o = Object.assign(el("option"), { value, disabled: unsupported,
+                        title: unsupported ? tools[value].why : "",
+                        textContent: unsupported ? `${e.label} (needs an NVIDIA GPU)` : ready ? e.label : `${e.label} (not set up: choose it to set it up)` });
                     engine.append(o);
                 }
                 engine.value = first;
@@ -424,6 +429,8 @@ export const PrevizRigToolsMixin = {
         if (!model) return { ok: false, message: "no such model" };
         if (!engine) engine = pickAutorigEngine(await this._previzRigTools(), rememberedEngine());
         if (!AUTORIG_ENGINES[engine]) return { ok: false, message: `engine is ${Object.keys(AUTORIG_ENGINES).join(" or ")}` };
+        const status = (await this._previzRigTools())[engine];
+        if (status && status.unsupported) return { ok: false, message: status.why };
         if (keepSkeleton && engine !== "skintokens") return { ok: false, message: "only SkinTokens keeps the model's own skeleton" };
         if (keepSkeleton && !this.previzHasSkeleton(modelId)) return { ok: false, message: "the model has no skeleton to keep" };
         const job = await this._previzRigJob("/imageviewer/rig/autorig",

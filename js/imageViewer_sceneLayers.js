@@ -332,86 +332,8 @@ export function setsWithin(scene, ids) {
 }
 
 // ── Character picker ─────────────────────────────────────────────────────────
-
-const _mul = (a, b) => {
-    const o = new Array(16);
-    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
-        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
-    }
-    return o;
-};
-const _I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-
-/**
- * Where a character's controls go on its picker: one button per control, laid
- * out from where the control sits at rest, seen from the front (the character
- * facing you, its left on your right) or from its left side. Answers
- * { buttons: [{ id, name, type, side, role, x, y, r, color }], aspect } with
- * x and y in 0..1 (y down) and r a radius in the same units as x.
- */
-export function pickerLayout(scene, modelId, view = "front") {
-    const items = (scene && scene.items) || [];
-    const ctrls = items.filter((it) => it.kind === "control" && it.control && it.control.model === modelId);
-    if (!ctrls.length) return { buttons: [], limbs: [], aspect: 1 };
-    const byId = new Map(ctrls.map((c) => [c.id, c]));
-    const world = new Map();
-    const at = (c, depth = 0) => {
-        if (world.has(c.id)) return world.get(c.id);
-        const parent = c.parent && byId.get(c.parent);
-        const up = parent && depth < 256 ? at(parent, depth + 1) : _I;
-        const m = _mul(up, Array.isArray(c.rest) && c.rest.length === 16 ? c.rest : _I);
-        world.set(c.id, m);
-        return m;
-    };
-    const raw = ctrls.map((c) => {
-        const m = at(c);
-        const p = [m[12], m[13], m[14]];
-        const sh = c.control.shape || {};
-        return {
-            id: c.id, name: c.name, type: c.control.type, side: c.control.side || "C", role: c.control.role || null,
-            u: view === "side" ? -p[2] : p[0], v: p[1],
-            size: Number(sh.size) || 0.05, color: typeof sh.color === "string" ? sh.color : "#ffd24d",
-        };
-    });
-    const us = raw.map((b) => b.u), vs = raw.map((b) => b.v);
-    let minU = Math.min(...us), maxU = Math.max(...us), minV = Math.min(...vs), maxV = Math.max(...vs);
-    const height = Math.max(1e-6, maxV - minV, maxU - minU);
-    const pad = height * 0.08;
-    minU -= pad; maxU += pad; minV -= pad; maxV += pad;
-    const w = Math.max(1e-6, maxU - minU), h = Math.max(1e-6, maxV - minV);
-    const span = Math.max(w, h);
-    // Buttons big enough to hit, small enough to keep apart: the shape's size,
-    // held between a floor and a ceiling of the picture.
-    const radius = (b) => {
-        const want = b.type === "root" ? 0.06 : b.type === "cog" ? 0.05 : b.type === "ik" ? 0.035
-            : b.type === "pole" ? 0.022 : Math.min(0.03, Math.max(0.014, (b.size / span) * 0.35));
-        return want * (span / w);
-    };
-    const buttons = raw.map((b) => ({
-        id: b.id, name: b.name, type: b.type, side: b.side, role: b.role, color: b.color,
-        x: (b.u - minU) / w, y: 1 - (b.v - minV) / h, r: radius(b),
-    }));
-    // The root sits under the feet rather than on top of the COG.
-    for (const b of buttons) if (b.type === "root") b.y = Math.min(0.97, Math.max(b.y, 0.95));
-    // An IK control sits where its hand or foot is, on top of that FK button:
-    // seen from the front it moves out to the side, beside it. Each limb also
-    // gets an IK / FK switch (`limbs`) beside its IK button, on the side
-    // towards the middle (under a hand, over a foot), so it stays inside.
-    const aspect = w / h;
-    const cogB = buttons.find((b) => b.type === "cog");
-    const mid = cogB ? cogB.x : 0.5;
-    const limbs = [];
-    for (const b of buttons) {
-        if (b.type !== "ik") continue;
-        if (view === "front") {
-            const out = b.x >= mid ? 1 : -1;
-            b.x = Math.min(0.98, Math.max(0.02, b.x + out * b.r * 2.6));
-        }
-        limbs.push({ ik: b.id, side: b.side, role: b.role, x: b.x,
-                     y: b.y + (b.y < 0.5 ? 1 : -1) * Math.max(b.r * aspect * 2.2, 0.06) });
-    }
-    return { buttons, limbs, aspect };
-}
+// The layout is its own module now (body, hands, face, groups); kept here under its old name.
+export { pickerLayout } from "./imageViewer_pickerLayout.js";
 
 // ── References ───────────────────────────────────────────────────────────────
 
