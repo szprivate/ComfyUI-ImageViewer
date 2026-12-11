@@ -490,6 +490,17 @@ option { text-align: left; }
     text-align: left;
 }
 .param-row { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+/* A node whose rows come in groups (Send to Image Viewer; imageViewer_paramGroups.js): a heading that
+   folds, the rows under it. The Save heading names where the node saves in the workflow's shot. */
+.param-group { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.param-group + .param-group { border-top: 1px solid #333; padding-top: 6px; }
+.param-group-head { display: flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; color: #aaa; font-size: 11px; letter-spacing: 0.02em; min-width: 0; }
+.param-group-head:hover { color: #ddd; }
+.param-group-title { flex-shrink: 0; }
+.param-group-note { margin-left: 4px; color: #6a8; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.param-group.folded .cb-chev { transform: rotate(-90deg); }
+.param-group.folded .param-group-body { display: none; }
+.param-group-body { display: flex; flex-direction: column; gap: 10px; padding-left: 4px; }
 .param-label { font-size: 11px; color: #888; }
 /* The padlock on each row (imageViewer_paramLocks.js): faint until hovered, orange when locked. */
 .param-label { display: flex; align-items: center; gap: 2px; }

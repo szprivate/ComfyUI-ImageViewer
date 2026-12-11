@@ -12,6 +12,7 @@ import { app } from "../../scripts/app.js";
 import { isParamLocked } from "./imageViewer_paramLocks.js";
 import * as S from "./imageViewer_scene3d.js";
 import { autoSizeTextarea } from "./imageViewer_paramAutoSize.js";
+import { groupParamRows, syncParamGroupNotes } from "./imageViewer_paramGroups.js";
 
 /** The input element for one widget; `apply(name, value)` writes the value where this view wants it. */
 export function buildParamInput(w, node, isConnected, apply, doc, contentEl) {
@@ -154,7 +155,12 @@ export function createParamsInstance(v, host, st, saved, id) {
     }
 
     function targetKey(m) {
-        if (m === "node") return "node:" + (nodeTarget() || "");
+        if (m === "node") {
+            // A node that shows and hides its rows (Send to Image Viewer) builds them again when it does.
+            const id = nodeTarget() || "";
+            const n = id && app.graph ? app.graph.getNodeById(id) : null;
+            return "node:" + id + ":" + ((n && n._imageViewerWidgetsRev) || 0);
+        }
         if (m === "cb") return "cb:" + (st.locked ? (st.pin.itemId || "") : (v.previzSelectedIds() || []).join(","));
         if (m === "comp") {
             const ed = compEditor();
@@ -190,7 +196,7 @@ export function createParamsInstance(v, host, st, saved, id) {
             return;
         }
         title.textContent = node.title || node.type;
-        const frag = doc.createDocumentFragment();
+        const rows = [];
         (node.widgets || []).forEach(w => {
             if (w.type === "button" || w.hidden) return;
             const row = doc.createElement("div");
@@ -229,9 +235,9 @@ export function createParamsInstance(v, host, st, saved, id) {
                 } catch (e) { /* ResizeObserver unavailable */ }
             }
             row.appendChild(input);
-            frag.appendChild(row);
+            rows.push([w.name, row]);
         });
-        content.appendChild(frag);
+        content.appendChild(groupParamRows(node, rows, doc));
     }
 
     // ── The Channel Box, through a context of this instance's ────────────────
@@ -304,6 +310,7 @@ export function createParamsInstance(v, host, st, saved, id) {
     function tick() {
         const m = currentMode();
         const key = targetKey(m);
+        if (m === "node" && st.nodeId && app.graph) syncParamGroupNotes(content, app.graph.getNodeById(st.nodeId));
         if (m === st.mode && key === st.targetKey) return;
         st.targetKey = key;
         rebuild();

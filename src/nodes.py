@@ -42,6 +42,11 @@ try:
 except Exception:
     provenance_write = None
 
+try:
+    from . import save_context
+except Exception:
+    save_context = None
+
 
 _ANY = IO.ANY if IO is not None else "IMAGE"
 
@@ -595,6 +600,26 @@ def _destutter_input(input, sensitivity=0.5, max_run=8, method="auto", rebuild=T
         return input, report, flagged
 
 
+def _context_inputs():
+    """Saving into the shot an AYON / agentY context node names (2026-12-11), LAST of the
+    node's widgets (after destutter): widget values go by position. The page shows them only
+    while the workflow has such a node; then they stand in for filename_prefix."""
+    if save_context is None:
+        return {}
+    return {
+        "save_in_context": ("BOOLEAN", {"default": True, "tooltip":
+                            "With an AYON or agentY context node in the workflow, save into that shot's "
+                            "folders (path, version and suffix below) instead of filename_prefix."}),
+        "path_key": (save_context.KEY_CHOICES, {"default": "auto", "tooltip":
+                     "Which of the shot's folders: root, images, videos or mattes. auto: videos for a "
+                     "film, images for everything else."}),
+        "version": ("INT", {"default": 1, "min": 1, "max": 999, "tooltip":
+                    "The v### in the folder and the file name. Raised by itself when an image "
+                    "sequence of that version is already there."}),
+        "suffix": ("STRING", {"default": "", "tooltip": "Added after <shot>_v###_ in the file name."}),
+    }
+
+
 def _destutter_inputs():
     """Send to Image Viewer's destutter switch, LAST of its widgets (after alpha)."""
     if destutter_mod is None:
@@ -609,6 +634,21 @@ def _destutter_inputs():
                                             "Higher finds smaller stalls. 0.5 catches repeated "
                                             "frames and clear stalls."}),
     }
+
+
+def _context_prefix(filename_prefix, prompt, on, path_key, version, suffix, file_format, sequence):
+    """filename_prefix, or the shot's path when the prompt names a context and saving into it
+    is on (save_context.py)."""
+    if save_context is None or not on:
+        return filename_prefix
+    ctx = save_context.find(prompt)
+    if not ctx:
+        return filename_prefix
+    film = str(file_format or "").lower() in _VIDEO_FORMATS
+    out = save_context.prefix_for(ctx, path_key, version, suffix, film=film,
+                                  sequence=bool(sequence) and not film)
+    print(f"[ImageViewerSend] saving into the {ctx['source']} context {ctx['folder']}: {out}")
+    return out or filename_prefix
 
 
 class ImageViewerSend:
@@ -678,6 +718,8 @@ class ImageViewerSend:
                                              "otherwise). Used when the format keeps alpha."}),
                 # After alpha (2026-12-10): widget values go by position.
                 **_destutter_inputs(),
+                # After destutter (2026-12-11): widget values go by position.
+                **_context_inputs(),
             },
             "hidden": {
                 "unique_id": "UNIQUE_ID",
@@ -700,13 +742,16 @@ class ImageViewerSend:
              is_sequence=False, first_frame_number=1001, padding=4,
              bit_depth="auto", compression="auto", quality=None, compress_level=None,
              codec="auto", group="", label="", alpha="auto", mask=None,
-             destutter=False, destutter_sensitivity=0.5, unique_id=None, prompt=None,
+             destutter=False, destutter_sensitivity=0.5, save_in_context=True,
+             path_key="auto", version=1, suffix="", unique_id=None, prompt=None,
              extra_pnginfo=None):
         options = {"bit_depth": bit_depth, "compression": compression,
                    "quality": quality, "compress_level": compress_level, "codec": codec,
                    "alpha": alpha}
         group = " ".join(str(group or tab_name or "").split())
         safe_label = group.replace(" ", "_") if group else "send"
+        filename_prefix = _context_prefix(filename_prefix, prompt, save_in_context, path_key,
+                                          version, suffix, file_format, is_sequence)
 
         # Destutter first, so what is shown, saved and passed on is the mended film.
         if destutter:

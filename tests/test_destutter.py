@@ -260,7 +260,10 @@ class NodeAdapter(unittest.TestCase):
         self.assertIn("ImageViewerDestutter", N.NODE_CLASS_MAPPINGS)
         spec = N.ImageViewerSend.INPUT_TYPES()["optional"]
         keys = list(spec)
-        self.assertEqual(keys[-2:], ["destutter", "destutter_sensitivity"])
+        i = keys.index("destutter")
+        self.assertEqual(keys[i:i + 2], ["destutter", "destutter_sensitivity"])
+        # Saving into the workflow's shot came after (2026-12-11): widget values go by position.
+        self.assertEqual(keys[-4:], ["save_in_context", "path_key", "version", "suffix"])
 
 
 if __name__ == "__main__":

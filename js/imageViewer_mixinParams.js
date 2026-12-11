@@ -6,6 +6,7 @@ import { app } from "../../scripts/app.js";
 import { isParamLocked } from "./imageViewer_paramLocks.js";
 import { createParamsInstance, buildParamInput } from "./imageViewer_paramsInstance.js";
 import { autoSizeTextarea } from "./imageViewer_paramAutoSize.js";
+import { groupParamRows, syncParamGroupNotes } from "./imageViewer_paramGroups.js";
 
 export const ParamsMixin = {
 
@@ -180,7 +181,10 @@ export const ParamsMixin = {
                     this.updateParamsPanel(true);
                 } else if (ids.length !== prevCount) {
                     this.updateParamsHeader();
+                } else if (this._paramsRevChanged(nodeId)) {
+                    this.updateParamsPanel(true);
                 }
+                this._paramsNotesSync(nodeId);
 
                 return;
             }
@@ -195,11 +199,28 @@ export const ParamsMixin = {
                 this.updateParamsPanel(true);
             } else if (ids.length !== prevCount) {
                 this.updateParamsHeader();
+            } else if (this._paramsRevChanged(nodeId)) {
+                this.updateParamsPanel(true);
             }
+            this._paramsNotesSync(nodeId);
         };
         requestAnimationFrame(tick);
         // Expose a way to stop the monitor if ever needed
         this._stopParamMonitor = () => { running = false; };
+    },
+
+    /** A node that shows and hides its rows (Send to Image Viewer) counts each change in
+     *  `_imageViewerWidgetsRev`; the panel builds its rows again when it moved. */
+    _paramsRevChanged(nodeId) {
+        const node = app.graph ? app.graph.getNodeById(nodeId) : null;
+        const rev = (node && node._imageViewerWidgetsRev) || 0;
+        return rev !== (this._paramsRev || 0);
+    },
+
+    /** The Save heading's "where it saves" note, kept current (imageViewer_paramGroups.js). */
+    _paramsNotesSync(nodeId) {
+        const node = app.graph ? app.graph.getNodeById(nodeId) : null;
+        if (node) syncParamGroupNotes(this.paramsContent, node);
     },
 
     // ── Panel rebuild ────────────────────────────────────────────────────────
@@ -215,7 +236,8 @@ export const ParamsMixin = {
         try { this.paramResizeObservers.forEach(o => o.disconnect()); } catch (e) {}
         this.paramResizeObservers = [];
 
-        const frag = document.createDocumentFragment();
+        this._paramsRev = node._imageViewerWidgetsRev || 0;
+        const rows = [];
         if (node.widgets) {
             node.widgets.forEach(w => {
                 // Hidden ones too, as on the canvas: a Roto / SAM3 node's stores
@@ -269,9 +291,10 @@ export const ParamsMixin = {
                 }
 
                 row.appendChild(input);
-                frag.appendChild(row);
+                rows.push([w.name, row]);
             });
         }
+        const frag = groupParamRows(node, rows, document);
 
         this.paramsContent.innerHTML = '';
         this.paramsContent.appendChild(frag);

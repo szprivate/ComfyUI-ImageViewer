@@ -6,13 +6,16 @@
 
 Shows images, masks, videos, sounds and 3D models in the viewer. Its output, `image`, is the input passed through.
 
+Its settings come in groups, in this order: **In the viewer** (group, label), **Save**, **Format**, **Image sequence** and **Destutter**. In the Parameters panel each group is a heading you can fold; what is folded is remembered.
+
 | Input | What it does |
 |---|---|
 | `group` | The History group its renders go into. Empty: named after the node feeding it |
 | `label` | Shown on the thumbnail |
 | `save_to_output` | Also write the result to ComfyUI's output folder |
 | `file_format` | png, exr, tiff, jpg, dpx, tga, webp, psd, ora, mp4, mov, webm; for 3D: glb, gltf, obj, ply, stl, usd |
-| `filename_prefix` | Where and under what name it saves, e.g. `shots/shotA` |
+| `filename_prefix` | Where and under what name it saves, e.g. `shots/shotA`. With a shot context (below) the shot's path takes its place |
+| `save_in_context`, `path_key`, `version`, `suffix` | Only with an AYON or agentY context node in the workflow. See [Saving into the shot](#saving-into-the-shot) |
 | `is_sequence` | Name still frames for a VFX pipeline: `shotA_v001.1001.png`. Each run is a new version, never overwritten |
 | `first_frame_number`, `padding` | With `is_sequence`: the first frame's number (1001) and its digits (4) |
 | `codec` | For films. MP4: H.264, H.265, AV1. MOV: ProRes 422 (Proxy, LT, 422, HQ), ProRes 4444 and 4444 XQ, H.264, H.265, DNxHR, PNG. WebM: VP9, AV1. `auto` is H.264 in an MP4, ProRes 422 in a MOV, VP9 in a WebM |
@@ -28,6 +31,21 @@ Only the settings the chosen format has are shown (bit depth, compression, quali
 A 3D input opens as a [3D tab](3d.md). A video with an odd width or height is padded by one pixel so it can be encoded.
 
 Workflows saved with the old `tab_name` field still load; its value is used as the group.
+
+### Saving into the shot
+
+With an AYON context node or an agentY context node in the workflow (not muted or bypassed), and `save_to_output` on, the node offers the same choices as the studio's Get Path (AYON) node and saves into the shot instead of `filename_prefix`:
+
+| Input | What it does |
+|---|---|
+| `save_in_context` | On (the default): save into the shot. Off: `filename_prefix` is used as before |
+| `path_key` | `pathImages`, `pathVideo`, `pathMatte` or `pathRoot`. `auto`: videos for a film, images for everything else |
+| `version` | The `v###` in the folder and the file name |
+| `suffix` | Added to the file name |
+
+The path is `<sequence>/<shot>/images/v001/<shot>_v001_<suffix>` under ComfyUI's output folder. From AYON the sequence and shot are the last two parts of the active instance's folder path (`/03_sequences/spec/spec_0210` gives `spec/spec_0210`); from agentY its `sequence` and `shot`. AYON wins when both are there. The Save heading in the Parameters panel shows the path before you run. An image sequence drops the trailing `_` (`spec_0210_v001.1001.exr`) and, like any sequence, moves to the next version rather than write over one. The node only reads the context; it changes nothing in AYON or agentY.
+
+A cached run does not see a context change on its own: change any of the node's settings (or the picture) to save again into the new shot.
 
 ## Destutter
 
