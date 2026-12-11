@@ -20,6 +20,8 @@
 // before drawing a single point.
 
 import { app } from "../../scripts/app.js";
+import { stateContextFromNodes, canvasStateNodes } from "./imageViewer_stateContext.js";
+import { displayOrder, toDisplayValues, toDefinitionValues, shotOf, contextPrefix } from "./imageViewer_sendGroups.js";
 
 export const IMAGE_VIEWER_SEND_NODE = "ImageViewerSend";
 export const IMAGE_VIEWER_ROTO_NODE = "ImageViewerRoto";
@@ -60,9 +62,14 @@ const CODEC_WIDGET = "codec";
 // Destutter's switch and the sensitivity it shows while on (any input, saving or not).
 export const DESTUTTER_TOGGLE = "destutter";
 export const DESTUTTER_WIDGETS = ["destutter_sensitivity"];
-export const OUTPUT_CFG_WIDGETS = [FORMAT_WIDGET, FPS_WIDGET, "filename_prefix",
+// Saving into the shot an AYON / agentY context node names (2026-12-11): shown only while the
+// workflow has such a node and saving is on; then they stand in for filename_prefix.
+export const CONTEXT_TOGGLE = "save_in_context";
+export const CONTEXT_WIDGETS = ["path_key", "version", "suffix"];
+const PREFIX_WIDGET = "filename_prefix";
+export const OUTPUT_CFG_WIDGETS = [FORMAT_WIDGET, FPS_WIDGET, PREFIX_WIDGET,
                                    SEQUENCE_TOGGLE, ...SEQUENCE_WIDGETS,
-                                   ...FORMAT_OPTION_WIDGETS];
+                                   ...FORMAT_OPTION_WIDGETS, CONTEXT_TOGGLE, ...CONTEXT_WIDGETS];
 
 export function isViewerSourceNode(node) {
     return !!node && SOURCE_NODES.includes(node.type);
@@ -323,6 +330,47 @@ export function adoptOldTabName(node) {
     hideWidget(node, old);
 }
 
+/**
+ * Show the node's widgets in group order (imageViewer_sendGroups.js). The order they had when the
+ * node was built - the server's - is kept as `_ivDefNames`: a workflow goes on holding the values in
+ * that order (see the configure / serialize wrappers in registerSendNode). Once per node.
+ */
+export function groupSendWidgets(node) {
+    if (!node || !Array.isArray(node.widgets) || node._ivDefNames) return;
+    const names = node.widgets.map((w) => w.name);
+    if (new Set(names).size !== names.length) return;
+    node._ivDefNames = names;
+    const byName = new Map(node.widgets.map((w) => [w.name, w]));
+    const sorted = displayOrder(names).map((n) => byName.get(n));
+    node.widgets.splice(0, node.widgets.length, ...sorted);
+}
+
+/** The shot the workflow names ({sequence, shot}) through an AYON / agentY context node, or null. */
+function graphShot() {
+    try { return shotOf(stateContextFromNodes(canvasStateNodes(app.graph))); }
+    catch (e) { return null; }
+}
+const shotKey = (shot) => (shot ? `${shot.sequence}/${shot.shot}` : "");
+
+// One watch for every Send node: a context node added, removed, muted or changed shows or hides the
+// save-in-context choices. Once a second, as the viewer's saved state follows the context.
+let contextWatch = null;
+function watchContexts() {
+    if (contextWatch) return;
+    contextWatch = setInterval(() => {
+        const nodes = ((app.graph && app.graph._nodes) || []).filter((n) => n.type === IMAGE_VIEWER_SEND_NODE);
+        if (!nodes.length) return;
+        const shot = graphShot();
+        const key = shotKey(shot);
+        for (const n of nodes) {
+            if (n._imageViewerShotKey === key) continue;
+            n._imageViewerShot = shot;
+            n._imageViewerShotKey = key;
+            n.imageViewerSyncOutputWidgets?.();
+        }
+    }, 1000);
+}
+
 /** Register ImageViewerSend. Call from beforeRegisterNodeDef. */
 export function registerSendNode(nodeType, nodeData) {
     const videoFormats = videoFormatsFromDef(nodeData);
@@ -354,9 +402,56 @@ export function registerSendNode(nodeType, nodeData) {
         resyncOnChange(this, SEQUENCE_TOGGLE);
         resyncOnChange(this, CODEC_WIDGET);
         resyncOnChange(this, DESTUTTER_TOGGLE);
+        resyncOnChange(this, CONTEXT_TOGGLE);
+        groupSendWidgets(this);
+        this._imageViewerShot = graphShot();
+        this._imageViewerShotKey = shotKey(this._imageViewerShot);
+        watchContexts();
         adoptOldTabName(this);
         this.imageViewerSyncOutputWidgets();
         return r;
+    };
+
+    // Values are kept in the server's order (`_ivDefNames`) and shown in group order: a workflow's
+    // values are turned into the shown order before they are put on the widgets, and back when saved.
+    // A value an older workflow does not hold keeps the widget's default.
+    const configure = nodeType.prototype.configure;
+    if (typeof configure === "function") {
+        nodeType.prototype.configure = function (info) {
+            groupSendWidgets(this);
+            if (info && Array.isArray(info.widgets_values) && this._ivDefNames) {
+                const shown = this.widgets.map((w) => w.name);
+                const vals = toDisplayValues(info.widgets_values, this._ivDefNames, shown);
+                const full = Array.from({ length: Math.max(vals.length, shown.length) }, (_, i) =>
+                    (vals[i] === undefined && this.widgets[i] ? this.widgets[i].value : vals[i]));
+                info = { ...info, widgets_values: full };
+            }
+            return configure.call(this, info);
+        };
+    }
+    const serialize = nodeType.prototype.serialize;
+    if (typeof serialize === "function") {
+        nodeType.prototype.serialize = function () {
+            const o = serialize.apply(this, arguments);
+            if (o && Array.isArray(o.widgets_values) && this._ivDefNames && Array.isArray(this.widgets)) {
+                o.widgets_values = toDefinitionValues(o.widgets_values, this.widgets.map((w) => w.name), this._ivDefNames);
+            }
+            return o;
+        };
+    }
+
+    /** Where the node will save when it saves into the workflow's shot ("" when it will not). */
+    nodeType.prototype.imageViewerSavePreview = function () {
+        const shot = this._imageViewerShot;
+        const saving = !!(getToolWidget(this, OUTPUT_TOGGLE) || {}).value;
+        const ctxW = getToolWidget(this, CONTEXT_TOGGLE);
+        if (!shot || !saving || !ctxW || !ctxW.value) return "";
+        const fmt = (getToolWidget(this, FORMAT_WIDGET) || {}).value;
+        const film = isVideoFormat(this, fmt);
+        const seq = !film && !isModelFormat(this, fmt) && !!(getToolWidget(this, SEQUENCE_TOGGLE) || {}).value;
+        const val = (n, d) => { const w = getToolWidget(this, n); return w ? w.value : d; };
+        return contextPrefix(shot, { key: val("path_key", "auto"), version: val("version", 1),
+                                     suffix: val("suffix", ""), film, sequence: seq });
     };
 
     // The per-format settings (bit depth, compression, quality …) follow the
@@ -380,9 +475,15 @@ export function registerSendNode(nodeType, nodeData) {
         const codecOffer = narrowForCodec(CODEC_WIDGET, formatOptionFor(this, CODEC_WIDGET, fmt && fmt.value),
                                           null, null, this._imageViewerCodecFacts);
         if (codecW && Array.isArray(codecOffer) && !["auto", ...codecOffer].includes(codecW.value)) codecW.value = "auto";
+        // A context node in the workflow: the shot's path stands in for filename_prefix.
+        const inShot = !!this._imageViewerShot && !!getToolWidget(this, CONTEXT_TOGGLE);
+        const shotOn = inShot && !!getToolWidget(this, CONTEXT_TOGGLE).value;
         for (const name of OUTPUT_CFG_WIDGETS) {
             let show = saving;
-            if (name === FPS_WIDGET) show = saving && isVideo;
+            if (name === CONTEXT_TOGGLE) show = saving && inShot;
+            else if (CONTEXT_WIDGETS.includes(name)) show = saving && shotOn;
+            else if (name === PREFIX_WIDGET) show = saving && !shotOn;
+            else if (name === FPS_WIDGET) show = saving && isVideo;
             else if (name === SEQUENCE_TOGGLE) show = saving && !isVideo && !isModel;
             else if (SEQUENCE_WIDGETS.includes(name)) show = saving && !isVideo && !isModel && seqOn;
             else if (FORMAT_OPTION_WIDGETS.includes(name)) {
@@ -404,6 +505,8 @@ export function registerSendNode(nodeType, nodeData) {
         }
         const destutterOn = !!(getToolWidget(this, DESTUTTER_TOGGLE) || {}).value;
         for (const name of DESTUTTER_WIDGETS) setWidgetVisible(this, getToolWidget(this, name), destutterOn);
+        // The Parameters panel builds its rows again when this changes.
+        this._imageViewerWidgetsRev = (this._imageViewerWidgetsRev || 0) + 1;
         const sz = this.computeSize();
         this.setSize([Math.max(this.size[0], sz[0]), sz[1]]);
         this.setDirtyCanvas?.(true, true);
@@ -440,6 +543,7 @@ export function registerSendNode(nodeType, nodeData) {
         resyncOnChange(this, SEQUENCE_TOGGLE);
         resyncOnChange(this, CODEC_WIDGET);
         resyncOnChange(this, DESTUTTER_TOGGLE);
+        resyncOnChange(this, CONTEXT_TOGGLE);
         adoptOldTabName(this);
         this.imageViewerSyncOutputWidgets?.();
         return r;
