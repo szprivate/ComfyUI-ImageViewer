@@ -28,7 +28,7 @@ Only the settings the chosen format has are shown (bit depth, compression, quali
 
 **Layered files**: with psd or ora, the whole batch becomes one file, one layer per picture, the first at the bottom. That is the order a layer split answers in (Nano Banana 3's background plate comes first), so its batch, with its alpha as the mask, saves as a layered file you can open in Paint or any program that reads .psd / .ora. The History shows how it looks; Edit in Paint opens the layers. Saved PNGs carry the workflow, like Save Image; a video gets a PNG beside it that does. What the node writes is reported to ComfyUI like a save node's output, so it shows in the queue history and the Assets panel.
 
-A 3D input opens as a [3D tab](3d.md). A video with an odd width or height is padded by one pixel so it can be encoded.
+A video input keeps its own frame rate and its sound in every film format (mp4, mov, webm), so `fps` is hidden while a video is wired in; it only sets the rate of a film made from pictures. A 3D input opens as a [3D tab](3d.md). A video with an odd width or height is padded by one pixel so it can be encoded.
 
 Workflows saved with the old `tab_name` field still load; its value is used as the group.
 

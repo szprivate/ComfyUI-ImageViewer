@@ -167,6 +167,43 @@ class FilmChoices(unittest.TestCase):
         finally:
             fw._have_imageio = real
 
+    @unittest.skipIf(av is None, "needs PyAV")
+    def test_a_video_input_keeps_its_own_rate_and_sound_in_every_film_format(self):
+        """Sebastian 2026-12-11: a VIDEO's films take its frame rate (not the node's fps) and its sound."""
+        import types as _t
+        from fractions import Fraction
+        fw = self.fw
+        sr = 44100
+        t = np.arange(sr, dtype=np.float32) / sr
+        audio = {"waveform": np.sin(2 * np.pi * 440 * t)[None, None].repeat(2, 1), "sample_rate": sr}
+
+        class Video:
+            def __init__(self, rate, said=True):
+                self.rate, self.said = rate, said
+            def get_components(self):
+                return _t.SimpleNamespace(images=_frames(12), audio=audio, frame_rate=self.rate)
+            def get_frame_rate(self):
+                if not self.said:
+                    raise RuntimeError("no rate")
+                return self.rate
+            def get_dimensions(self):
+                return 96, 64
+            def get_frame_count(self):
+                return 12
+            def save_to(self, path):
+                raise RuntimeError("not ComfyUI")
+
+        cases = (("mov", {}), ("webm", {}), ("mp4", {"codec": "h265"}), ("mov", {"codec": "h264"}))
+        for i, (ext, opts) in enumerate(cases):
+            with self.subTest(ext=ext, opts=opts):
+                rate = Fraction(24000, 1001) if i % 2 else Fraction(25)
+                saved, shown = fw.write_video_input(Video(rate, said=i != 3), True, f"vid/{ext}{i}", ext, 12,
+                                                    options=opts)
+                with av.open(saved[0]) as c:
+                    self.assertEqual(c.streams.video[0].average_rate, rate)
+                    self.assertEqual(len(c.streams.audio), 1)
+                self.assertAlmostEqual(shown[0]["fps"], float(rate), places=3)
+
 
 class StillsAndLayers(unittest.TestCase):
     @classmethod
