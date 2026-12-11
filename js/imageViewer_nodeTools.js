@@ -213,6 +213,17 @@ function hideWidget(node, widget) {
     }
 }
 
+/** True when a VIDEO is wired into the node: it keeps its own frame rate and sound, so fps is not asked for. */
+export function hasVideoInput(node) {
+    const links = node && node.graph && node.graph.links;
+    for (const inp of (node && node.inputs) || []) {
+        if (inp == null || inp.link == null) continue;
+        const l = links && (typeof links.get === "function" ? links.get(inp.link) : links[inp.link]);
+        if (String((l && l.type) || "").toUpperCase() === "VIDEO") return true;
+    }
+    return false;
+}
+
 export function getToolWidget(node, name) {
     if (!node || !node.widgets) return null;
     return node.widgets.find((w) => w.name === name) || null;
@@ -483,7 +494,7 @@ export function registerSendNode(nodeType, nodeData) {
             if (name === CONTEXT_TOGGLE) show = saving && inShot;
             else if (CONTEXT_WIDGETS.includes(name)) show = saving && shotOn;
             else if (name === PREFIX_WIDGET) show = saving && !shotOn;
-            else if (name === FPS_WIDGET) show = saving && isVideo;
+            else if (name === FPS_WIDGET) show = saving && isVideo && !hasVideoInput(this);
             else if (name === SEQUENCE_TOGGLE) show = saving && !isVideo && !isModel;
             else if (SEQUENCE_WIDGETS.includes(name)) show = saving && !isVideo && !isModel && seqOn;
             else if (FORMAT_OPTION_WIDGETS.includes(name)) {
@@ -510,6 +521,16 @@ export function registerSendNode(nodeType, nodeData) {
         const sz = this.computeSize();
         this.setSize([Math.max(this.size[0], sz[0]), sz[1]]);
         this.setDirtyCanvas?.(true, true);
+    };
+
+    // A VIDEO wired in or out of the input changes whether fps is asked for.
+    const onConnectionsChange = nodeType.prototype.onConnectionsChange;
+    nodeType.prototype.onConnectionsChange = function () {
+        const r = onConnectionsChange?.apply(this, arguments);
+        const was = this._imageViewerHasVideo;
+        this._imageViewerHasVideo = hasVideoInput(this);
+        if (was !== this._imageViewerHasVideo) this.imageViewerSyncOutputWidgets?.();
+        return r;
     };
 
     const onConfigure = nodeType.prototype.onConfigure;

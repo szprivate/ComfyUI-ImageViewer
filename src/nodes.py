@@ -676,7 +676,7 @@ class ImageViewerSend:
                 # Only reaches an encoder when file_format is a video container;
                 # the JS hides it for still-image formats, driven by the format
                 # list carried here.
-                "fps": ("FLOAT", {"default": 24.0, "min": 0.01, "max": 1000.0,
+                "fps": ("FLOAT", {"tooltip": "Frame rate of a film made from pictures. A VIDEO input keeps its own frame rate (and its sound) in every film format.", "default": 24.0, "min": 0.01, "max": 1000.0,
                                   "step": 0.01,
                                   "imageviewer_video_formats": _VIDEO_FORMATS,
                                   "imageviewer_model_formats": _MODEL_FORMATS}),

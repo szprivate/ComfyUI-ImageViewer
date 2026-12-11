@@ -1088,6 +1088,24 @@ def is_video_input(obj):
             and hasattr(obj, "get_frame_rate"))
 
 
+def video_rate(video_obj, fps=None):
+    """The frame rate a VIDEO input is written at: its own (Sebastian 2026-12-11: every film format
+    takes the video's rate, the node's fps is for pictures only). The rate the object reports, else
+    the one its components carry; the node's *fps* only when the video says nothing, else 24."""
+    for get in (lambda: video_obj.get_frame_rate(),
+                lambda: video_obj.get_components().frame_rate):
+        try:
+            r = float(get())
+            if r > 0:
+                return r
+        except Exception:
+            pass
+    try:
+        return float(fps) if fps and float(fps) > 0 else 24.0
+    except Exception:
+        return 24.0
+
+
 def write_video_input(video_obj, save_to_output, filename_prefix, file_format, fps,
                       prompt=None, extra_pnginfo=None, options=None,
                       sequence=False, first_frame=1001, padding=4, mask=None):
@@ -1099,10 +1117,7 @@ def write_video_input(video_obj, save_to_output, filename_prefix, file_format, f
     if folder_paths is None:
         raise RuntimeError("folder_paths unavailable (not running inside ComfyUI)")
 
-    try:
-        rate = float(video_obj.get_frame_rate())
-    except Exception:
-        rate = float(fps) if fps and fps > 0 else 24.0
+    rate = video_rate(video_obj, fps)
     ext = (file_format or "mp4").lower().lstrip(".")
 
     # Native mp4 path (preserves audio): used when just previewing (toggle off)
