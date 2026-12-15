@@ -12,6 +12,9 @@ export const SPLAT_QUALITIES = [
 export const SPLAT_SIZES = [[1000000, "Up to 1 million splats (an object)"], [3000000, "Up to 3 million splats (a room)"],
                             [6000000, "Up to 6 million splats (a big place; heavy files)"]];
 
+/** Where Brush trains: this computer's GPU, or a ready machine of the Farm space. */
+export const SPLAT_PLACES = [["local", "This computer"], ["farm", "Farm (a rented GPU, ready in the Farm space)"]];
+
 /** Datasets as dialog rows: picture sets first, then the others that hold pictures; counts in the label. */
 export function pictureSetOptions(datasets) {
     const rows = (datasets || []).filter((d) => d && d.name);
@@ -25,15 +28,18 @@ export function pictureSetOptions(datasets) {
 }
 
 /** The POST body for /imageviewer/splat_train, or { error }. */
-export function buildSplatRequest({ dataset, name, quality = "full", maxSplats = 3000000, shiny = true, count = null }) {
+export function buildSplatRequest({ dataset, name, quality = "full", maxSplats = 3000000, shiny = true, count = null,
+                                    where = "local" }) {
     const ds = String(dataset || "").trim();
     if (!ds) return { error: "Pick the Dataset with the pictures (make one in the Dataset tab: New picture set…)." };
     if (count !== null && count < SPLAT_MIN_PICTURES) {
         return { error: `${ds} has ${count} picture${count === 1 ? "" : "s"}; a splat needs at least ${SPLAT_MIN_PICTURES}, better 40-200.` };
     }
     const n = String(name || ds).trim().replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || ds;
-    return { dataset: ds, name: n, quality: quality === "quick" ? "quick" : "full",
-             max_splats: Number(maxSplats) || 3000000, sh_degree: shiny ? 3 : 0 };
+    const body = { dataset: ds, name: n, quality: quality === "quick" ? "quick" : "full",
+                   max_splats: Number(maxSplats) || 3000000, sh_degree: shiny ? 3 : 0 };
+    if (where === "farm") body.where = "farm";
+    return body;
 }
 
 /** What a poll answer means for the bar (0..1) and the line under it. Cameras first (0-15 %), then the steps. */
@@ -48,8 +54,10 @@ export function splatProgress(s) {
         const steps = Number(st.steps) || 0, step = Number(st.step) || 0;
         const f = steps ? Math.min(1, step / steps) : 0;
         const eta = st.eta_s ? `, about ${clock(st.eta_s)} left` : "";
-        return { fraction: 0.15 + 0.85 * f, text: `Training the splat: step ${step.toLocaleString("en")} of ${steps.toLocaleString("en")}${eta}${el}.` };
+        const on = st.where === "farm" ? " on the Farm" : "";
+        return { fraction: 0.15 + 0.85 * f, text: `Training the splat${on}: step ${step.toLocaleString("en")} of ${steps.toLocaleString("en")}${eta}${el}.` };
     }
+    if (st.stage === "uploading") return { fraction: 0.12, text: `${st.phase || "Sending the pictures to the Farm"}…${el}` };
     return { fraction: 0.05, text: `${st.phase && st.phase !== "Starting" ? st.phase : "Finding the cameras of the pictures"}…${el}` };
 }
 

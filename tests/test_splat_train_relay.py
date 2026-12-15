@@ -29,6 +29,8 @@ class SplatTrainRelayTests(unittest.TestCase):
                 ar.clean_splat_train_request({"dataset": ""}, out)
             self.assertEqual(ar.clean_splat_train_request({"dataset": "hall", "quality": "best"}, out),
                              {"dataset": "hall", "name": "hall"})
+            self.assertEqual(ar.clean_splat_train_request({"dataset": "hall", "where": "farm"}, out)["where"], "farm")
+            self.assertNotIn("where", ar.clean_splat_train_request({"dataset": "hall", "where": "mars"}, out))
 
     def test_stop_and_poll_ids(self):
         self.assertEqual(ar.clean_splat_train_request({"action": "stop", "id": "ab/c1"}), {"action": "stop", "id": "abc1"})

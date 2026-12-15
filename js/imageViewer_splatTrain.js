@@ -13,7 +13,7 @@ import { notice } from "./imageViewer_exportUI.js";
 import { floatDialog } from "./imageViewer_atlasDrops.js";
 import { LORA_API } from "./imageViewer_loraPanel.js";
 
-import { SPLAT_MIN_PICTURES, SPLAT_QUALITIES, SPLAT_SIZES, pictureSetOptions, buildSplatRequest, splatProgress }
+import { SPLAT_MIN_PICTURES, SPLAT_QUALITIES, SPLAT_SIZES, SPLAT_PLACES, pictureSetOptions, buildSplatRequest, splatProgress }
     from "./imageViewer_splatTrainData.js";
 
 export { SPLAT_MIN_PICTURES, pictureSetOptions, buildSplatRequest, splatProgress };
@@ -86,9 +86,20 @@ export const SplatTrainMixin = {
         const shinyWrap = el("label", "rd-inline");
         shinyWrap.append(shiny, el("span", "rd-sub", "View-dependent colour (shiny surfaces look right; 4x bigger file)"));
         const nameIn = el("input", "rd-in splat-name");
-        const hint = el("div", "rd-hint", "The pictures' cameras are found first (a few minutes on the CPU), then the splat "
-            + "is trained on this machine's GPU (ComfyUI's models are unloaded first). 40-200 overlapping pictures taken "
-            + "all round work best; frames of a slow walk-round film too. Closing this dialog does not stop the training.");
+        const where = sel("splat-where", SPLAT_PLACES);
+        where.value = this._splatWhere || "local";
+        const hint = el("div", "rd-hint");
+        const hintText = () => {
+            hint.textContent = "The pictures' cameras are found first (a few minutes on this computer's CPU), then the "
+                + (where.value === "farm"
+                    ? "pictures go to a free, ready machine of the Farm space, the splat is trained on its GPU and comes "
+                      + "back here. Rent the machine first; it bills its hourly price while it trains. "
+                    : "splat is trained on this computer's GPU (ComfyUI's models are unloaded first). ")
+                + "40-200 overlapping pictures taken all round work best; frames of a slow walk-round film too. "
+                + "Closing this dialog does not stop the training.";
+        };
+        hintText();
+        where.onchange = () => { this._splatWhere = where.value; hintText(); };
         const message = el("div", "rd-message");
         const progress = el("div", "rd-progress");
         const bar = el("div", "rd-bar");
@@ -101,7 +112,7 @@ export const SplatTrainMixin = {
         const pickRow = el("span", "rd-inline");
         pickRow.append(setPick, manage);
         box.append(head, row("Pictures", pickRow), row("Quality", quality), row("Size", size), row("", shinyWrap),
-                   row("Name", nameIn), hint, progress, message, foot);
+                   row("Name", nameIn), row("Train on", where), hint, progress, message, foot);
         shade.append(box);
         floatDialog(shade, box, head);
         host.append(shade);
@@ -119,7 +130,7 @@ export const SplatTrainMixin = {
         close.onclick = shut;
 
         let rows = [];
-        const fields = [setPick, manage, quality, size, shiny, nameIn];
+        const fields = [setPick, manage, quality, size, shiny, nameIn, where];
         const paint = () => {
             const run = this._splatRun;
             const busy = !!(run && run.state === "running");
@@ -174,7 +185,8 @@ export const SplatTrainMixin = {
         go.onclick = async () => {
             const r = rows.find((o) => o.value === setPick.value);
             const body = buildSplatRequest({ dataset: setPick.value, name: nameIn.value, quality: quality.value,
-                                             maxSplats: size.value, shiny: shiny.checked, count: r ? r.count : null });
+                                             maxSplats: size.value, shiny: shiny.checked, count: r ? r.count : null,
+                                             where: where.value });
             if (body.error) { message.textContent = body.error; message.classList.add("error"); return; }
             this._splatTrain(body);
             paint();
@@ -185,7 +197,8 @@ export const SplatTrainMixin = {
     async _splatTrain(body) {
         if (this._splatRun && this._splatRun.state === "running") return;
         const tab = this.activeTab;
-        this._splatRun = { state: "running", stage: "starting", phase: "Starting", dataset: body.dataset, name: body.name };
+        this._splatRun = { state: "running", stage: "starting", phase: "Starting", dataset: body.dataset, name: body.name,
+                           where: body.where || "local" };
         const repaint = () => { if (this._splatTrainPaint) this._splatTrainPaint(); };
         try {
             const started = await postTrain(body);

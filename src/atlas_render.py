@@ -641,6 +641,8 @@ def clean_splat_train_request(data, output_dir: str = "") -> dict:
     q = str(data.get("quality") or "")
     if q in SPLAT_QUALITIES:
         body["quality"] = q
+    if str(data.get("where") or "") == "farm":
+        body["where"] = "farm"
     for k, lo, hi in (("steps", 500, 100000), ("max_splats", 100000, 10000000), ("sh_degree", 0, 3)):
         if data.get(k) is not None:
             try:

@@ -37,3 +37,13 @@ test("progress: cameras first, then the steps", () => {
   assert.equal(T.splatProgress({ state: "error", message: "pycolmap is not installed" }).text, "pycolmap is not installed");
   assert.equal(T.splatProgress({ state: "stopped" }).text, "Stopped.");
 });
+
+test("on the Farm", () => {
+  assert.equal(T.buildSplatRequest({ dataset: "hall", count: 40 }).where, undefined);
+  assert.equal(T.buildSplatRequest({ dataset: "hall", count: 40, where: "farm" }).where, "farm");
+  const up = T.splatProgress({ state: "running", stage: "uploading", phase: "Sending 30 MB of pictures to vast-1" });
+  assert.equal(up.fraction, 0.12);
+  assert.match(up.text, /^Sending 30 MB of pictures to vast-1…/);
+  assert.match(T.splatProgress({ state: "running", stage: "training", step: 1, steps: 2, where: "farm" }).text,
+               /^Training the splat on the Farm: step 1 of 2/);
+});
