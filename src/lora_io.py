@@ -310,6 +310,147 @@ def review_dataset(output_dir: str, name, action, note="", client_manifest=None)
     return {"ok": True, "state": r["state"], "review": r, "manifest": manifest, "message": msg}
 
 
+# --- picture sets (a dataset made in the panel, e.g. for a Gaussian splat) -----
+
+PICTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+FILM_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
+KINDS = ("scene", "character", "style", "product", "motion", "concept")
+MAX_FILM_FRAMES = 150
+
+
+def create_dataset(output_dir: str, name, subject="", kind="scene") -> dict:
+    """An empty dataset made in the panel (the agent makes LoRA datasets with its tools). ``scene`` is a picture
+    set for a Gaussian splat: no captions, no review, trained from the 3D space."""
+    n = check_name(name)
+    if kind not in KINDS:
+        raise LoraError(f"kind is one of {', '.join(KINDS)}", 400)
+    ds = os.path.join(datasets_root(output_dir), n)
+    if os.path.exists(os.path.join(ds, "manifest.json")):
+        raise LoraError(f"there is a dataset called {n} already", 409)
+    os.makedirs(os.path.join(ds, "items"), exist_ok=True)
+    m = {"version": 1, "name": n, "subject": str(subject or "")[:200], "kind": kind, "model": "", "trigger_word": "",
+         "caption_style": "", "status": "draft", "approved_at": None,
+         "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "buckets": [], "summary": {"warnings": []}, "items": []}
+    _save_manifest(ds, m)
+    return get_dataset(output_dir, n)
+
+
+def _next_ids(items: list, count: int) -> list:
+    used = {str(i.get("id")) for i in items if isinstance(i, dict)}
+    out, k = [], 1
+    while len(out) < count:
+        iid = f"i{k:03d}"
+        if iid not in used:
+            out.append(iid)
+            used.add(iid)
+        k += 1
+    return out
+
+
+def _picture_size(path: str):
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return list(im.size)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def film_frames(path: str, out_dir: str, stem: str, max_frames: int = MAX_FILM_FRAMES) -> list:
+    """Frames of a film, evenly spread, at most ``max_frames``, as JPEGs in ``out_dir``. [(file, [w, h]), ...]"""
+    try:
+        import av
+    except ImportError:
+        raise LoraError("films need PyAV in ComfyUI's Python (pip install av); add the pictures instead", 422)
+    out = []
+    try:
+        with av.open(path) as c:
+            st = next((x for x in c.streams if x.type == "video"), None)
+            if st is None:
+                raise LoraError(f"{os.path.basename(path)} has no picture track", 422)
+            est = int(st.frames or 0)
+            if not est and st.duration and st.time_base and st.average_rate:
+                est = int(float(st.duration * st.time_base) * float(st.average_rate))
+            if not est and c.duration:
+                est = int(c.duration / 1_000_000 * float(st.average_rate or 24))
+            step = max(1, -(-max(est, 1) // max(1, int(max_frames))))
+            for i, fr in enumerate(c.decode(st)):
+                if i % step:
+                    continue
+                f = os.path.join(out_dir, f"{stem}_f{i:05d}.jpg")
+                img = fr.to_image()
+                img.save(f, quality=95)
+                out.append((f, list(img.size)))
+                if len(out) >= max_frames:
+                    break
+    except LoraError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise LoraError(f"could not read the film {os.path.basename(path)}: {e}", 422)
+    return out
+
+
+def add_files(output_dir: str, name, paths, max_film_frames: int = MAX_FILM_FRAMES) -> dict:
+    """Pictures (copied into items/) and films (frames, evenly spread) added to a dataset. ``paths`` are
+    absolute files the caller has already allowed. A picture whose original is already in it is skipped."""
+    import shutil
+    ds = _dataset_dir(output_dir, name)
+    m = _load_manifest(ds)
+    _guard_busy(m)
+    if not isinstance(paths, list) or not paths:
+        raise LoraError("no files to add", 400)
+    have = {os.path.normcase(os.path.abspath(str(i.get("original") or i.get("film")))) for i in m["items"]
+            if isinstance(i, dict) and (i.get("original") or i.get("film"))}
+    items_dir = os.path.join(ds, "items")
+    os.makedirs(items_dir, exist_ok=True)
+    added, skipped = [], []
+    expanded = []
+    for raw in paths:                      # a folder: its pictures and films (not its sub-folders), by name
+        p = os.path.abspath(str(raw))
+        if os.path.isdir(p):
+            kids = sorted((os.path.join(p, n) for n in os.listdir(p)), key=lambda x: os.path.basename(x).lower())
+            expanded += [k for k in kids if os.path.isfile(k)
+                         and os.path.splitext(k)[1].lower() in PICTURE_EXTS | FILM_EXTS]
+        else:
+            expanded.append(p)
+    for raw in expanded:
+        p = os.path.abspath(str(raw))
+        ext = os.path.splitext(p)[1].lower()
+        if not os.path.isfile(p):
+            skipped.append({"path": p, "why": "not found"})
+            continue
+        if os.path.normcase(p) in have:
+            skipped.append({"path": p, "why": "already in the dataset"})
+            continue
+        if ext in PICTURE_EXTS:
+            (iid,) = _next_ids(m["items"], 1)
+            rel = f"items/{iid}{ext}"
+            shutil.copyfile(p, os.path.join(ds, rel))
+            it = {"id": iid, "file": rel, "kind": "image", "caption": "", "included": True, "crop": None,
+                  "original": p, "size": _picture_size(p), "frames": None, "fps": None, "source": "file",
+                  "note": "", "removed_by": None}
+            m["items"].append(it)
+            have.add(os.path.normcase(p))
+            added.append(iid)
+        elif ext in FILM_EXTS:
+            stem = "".join(c if c.isalnum() or c in "_-" else "_" for c in os.path.splitext(os.path.basename(p))[0])[:30]
+            frames = film_frames(p, items_dir, stem or "film", max_film_frames)
+            ids = _next_ids(m["items"], len(frames))
+            for iid, (f, size) in zip(ids, frames):
+                rel = f"items/{iid}.jpg"
+                os.replace(f, os.path.join(ds, rel))
+                m["items"].append({"id": iid, "file": rel, "kind": "image", "caption": "", "included": True,
+                                   "crop": None, "original": "", "size": size, "frames": None, "fps": None,
+                                   "source": "film", "film": p, "note": f"frame of {os.path.basename(p)}",
+                                   "removed_by": None})
+                added.append(iid)
+            have.add(os.path.normcase(p))
+        else:
+            skipped.append({"path": p, "why": "not a picture or a film"})
+    _save_manifest(ds, m)
+    return {"ok": True, "added": added, "skipped": skipped, "manifest": m, "sha": manifest_sha(m)}
+
+
 # --- runs --------------------------------------------------------------------
 
 def _tail(path: str, lines: int = LOG_TAIL_LINES) -> str:

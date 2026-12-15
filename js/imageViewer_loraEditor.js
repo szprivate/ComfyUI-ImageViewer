@@ -13,6 +13,12 @@
 //   sendToAgent(text)        -> Promise, tells agentY (when it runs); may be missing
 //   isOpen()                 -> is the page on screen (polling backs off when it is not)
 //   onDataset(name)          -> a dataset was opened in it (the viewer titles the tab with it)
+//   api.create(name, subject, kind) / api.add(name, items)          -> picture sets made here (may be missing)
+//   pickFiles() / pickFolder() -> Promise<[{path} | {filename, type, subfolder}] | null>: the Add dialogs
+//   dropItems(dataTransfer)  -> Promise<same | null>: History thumbnails, file-browser rows, desktop files
+//   trainSplat(name)         -> train a Gaussian splat from this picture set in the 3D space
+// A dataset of kind "scene" is a PICTURE SET (Sebastian 2026-12-15: "use the dataset manager to set up the image
+// set" for Gaussian splats): no captions, crops, trigger word or review; a "Train Gaussian splat…" button instead.
 // The edits themselves are pure functions in imageViewer_loraModel.js.
 import * as Mo from "./imageViewer_loraModel.js";
 
@@ -82,6 +88,12 @@ const CSS = `
 .lr-light figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px;max-width:48%}
 .lr-light.one figure{max-width:90%}
 .lr-light img,.lr-light video{max-width:100%;max-height:80vh;object-fit:contain}
+.lr-root.scene .lr-cap,.lr-root.scene .lr-lora{display:none}
+.lr-root.scene .lr-thumb{cursor:default}
+.lr-root:not(.scene) .lr-scene{display:none}
+.lr-root.dropping .lr-scroll{outline:2px dashed ${ORANGE};outline-offset:-6px}
+.lr-newrow{display:flex;gap:6px;align-items:center;padding:5px 8px;border-bottom:1px solid #2c2c32;flex:none}
+.lr-hint{opacity:.65;font-size:11px}
 .lr-toast{position:absolute;right:8px;bottom:8px;background:#2b2b31;border:1px solid #444;padding:4px 8px;border-radius:3px;z-index:40;max-width:70%}
 `;
 
@@ -152,12 +164,31 @@ export function createLoraEditor(host, opts) {
     const dsBar = el(doc, "div", "lr-bar");
     const picker = el(doc, "select", "lr-in lr-sel");
     const btnRefresh = el(doc, "button", "lr-btn", "Refresh");
-    dsBar.append(picker, btnRefresh);
+    const btnNew = el(doc, "button", "lr-btn", "New picture set…");
+    btnNew.title = "An empty dataset for pictures of a place or an object, to train a Gaussian splat from";
+    const btnAdd = el(doc, "button", "lr-btn", "Add pictures…");
+    btnAdd.title = "Add pictures, a folder of them, or films (frames are taken evenly from them). "
+        + "History thumbnails, file browser rows and files from the desktop can be dropped here too.";
+    const btnFolder = el(doc, "button", "lr-btn", "Add a folder…");
+    btnFolder.title = "Add every picture and film in a folder (in name order)";
+    dsBar.append(picker, btnRefresh, el(doc, "span", "lr-spacer"), btnNew, btnAdd, btnFolder);
+    if (!api.create) btnNew.style.display = "none";
+    if (!api.add || !opts.pickFiles) btnAdd.style.display = "none";
+    if (!api.add || !opts.pickFolder) btnFolder.style.display = "none";
+    const newRow = el(doc, "div", "lr-newrow");
+    const newName = el(doc, "input", "lr-in");
+    newName.placeholder = "name (letters, digits, _ -)";
+    newName.size = 24;
+    const newGo = el(doc, "button", "lr-btn go", "Create");
+    const newNo = el(doc, "button", "lr-btn", "Cancel");
+    newRow.append(el(doc, "span", "", "New picture set"), newName, newGo, newNo,
+        el(doc, "span", "lr-hint", "then add 40-200 pictures that overlap, taken all round, or a slow walk-round film"));
+    newRow.style.display = "none";
     const dsSum = el(doc, "div", "lr-sum");
     const dsTools = el(doc, "div", "lr-bar");
     const dsScroll = el(doc, "div", "lr-scroll");
     const dsFoot = el(doc, "div", "lr-bar");
-    pageDs.append(dsBar, dsSum, dsTools, dsScroll, dsFoot);
+    pageDs.append(dsBar, newRow, dsSum, dsTools, dsScroll, dsFoot);
 
     const trigIn = el(doc, "input", "lr-in");
     trigIn.placeholder = "trigger word"; trigIn.size = 12;
@@ -170,6 +201,7 @@ export function createLoraEditor(host, opts) {
     const btnSelAll = el(doc, "button", "lr-btn", "Select all");
     const btnRemove = el(doc, "button", "lr-btn warn", "Remove");
     const btnUndo = el(doc, "button", "lr-btn", "Undo");
+    for (const n of [trigIn, rewriteLbl, findIn, replIn, btnReplace]) n.classList.add("lr-lora");
     dsTools.append(trigIn, rewriteLbl, el(doc, "span", "lr-spacer"), findIn, replIn, btnReplace,
         el(doc, "span", "lr-spacer"), btnSelAll, btnRemove, btnUndo);
 
@@ -178,9 +210,13 @@ export function createLoraEditor(host, opts) {
     const btnApprove = el(doc, "button", "lr-btn go", "Approve & train");
     const btnAsk = el(doc, "button", "lr-btn", "Ask the agent");
     const btnCancel = el(doc, "button", "lr-btn warn", "Cancel");
-    dsFoot.append(dirtyMark, btnSave, el(doc, "span", "lr-spacer"), btnAsk, btnCancel, btnApprove);
+    const btnSplat = el(doc, "button", "lr-btn go lr-scene", "Train Gaussian splat…");
+    btnSplat.title = "Open the 3D space and train a Gaussian splat from these pictures (their cameras are found first)";
+    for (const n of [btnAsk, btnCancel, btnApprove]) n.classList.add("lr-lora");
+    dsFoot.append(dirtyMark, btnSave, el(doc, "span", "lr-spacer"), btnAsk, btnCancel, btnApprove, btnSplat);
 
     const dirty = () => !!(S.m && S.saved && Mo.isDirty(S.saved, S.m));
+    const isScene = () => !!(S.m && S.m.kind === "scene");
     const fileUrl = (rel) => opts.fileUrl(joinPath(S.dir, rel));
 
     function edit(fn) {
@@ -195,10 +231,25 @@ export function createLoraEditor(host, opts) {
     function renderSummary() {
         dsSum.textContent = "";
         if (!S.m) {
-            dsSum.append(el(doc, "span", "", S.datasets.length ? "Pick a dataset." : "No LoRA datasets yet. Ask agentY to prepare one."));
+            dsSum.append(el(doc, "span", "", S.datasets.length ? "Pick a dataset." : "No datasets yet. Make a picture set "
+                + "with New picture set…, or ask agentY to prepare a LoRA dataset."));
             return;
         }
         const m = S.m, s = Mo.summary(m);
+        if (isScene()) {
+            const line = el(doc, "div");
+            line.append(el(doc, "b", "", m.subject || m.name), " - picture set for a Gaussian splat");
+            const l2 = el(doc, "div");
+            l2.append(el(doc, "b", "", String(s.included)), ` of ${s.count} pictures included (${s.removed} removed)`);
+            dsSum.append(line, l2);
+            const n = s.included;
+            const tip = n < 8 ? "A splat needs at least 8 pictures; 40-200 that overlap, taken all round, work best."
+                : n < 30 ? "Few pictures: parts they do not see will be missing or blurred. 40-200 work best." : "";
+            if (tip) dsSum.append(el(doc, "div", "lr-warn", "! " + tip));
+            dsSum.append(el(doc, "div", "lr-hint", "Remove blurry pictures and ones where things moved. Pictures are used "
+                + "whole: no crops. Drop History thumbnails, file browser rows, desktop files or films here."));
+            return;
+        }
         const line = el(doc, "div");
         const b = (t) => { const x = el(doc, "b", "", t); return x; };
         line.append(b(m.subject || m.name), ` - ${m.kind || ""} LoRA on ${m.model || "?"}  `);
@@ -280,8 +331,9 @@ export function createLoraEditor(host, opts) {
         const chk = el(doc, "input", "lr-chk"); chk.type = "checkbox"; chk.checked = S.selected.has(it.id);
         chk.onchange = () => { if (chk.checked) S.selected.add(it.id); else S.selected.delete(it.id); c.classList.toggle("sel", chk.checked); updateTools(); };
         thumb.append(chk, el(doc, "div", "lr-id", it.id));
-        if (it.crop) thumb.append(el(doc, "div", "lr-flag", "cropped"));
-        attachCrop(thumb, it);
+        if (it.crop && !isScene()) thumb.append(el(doc, "div", "lr-flag", "cropped"));
+        if (isScene()) thumb.title = it.note || it.original || it.file;
+        else attachCrop(thumb, it);
         const cap = el(doc, "textarea", "lr-in lr-cap");
         cap.value = it.caption || "";
         cap.placeholder = "caption";
@@ -312,7 +364,8 @@ export function createLoraEditor(host, opts) {
         const { kept, removed } = Mo.split(S.m);
         const grid = el(doc, "div", "lr-grid");
         for (const it of kept) grid.append(card(it));
-        if (!kept.length) dsScroll.append(el(doc, "div", "lr-empty", "Every item is removed. Restore some below."));
+        if (!kept.length) dsScroll.append(el(doc, "div", "lr-empty", !S.m.items.length
+            ? "No pictures yet. Add pictures… or drop them here." : "Every item is removed. Restore some below."));
         dsScroll.append(grid);
         if (removed.length) {
             dsScroll.append(el(doc, "div", "lr-h", `Removed (${removed.length})`));
@@ -343,6 +396,9 @@ export function createLoraEditor(host, opts) {
         btnRemove.textContent = S.selected.size ? `Remove ${S.selected.size}` : "Remove";
         btnReplace.textContent = S.selected.size ? `Replace in ${S.selected.size} selected` : "Replace in all captions";
         btnSelAll.textContent = has && S.selected.size === Mo.split(S.m).kept.length ? "Select none" : "Select all";
+        btnAdd.disabled = btnFolder.disabled = !has || training || S.busy;
+        btnSplat.disabled = !has || S.busy || Mo.summary(S.m).included < 8 || !opts.trainSplat;
+        root.classList.toggle("scene", isScene());
         updateDirty();
     }
 
@@ -480,6 +536,83 @@ export function createLoraEditor(host, opts) {
         if (await review("approve", "")) { setTab("training"); pollNow(); }
     };
     btnAsk.onclick = () => askNote();
+
+    // ── picture sets: New, Add, drops, Train Gaussian splat ─────────────────
+
+    const showNew = (on) => {
+        newRow.style.display = on ? "flex" : "none";
+        if (on) { newName.value = ""; newName.focus(); }
+    };
+    btnNew.onclick = () => showNew(newRow.style.display === "none");
+    newNo.onclick = () => showNew(false);
+    const create = async () => {
+        const name = newName.value.trim().replace(/\s+/g, "_");
+        if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}$/.test(name)) { toast("Use letters, digits, _ and - for the name.", "warn"); newName.focus(); return; }
+        if (dirty() && !confirm("Discard the unsaved changes?")) return;
+        newGo.disabled = true;
+        try {
+            await api.create(name, "", "scene");
+            showNew(false);
+            await loadList();
+            await open(name, { force: true });
+            toast(`Picture set ${name} made. Add pictures to it.`, "success");
+        } catch (e) { toast("Not made: " + msgOf(e), "error"); }
+        finally { newGo.disabled = false; }
+    };
+    newGo.onclick = create;
+    newName.addEventListener("keydown", (e) => { if (e.key === "Enter") create(); else if (e.key === "Escape") showNew(false); });
+
+    /** Add files ({path} or ComfyUI refs) to the open dataset: saved first when edited, read again after. */
+    async function addItems(items) {
+        if (!S.m || !items || !items.length) return false;
+        if (dirty() && !(await save({ quiet: true }))) return false;
+        S.busy = true; updateTools();
+        toast(`Adding ${items.length} file${items.length > 1 ? "s" : ""}…`, "info");
+        try {
+            const r = await api.add(S.name, items);
+            const n = (r.added || []).length, k = (r.skipped || []).length;
+            toast(`Added ${n} picture${n === 1 ? "" : "s"}${k ? `; ${k} skipped (${[...new Set(r.skipped.map((x) => x.why))].join(", ")})` : ""}.`,
+                n ? "success" : "warn");
+        } catch (e) { toast("Not added: " + msgOf(e), "error"); }
+        finally { S.busy = false; }
+        await open(S.name, { force: true });
+        loadList();
+        return true;
+    }
+    btnAdd.onclick = async () => {
+        if (!opts.pickFiles) return;
+        const items = await opts.pickFiles(S.name);
+        if (items && items.length) await addItems(items);
+    };
+    btnFolder.onclick = async () => {
+        if (!opts.pickFolder) return;
+        const items = await opts.pickFolder(S.name);
+        if (items && items.length) await addItems(items);
+    };
+    const canDrop = (e) => !!(S.m && api.add && opts.dropItems && e.dataTransfer
+        && Array.from(e.dataTransfer.types || []).some((t) => t === "Files" || t === "application/x-imageviewer-history"));
+    pageDs.addEventListener("dragover", (e) => {
+        if (!canDrop(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        try { e.dataTransfer.dropEffect = "copy"; } catch (_) { /* read-only in some browsers */ }
+        root.classList.add("dropping");
+    });
+    pageDs.addEventListener("dragleave", (e) => { if (!pageDs.contains(e.relatedTarget)) root.classList.remove("dropping"); });
+    pageDs.addEventListener("drop", async (e) => {
+        root.classList.remove("dropping");
+        if (!canDrop(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        let items = null;
+        try { items = await opts.dropItems(e.dataTransfer); } catch (err) { toast(msgOf(err), "error"); return; }
+        if (items && items.length) await addItems(items);
+    });
+    btnSplat.onclick = async () => {
+        if (!S.m || !opts.trainSplat) return;
+        if (dirty() && !(await save({ quiet: true }))) return;
+        opts.trainSplat(S.name);
+    };
     btnCancel.onclick = () => { if (confirm("Cancel this dataset? The agent is told not to train it.")) review("cancel", ""); };
 
     // ── TRAINING tab ──────────────────────────────────────────────────────────
@@ -709,6 +842,7 @@ export function createLoraEditor(host, opts) {
         async openDataset(name) { setTab("dataset"); return open(name, { force: false }); },
         showTraining() { setTab("training"); },
         refresh() { return loadList(); },
+        addItems,
         get dirty() { return dirty(); },
         get name() { return S.name; },
         get manifest() { return S.m; },

@@ -212,6 +212,12 @@ export const PrevizMenuBarMixin = {
             { label: "Note…", cmd: "WorldNote", disabled: !world, title: world ? "Pin a note to a spot" : "Needs a world.",
               run: () => this.previzFeedbackPlace() },
         ];
+        if (this.splatTrainDialog) {
+            out.push("-", { label: "Train Gaussian splat…",
+                            title: "Train a Gaussian splat on this machine from the pictures of a Dataset (set them up in "
+                                + "the Dataset tab); their cameras are found first",
+                            run: () => this.splatTrainDialog() });
+        }
         const atlas = this.previzAtlasMenuEntries ? this.previzAtlasMenuEntries() : [];
         if (atlas.length) out.push("-", { label: "Atlas", disabled: true, title: "World Labs Atlas" }, ...atlas);
         return out;

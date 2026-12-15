@@ -8,7 +8,8 @@
 // agentY is optional: without it the tab works the same and the note simply is not sent.
 import { api } from "../../scripts/api.js";
 import { createLoraEditor } from "./imageViewer_loraEditor.js";
-import { notice } from "./imageViewer_exportUI.js";
+import { notice, openFilePicker } from "./imageViewer_exportUI.js";
+import { historyPictures, uploadPicture, HISTORY_TYPE } from "./imageViewer_atlasDrops.js";
 
 async function call(path, body) {
     const res = await api.fetchApi(path, body === undefined ? {} : {
@@ -28,7 +29,12 @@ export const LORA_API = {
     runs: () => call("/imageviewer/lora/runs"),
     run: (name) => call(`/imageviewer/lora/run?name=${q(name)}`),
     control: (name, keep) => call("/imageviewer/lora/control", { name, action: "stop", keep: !!keep }),
+    create: (name, subject, kind) => call("/imageviewer/lora/dataset_new", { name, subject, kind }),
+    add: (name, items) => call("/imageviewer/lora/dataset_add", { name, items }),
 };
+
+const PICTURE_EXTS = [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"];
+const FILM_EXTS = [".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"];
 
 /** The dataset name in a pushed manifest.json path (or a bare name). */
 export function datasetNameOf(ref) {
@@ -59,6 +65,10 @@ export const LoraPanelMixin = {
                     notify: (m, sev) => notice(sev || "info", m),
                     sendToAgent,
                     isOpen: () => this.activeTab === key,
+                    pickFiles: () => this._loraPick(false),
+                    pickFolder: () => this._loraPick(true),
+                    dropItems: (dt) => this._loraDropItems(dt),
+                    trainSplat: (name) => { if (this.splatTrainDialog) this.splatTrainDialog(name); },
                     // A dataset picked inside the tab is what the tab is called from then on.
                     onDataset: (name) => { if (name && name !== rec.shownName) { rec.shownName = name; rec.name = name; this.vtRelabel(key, name); } },
                 });
@@ -73,6 +83,31 @@ export const LoraPanelMixin = {
             dirtyText: (rec) => `The dataset ${(rec.editor && rec.editor.name) || rec.name || ""} has edits that were not saved.`,
             dispose: (rec) => { if (rec.editor) rec.editor.dispose(); rec.editor = null; },
         };
+    },
+
+    /** Add pictures / films (or a folder of them) to a picture set: the viewer's file dialog. Resolves to items. */
+    _loraPick(folder) {
+        return new Promise((resolve) => {
+            openFilePicker(this.container, {
+                id: "dataset-pictures", title: folder ? "Add a folder of pictures" : "Add pictures or films",
+                kind: "image", exts: [...PICTURE_EXTS, ...FILM_EXTS], multiple: true, folder, go: folder ? "Add this folder" : "Add",
+                note: folder ? "Every picture and film in the folder is added, in name order (not its sub-folders)."
+                    : "Ctrl / Shift click picks several. From a film, frames are taken evenly (150 at most).",
+                onPick: async (files) => { resolve(files.map((f) => ({ path: f.path }))); return { ok: true }; },
+            });
+        });
+    },
+
+    /** A drop on the Dataset tab: History thumbnails / file-browser rows as they are, desktop files uploaded. */
+    async _loraDropItems(dt) {
+        const fromViewer = dt && Array.from(dt.types || []).includes(HISTORY_TYPE) ? historyPictures(dt) : null;
+        if (fromViewer && fromViewer.length) {
+            return fromViewer.map((f) => (f.path ? { path: f.path } : { filename: f.filename, type: f.type, subfolder: f.subfolder }));
+        }
+        const files = Array.from((dt && dt.files) || []);
+        const out = [];
+        for (const f of files) out.push({ path: (await uploadPicture(f)).path });
+        return out;
     },
 
     /** The dataset tab that shows `name`, if one is open. */

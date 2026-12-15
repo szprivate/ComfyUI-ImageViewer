@@ -2417,6 +2417,37 @@ try:
                 return web.json_response({"error": str(e)}, status=e.status)
             return web.json_response(out)
 
+        # --- Train a Gaussian splat from a Dataset's pictures (COLMAP + Brush), by the agentY host ---
+        async def _imageviewer_splat_train(request):
+            """Body: {"dataset", "name", "quality" | "steps", "max_splats", "sh_degree"} or {"action": "stop", "id"}.
+            Answers an ``id`` to poll GET /imageviewer/splat_train?id=."""
+            if atlas_render is None:
+                return web.json_response({"error": "splat training unavailable"}, status=500)
+            ok, why = path_access.same_origin(request)
+            if not ok:
+                return web.json_response({"error": why}, status=403)
+            try:
+                data = await request.json()
+            except Exception:
+                data = None
+            base = f"{request.scheme}://{request.host}"
+            try:
+                out = await asyncio.to_thread(atlas_render.start_splat_train, base, data,
+                                              folder_paths.get_output_directory())
+            except atlas_render.RelayError as e:
+                return web.json_response({"error": str(e)}, status=e.status)
+            return web.json_response(out)
+
+        async def _imageviewer_splat_train_state(request):
+            if atlas_render is None:
+                return web.json_response({"error": "splat training unavailable"}, status=500)
+            base = f"{request.scheme}://{request.host}"
+            try:
+                out = await asyncio.to_thread(atlas_render.splat_train_state, base, request.query.get("id") or "")
+            except atlas_render.RelayError as e:
+                return web.json_response({"error": str(e)}, status=e.status)
+            return web.json_response(out)
+
         async def _imageviewer_atlas_splat_state(request):
             if atlas_render is None:
                 return web.json_response({"error": "atlas unavailable"}, status=500)
@@ -2571,6 +2602,44 @@ try:
             b = await _lora_body(request)
             return await _lora_reply(lora_io.save_dataset, folder_paths.get_output_directory(),
                                      b.get("name"), b.get("manifest"))
+
+        async def _imageviewer_lora_dataset_new(request):
+            """Body: {"name", "subject", "kind"} - an empty dataset made in the panel ("scene" = a picture set)."""
+            if lora_io is None:
+                return web.json_response({"error": "dataset panel unavailable"}, status=500)
+            ok, why = path_access.same_origin(request)
+            if not ok:
+                return web.json_response({"error": why}, status=403)
+            b = await _lora_body(request)
+            return await _lora_reply(lora_io.create_dataset, folder_paths.get_output_directory(),
+                                     b.get("name"), b.get("subject", ""), b.get("kind") or "scene")
+
+        async def _imageviewer_lora_dataset_add(request):
+            """Body: {"name", "items": [{"path"} | {"filename", "type", "subfolder"}], "max_film_frames"}: pictures
+            copied in, films as frames. Every file must be one the viewer may read."""
+            if lora_io is None:
+                return web.json_response({"error": "dataset panel unavailable"}, status=500)
+            ok, why = path_access.same_origin(request)
+            if not ok:
+                return web.json_response({"error": why}, status=403)
+            b = await _lora_body(request)
+            paths = []
+            for it in (b.get("items") or [])[:2000]:
+                if not isinstance(it, dict):
+                    continue
+                if it.get("path"):
+                    p = os.path.abspath(str(it["path"]))
+                else:
+                    p = _resolve_comfy_ref(it.get("filename"), it.get("type"), it.get("subfolder"))
+                if not p or not path_access.is_allowed(p):
+                    return web.json_response({"error": f"outside the folders the viewer may read: {it}"}, status=403)
+                paths.append(p)
+            try:
+                frames = int(b.get("max_film_frames") or lora_io.MAX_FILM_FRAMES)
+            except (TypeError, ValueError):
+                frames = lora_io.MAX_FILM_FRAMES
+            return await _lora_reply(lora_io.add_files, folder_paths.get_output_directory(), b.get("name"), paths,
+                                     max(8, min(600, frames)))
 
         async def _imageviewer_lora_review(request):
             if lora_io is None:
@@ -3911,6 +3980,9 @@ try:
         _safe_add("GET", "/api/imageviewer/atlas_camera_move", _imageviewer_atlas_move_state)
         _safe_add("GET", "/imageviewer/atlas_world", _imageviewer_atlas_world)
         _safe_add("GET", "/api/imageviewer/atlas_world", _imageviewer_atlas_world)
+        for _m, _h in (("POST", _imageviewer_splat_train), ("GET", _imageviewer_splat_train_state)):
+            _safe_add(_m, "/imageviewer/splat_train", _h)
+            _safe_add(_m, "/api/imageviewer/splat_train", _h)
         _safe_add("POST", "/imageviewer/atlas_splat", _imageviewer_atlas_splat)
         _safe_add("POST", "/api/imageviewer/atlas_splat", _imageviewer_atlas_splat)
         _safe_add("POST", "/imageviewer/atlas_rebuild", _imageviewer_atlas_rebuild)
@@ -4045,7 +4117,9 @@ try:
         for _m, _p, _h in (("GET", "datasets", _imageviewer_lora_datasets), ("GET", "dataset", _imageviewer_lora_dataset),
                            ("GET", "file", _imageviewer_lora_file), ("POST", "dataset_save", _imageviewer_lora_dataset_save),
                            ("POST", "review", _imageviewer_lora_review), ("GET", "runs", _imageviewer_lora_runs),
-                           ("GET", "run", _imageviewer_lora_run), ("POST", "control", _imageviewer_lora_control)):
+                           ("GET", "run", _imageviewer_lora_run), ("POST", "control", _imageviewer_lora_control),
+                           ("POST", "dataset_new", _imageviewer_lora_dataset_new),
+                           ("POST", "dataset_add", _imageviewer_lora_dataset_add)):
             _safe_add(_m, "/imageviewer/lora/" + _p, _h)
             _safe_add(_m, "/api/imageviewer/lora/" + _p, _h)
         _safe_add("GET", "/imageviewer/health", _imageviewer_health)

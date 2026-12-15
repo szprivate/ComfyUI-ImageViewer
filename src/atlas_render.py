@@ -613,3 +613,55 @@ def splat_state(comfy_base: str, job_id: str) -> dict:
     if not job_id:
         raise RelayError("no export id", 400)
     return call_host(comfy_base, "GET", query=f"id={job_id}", route=SPLAT_ROUTE)
+
+
+# --- Train a Gaussian splat from a Dataset's pictures (COLMAP + Brush, by the agentY host) ------------------------
+SPLAT_TRAIN_ROUTE = "splat_train"
+SPLAT_QUALITIES = ("quick", "full")
+
+
+def clean_splat_train_request(data, output_dir: str = "") -> dict:
+    """What the host gets: a Dataset name that exists here (or a stop), never a path from the page."""
+    if not isinstance(data, dict):
+        raise RelayError("bad request", 400)
+    if data.get("action") == "stop":
+        job_id = "".join(c for c in str(data.get("id") or "") if c.isalnum())[:32]
+        if not job_id:
+            raise RelayError("no training id", 400)
+        return {"action": "stop", "id": job_id}
+    name_ok = lambda v: "".join(ch if ch.isalnum() or ch in "_-." else "_" for ch in str(v or ""))[:80].strip("._")  # noqa: E731
+    dataset = name_ok(data.get("dataset"))
+    if not dataset:
+        raise RelayError("pick a Dataset with the pictures", 400)
+    if output_dir:
+        manifest = os.path.join(os.path.abspath(output_dir), "agent", "lora_datasets", dataset, "manifest.json")
+        if not os.path.isfile(manifest):
+            raise RelayError(f"no Dataset called {dataset}", 404)
+    body = {"dataset": dataset, "name": name_ok(data.get("name")).replace(".", "_")[:60] or dataset}
+    q = str(data.get("quality") or "")
+    if q in SPLAT_QUALITIES:
+        body["quality"] = q
+    for k, lo, hi in (("steps", 500, 100000), ("max_splats", 100000, 10000000), ("sh_degree", 0, 3)):
+        if data.get(k) is not None:
+            try:
+                body[k] = max(lo, min(hi, int(data[k])))
+            except (TypeError, ValueError):
+                pass
+    return body
+
+
+def start_splat_train(comfy_base: str, data, output_dir: str = "") -> dict:
+    body = clean_splat_train_request(data, output_dir)
+    try:
+        return call_host(comfy_base, "POST", body=body, route=SPLAT_TRAIN_ROUTE, timeout=30.0)
+    except RelayError as e:
+        if "too old" in str(e):
+            raise RelayError("the agentY host is too old to train splats (update agentY and restart it)", 503)
+        raise
+
+
+def splat_train_state(comfy_base: str, job_id: str) -> dict:
+    job_id = "".join(c for c in str(job_id or "") if c.isalnum())[:32]
+    if not job_id:
+        raise RelayError("no training id", 400)
+    return call_host(comfy_base, "GET", query=f"id={job_id}", route=SPLAT_TRAIN_ROUTE)
