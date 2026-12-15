@@ -14,7 +14,7 @@ from urllib.parse import urlparse, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-spec = importlib.util.spec_from_file_location("lora_io", os.path.join(ROOT, "lora_io.py"))
+spec = importlib.util.spec_from_file_location("lora_io", os.path.join(ROOT, "src", "lora_io.py"))
 io = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(io)
 
@@ -69,6 +69,11 @@ def seed(out):
 OUT = tempfile.mkdtemp(prefix="lora_harness_")
 seed(OUT)
 TYPES = {".js": "text/javascript", ".html": "text/html", ".png": "image/png", ".json": "application/json"}
+# Pictures a test can "pick" (the harness has no file dialog: window.__pick holds what pickFiles answers).
+PICS = os.path.join(OUT, "_pictures")
+os.makedirs(PICS)
+for _i in range(10):
+    png(os.path.join(PICS, f"p{_i:02d}.png"), 160, 120, (30 + _i * 20, 140, 90))
 
 
 class H(BaseHTTPRequestHandler):
@@ -89,6 +94,8 @@ class H(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         p = u.path
         try:
+            if method == "GET" and p == "/harness/pictures":
+                return self.send(200, {"paths": [os.path.join(PICS, n) for n in sorted(os.listdir(PICS))]}) or True
             if method == "GET" and p == "/imageviewer/lora/datasets":
                 return self.send(200, {"datasets": io.list_datasets(OUT)}) or True
             if method == "GET" and p == "/imageviewer/lora/dataset":
@@ -98,13 +105,20 @@ class H(BaseHTTPRequestHandler):
             if method == "GET" and p == "/imageviewer/lora/run":
                 return self.send(200, io.get_run(OUT, q.get("name"))) or True
             if method == "GET" and p == "/imageviewer/lora/file":
-                with open(io.resolve_file(OUT, q.get("path")), "rb") as fh:
-                    return self.send(200, fh.read(), "image/png") or True
+                f = io.resolve_file(OUT, q.get("path"))
+                with open(f, "rb") as fh:
+                    return self.send(200, fh.read(), "image/jpeg" if f.lower().endswith((".jpg", ".jpeg")) else "image/png") or True
             if method == "POST" and p == "/imageviewer/lora/dataset_save":
                 return self.send(200, io.save_dataset(OUT, body.get("name"), body.get("manifest"))) or True
             if method == "POST" and p == "/imageviewer/lora/review":
                 return self.send(200, io.review_dataset(OUT, body.get("name"), body.get("action"),
                                                         body.get("note"), body.get("manifest"))) or True
+            if method == "POST" and p == "/imageviewer/lora/dataset_new":
+                return self.send(200, io.create_dataset(OUT, body.get("name"), body.get("subject", ""),
+                                                        body.get("kind") or "scene")) or True
+            if method == "POST" and p == "/imageviewer/lora/dataset_add":
+                paths = [i["path"] for i in body.get("items") or [] if isinstance(i, dict) and i.get("path")]
+                return self.send(200, io.add_files(OUT, body.get("name"), paths)) or True
             if method == "POST" and p == "/imageviewer/lora/control":
                 return self.send(200, io.control_run(OUT, body.get("name"), body.get("action"), body.get("keep"))) or True
         except io.LoraError as e:
@@ -113,7 +127,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
-        if u.path.startswith("/imageviewer/"):
+        if u.path.startswith(("/imageviewer/", "/harness/")):
             if not self.route("GET", u, None):
                 self.send(404, {"error": "nf"})
             return

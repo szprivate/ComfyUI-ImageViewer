@@ -73,6 +73,7 @@ import { AtlasCreateMixin } from "./imageViewer_atlasCreate.js";
 import { AtlasChiselMixin } from "./imageViewer_atlasChisel.js";
 import { AtlasChiselWorldMixin } from "./imageViewer_atlasChiselWorld.js";
 import { AtlasSplatMixin } from "./imageViewer_atlasSplat.js";
+import { SplatTrainMixin } from "./imageViewer_splatTrain.js";
 import { PrevizAtlasOrientMixin } from "./imageViewer_previzAtlasOrient.js";
 import { PrevizAtlasViewsMixin } from "./imageViewer_previzAtlasViews.js";
 import { PrevizUndoMixin } from "./imageViewer_previzUndo.js";
@@ -1740,6 +1741,7 @@ Object.assign(
     AtlasChiselMixin,
     AtlasChiselWorldMixin,
     AtlasSplatMixin,
+    SplatTrainMixin,
     PrevizAtlasOrientMixin,
     PrevizAtlasViewsMixin,
     PrevizUndoMixin,
