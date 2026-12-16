@@ -180,6 +180,40 @@ class SplatTrainTests(unittest.TestCase):
         self.assertEqual(out["msg"], "Stopped.")
         self.assertEqual(self.errors, [])
 
+    def test_train_on_the_farm(self):
+        pg = self.page()
+        pg.evaluate(STUB)
+        out = pg.evaluate("""async () => {
+          const P = window.__panel;
+          P.setViewerToggleState(true);
+          P._splatPollMs = 30;
+          window.__hold = true;
+          P.previzNewTab('hall');
+          await P.splatTrainDialog('hall');
+          const dlg = () => P.shadowRoot.querySelector('.splat-train');
+          const where = dlg().querySelector('.splat-where');
+          const before = dlg().querySelector('.rd-hint').textContent;
+          where.value = 'farm'; where.dispatchEvent(new Event('change'));
+          const after = dlg().querySelector('.rd-hint').textContent;
+          dlg().querySelector('.splat-go').click();
+          for (let i = 0; i < 60 && !(P._splatRun && P._splatRun.id); i++) await new Promise((r) => setTimeout(r, 20));
+          const locked = where.disabled;
+          dlg().querySelector('.splat-stop').click();
+          for (let i = 0; i < 60 && P._splatRun.state === 'running'; i++) await new Promise((r) => setTimeout(r, 20));
+          P._splatTrainDlg.remove();
+          await P.splatTrainDialog('hall');
+          return { before, after, locked, call: window.__calls[0],
+                   kept: P.shadowRoot.querySelector('.splat-train .splat-where').value,
+                   options: [...where.options].map((o) => o.textContent) };
+        }""")
+        self.assertEqual(out["options"], ["This computer", "Farm (a rented GPU, ready in the Farm space)"])
+        self.assertIn("this computer's GPU", out["before"])
+        self.assertIn("ready machine of the Farm space", out["after"])
+        self.assertEqual(out["call"]["where"], "farm")
+        self.assertTrue(out["locked"])
+        self.assertEqual(out["kept"], "farm")
+        self.assertEqual(self.errors, [])
+
     def test_shot(self):
         if not SHOTS:
             self.skipTest("SPLAT_SHOTS not set")
@@ -192,6 +226,8 @@ class SplatTrainTests(unittest.TestCase):
           window.__hold = true;
           P.previzNewTab('hall');
           await P.splatTrainDialog('hall');
+          const w = P.shadowRoot.querySelector('.splat-train .splat-where');
+          w.value = 'farm'; w.dispatchEvent(new Event('change'));
           P.shadowRoot.querySelector('.splat-train .splat-go').click();
           await new Promise((r) => setTimeout(r, 300));
         }""")
