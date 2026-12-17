@@ -85,3 +85,54 @@ test("a camera of the ring becomes a scene item's position and XYZ rotation (R =
     const pose = W.cameraItemPose(m);
     pose.rotation.forEach((v, i) => near(v, [-20, 35, 10][i], 1e-4));
 });
+
+// A flat wall at z = 0 seen by a camera at `m` (looking down its -Z): the planar depth it would render.
+function wallDepth(m, fov, w = 64, h = 36) {
+    const data = new Float32Array(w * h);
+    const ty = Math.tan((fov * Math.PI) / 360), tx = ty * (w / h);
+    for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
+        const cx = (((px + 0.5) / w) * 2 - 1) * tx, cy = (1 - ((py + 0.5) / h) * 2) * ty;
+        // ray in the world = X*cx + Y*cy - Z, from the camera's position
+        const d = [0, 1, 2].map((i) => m[i] * cx + m[4 + i] * cy - m[8 + i]);
+        const t = -m[14] / d[2];                       // to z = 0
+        data[py * w + px] = t > 0 ? t : 0;             // planar depth = t for a unit -Z component
+    }
+    return { w, h, data };
+}
+
+test("a depth map goes back out into the scene where the geometry was", () => {
+    const depth = wallDepth(START, 50);
+    const pts = W.depthPoints(depth, START, 50, 2);
+    assert.equal(pts.length, (32 * 18) * 3);
+    for (let i = 0; i < pts.length; i += 3) near(pts[i + 2], 0, 1e-4);
+    // a turned camera (45° about Y round the wall's middle) still puts its points on the wall
+    const m = W.turnAboutY(START, 30, [0, 1.5, 0]);
+    const p2 = W.depthPoints(wallDepth(m, 50), m, 50, 4);
+    assert.ok(p2.length > 0);
+    for (let i = 0; i < p2.length; i += 3) near(p2[i + 2], 0, 1e-4);
+    // a scaled camera matrix: the scale is left out
+    const big = START.map((v, i) => (i < 12 && i % 4 !== 3 ? v * 3 : v));
+    const p3 = W.depthPoints(depth, big, 50, 2);
+    p3.forEach((v, i) => near(v, pts[i], 1e-4));
+    assert.equal(W.depthPoints(null, START, 50).length, 0);
+});
+
+test("the cameras' clouds merge into one, counted by how many cameras see each spot", () => {
+    const a = { camera_world: START, fov: 50, depth: wallDepth(START, 50) };
+    const m = W.turnAboutY(START, 20, [0, 1.5, 0]);
+    const b = { camera_world: m, fov: 50, depth: wallDepth(m, 50) };
+    const one = W.mergeCloud([a]);
+    assert.equal(one.cameras, 1);
+    assert.ok(one.positions.length > 0 && one.cell > 0);
+    assert.ok([...one.counts].every((n) => n === 1));
+    assert.deepEqual(Array.from(one.colors.slice(0, 3)), W.CLOUD_COLORS[0].map(Math.fround));
+    const two = W.mergeCloud([a, b]);
+    assert.equal(two.cameras, 2);
+    const o = W.cloudOverlap(two);
+    assert.ok(o.two > 0.3, `overlap ${JSON.stringify(o)}`);
+    assert.equal(o.more, 0);
+    // a view seeing nothing is left out
+    const blind = { camera_world: START, fov: 50, depth: { w: 4, h: 4, data: new Float32Array(16) } };
+    assert.equal(W.mergeCloud([a, blind]).cameras, 1);
+    assert.equal(W.mergeCloud([]).positions.length, 0);
+});

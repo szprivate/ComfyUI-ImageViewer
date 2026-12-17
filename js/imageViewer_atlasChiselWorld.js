@@ -111,15 +111,14 @@ export const AtlasChiselWorldMixin = {
     },
 
     /**
-     * The views with the depth of the solid meshes from each ({w, h, data}, scene units). With `orbit` the ring is
-     * placed from the start view's own depth (round the median distance it sees).
+     * Run `fn(depthAt)` inside ONE beginRender: `depthAt(view)` moves the free camera to the view's matrix and fov
+     * and renders the depth of the solid meshes there ({w, h, data}, scene units). The camera is put back after.
      */
-    _chiselWorldViews({ layout, count, arc }) {
+    _chiselWorldDepthPass(fn) {
         const view = this._modelView();
         if (!view || !view.renderDepth) throw new Error("the 3D view is not up");
         const { THREE } = view.libs || {};
         if (!THREE) throw new Error("the 3D view is not loaded yet");
-        const start = layout === "cameras" ? null : this._chiselWorldStart();
         if (!view.beginRender({ camera: "", grid: false, helpers: false })) throw new Error("the 3D view is busy (a render is running)");
         const cam = view._rendering.cam;
         const keep = { pos: cam.position.clone(), quat: cam.quaternion.clone(), scale: cam.scale.clone() };
@@ -136,18 +135,8 @@ export const AtlasChiselWorldMixin = {
             cam.updateMatrixWorld(true);
             return view.renderDepth(W.DEPTH_W, W.DEPTH_H);
         };
-        let views = [];
         try {
-            if (layout === "cameras") {
-                views = W.worldRing({ layout, cameras: this._chiselWorldSceneCameras() });
-            } else {
-                const first = { ...start, label: "This view" };
-                first.depth = depthAt(first);
-                views = W.worldRing({ start: start.camera_world, fov: start.fov, layout, count, arc,
-                                      distance: W.medianDepth(first.depth) });
-                views[0].depth = first.depth;
-            }
-            for (const v of views) if (!v.depth) v.depth = depthAt(v);
+            return fn(depthAt);
         } finally {
             cam.position.copy(keep.pos);
             cam.quaternion.copy(keep.quat);
@@ -155,6 +144,10 @@ export const AtlasChiselWorldMixin = {
             cam.updateMatrixWorld(true);
             view.endRender();
         }
+    },
+
+    /** Each view's coverage and depth range, after its depth was rendered. */
+    _chiselWorldMeasure(views) {
         for (const v of views) {
             v.coverage = W.coverage(v.depth);
             if (v.depth) {
@@ -166,10 +159,61 @@ export const AtlasChiselWorldMixin = {
         return views;
     },
 
+    /**
+     * The views with the depth of the solid meshes from each ({w, h, data}, scene units). With `orbit` the ring is
+     * placed from the start view's own depth (round the median distance it sees).
+     */
+    _chiselWorldViews({ layout, count, arc }) {
+        const start = layout === "cameras" ? null : this._chiselWorldStart();
+        const views = this._chiselWorldDepthPass((depthAt) => {
+            if (layout === "cameras") {
+                const list = W.worldRing({ layout, cameras: this._chiselWorldSceneCameras() });
+                for (const v of list) v.depth = depthAt(v);
+                return list;
+            }
+            const first = { ...start, label: "This view" };
+            first.depth = depthAt(first);
+            const list = W.worldRing({ start: start.camera_world, fov: start.fov, layout, count, arc,
+                                       distance: W.medianDepth(first.depth) });
+            list[0].depth = first.depth;
+            for (const v of list) if (!v.depth) v.depth = depthAt(v);
+            return list;
+        });
+        return this._chiselWorldMeasure(views);
+    },
+
+    /** The same cameras' depth rendered again (the geometry changed; a ring stays where it was placed). */
+    _chiselWorldRedepth(views) {
+        this._chiselWorldDepthPass((depthAt) => { for (const v of views) v.depth = depthAt(v); });
+        return this._chiselWorldMeasure(views);
+    },
+
+    /**
+     * What the dialog's cameras and depth hang on, as a string that changes when they do: every scene item's place
+     * (and a camera's fov), what is drawn for it, and which items there are. Read twice a second while the dialog is
+     * open; a change renders the depth again (the scene's cameras: read again, so added / removed ones count).
+     */
+    _chiselWorldSignature() {
+        const view = this._model3d;
+        if (!view || !view._entries) return "";
+        const parts = [];
+        const r = (x) => Math.round(x * 1e4);
+        for (const [id, e] of view._entries) {
+            const obj = e.camera || e.root;
+            if (!obj || !obj.matrixWorld) continue;
+            parts.push(id, obj.visible ? 1 : 0, e.object ? e.object.uuid : "", ...Array.from(obj.matrixWorld.elements, r));
+            if (e.camera && e.camera.isPerspectiveCamera) parts.push(r(e.camera.fov || 0));
+            if (e.item && e.item.kind === "camera" && e.item.resolution) parts.push(String(e.item.resolution));
+        }
+        return parts.join(",");
+    },
+
     /** Open the dialog (the Atlas menu's "New world from the scene's geometry…"). */
     atlasChiselWorldDialog() {
         if (this._atlasChiselWorldDlg && this._atlasChiselWorldDlg.isConnected) {
-            if (!this._atlasChiselWorldBusy) this._atlasChiselWorldDlg.remove();
+            if (!this._atlasChiselWorldBusy) {
+                if (this._atlasChiselWorldClose) this._atlasChiselWorldClose(); else this._atlasChiselWorldDlg.remove();
+            }
             return;
         }
         const host = this.container;
@@ -192,7 +236,7 @@ export const AtlasChiselWorldMixin = {
             n.value = String(value);
             return n;
         };
-        const ring = { layout: "orbit", count: 8, arc: 360, ...savedRing() };
+        const ring = { layout: "orbit", count: 8, arc: 360, show: "geometry", ...savedRing() };
         let views = [], style = null;
 
         const shade = el("div", "rd-shade atlas-dlg atlas-chisel-world");
@@ -216,6 +260,14 @@ export const AtlasChiselWorldMixin = {
         camRow.append(el("span", "rd-label", "Cameras"), layoutSel, countSel, arcSel, again, putIn);
         const strip = el("div", "cw-strip");
         const seen = el("div", "rd-hint cw-seen", "");
+        // The blockout as it is, or as the cameras see it (Sebastian 2026-12-17): their depth as one point cloud,
+        // redrawn live whenever a camera or the geometry changes.
+        const showSel = choice("cw-show", "How the 3D view shows the blockout while this dialog is open",
+                               [["geometry", "Geometry"], ["cloud", "Point cloud (what the cameras see)"]],
+                               ring.show === "cloud" ? "cloud" : "geometry");
+        const legend = el("span", "rd-sub cw-legend", "");
+        const showRow = el("div", "rd-row cw-show-row");
+        showRow.append(el("span", "rd-label", "Show"), showSel, legend);
 
         const prompt = el("textarea", "rd-in atlas-prompt cw-prompt");
         prompt.rows = 3;
@@ -261,7 +313,7 @@ export const AtlasChiselWorldMixin = {
         const go = el("button", "rd-btn rd-go", "Make the world");
         const foot = el("div", "rd-row export-foot");
         foot.append(cancel, go);
-        box.append(head, camRow, strip, seen, prompt, nameRow, optRow, styleRow, hint, progress, message, foot);
+        box.append(head, camRow, strip, seen, showRow, prompt, nameRow, optRow, styleRow, hint, progress, message, foot);
         shade.append(box);
         floatDialog(shade, box, head);
         host.append(shade);
@@ -300,6 +352,25 @@ export const AtlasChiselWorldMixin = {
                 strip.append(cell);
             }
         };
+        let cloudShare = null;
+        const showCloud = () => {
+            const view = this._model3d;
+            cloudShare = null;
+            if (!view || !view.chiselCloudShow) return;
+            if (showSel.value !== "cloud") { view.chiselCloudShow(null); legend.textContent = ""; return; }
+            const cloud = W.mergeCloud(views);
+            view.chiselCloudShow(cloud);
+            cloudShare = cloud.positions.length ? W.cloudOverlap(cloud) : null;
+            const pc = (x) => `${Math.round(x * 100)} %`;
+            legend.textContent = cloudShare
+                ? `seen by 1 camera (red) ${pc(cloudShare.one)} · 2 (yellow) ${pc(cloudShare.two)} · 3+ (green) ${pc(cloudShare.more)}`
+                : "no camera sees the geometry";
+        };
+        showSel.onchange = () => {
+            ring.show = showSel.value;
+            saveRing(ring);
+            showCloud();
+        };
         const place = () => {
             message.classList.remove("error");
             message.textContent = "";
@@ -317,6 +388,24 @@ export const AtlasChiselWorldMixin = {
             }
             drawStrip();
             refresh();
+            showCloud();
+        };
+        // Live: the cameras and the geometry are watched while the dialog is open; a change renders the depth again
+        // (the scene's cameras are read again, so a camera added, moved or deleted counts), and the thumbnails and the
+        // point cloud follow. A ring placed from the view stays where it was placed.
+        let lastSig = null;
+        const live = () => {
+            if (!shade.isConnected) return;
+            if (this._atlasChiselWorldBusy) return;
+            const sig = this._chiselWorldSignature();
+            if (lastSig === null || sig === lastSig) { lastSig = sig; return; }
+            try {
+                views = layoutSel.value === "cameras" ? this._chiselWorldViews(ring) : this._chiselWorldRedepth(views);
+            } catch (_) { return; }            // a render is running: try again on the next look
+            lastSig = this._chiselWorldSignature();
+            drawStrip();
+            refresh();
+            showCloud();
         };
         layoutSel.onchange = place;
         countSel.onchange = place;
@@ -348,11 +437,16 @@ export const AtlasChiselWorldMixin = {
             if (e.key === "Escape") { e.stopPropagation(); close(); }
             else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.stopPropagation(); go.click(); }
         };
+        const liveTimer = win.setInterval(live, 500);
+        this._atlasChiselWorldLive = live;            // tests step it without waiting
         const close = () => {
             shade.remove();
             win.removeEventListener("keydown", onKey, true);
+            win.clearInterval(liveTimer);
+            if (this._model3d && this._model3d.chiselCloudShow) this._model3d.chiselCloudShow(null);
         };
         win.addEventListener("keydown", onKey, true);
+        this._atlasChiselWorldClose = close;
         x.onclick = close;
         cancel.onclick = close;
         place();

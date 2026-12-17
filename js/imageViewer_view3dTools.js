@@ -166,6 +166,7 @@ export const View3DToolsMixin = {
         }
         this._jointsSync();
         if (this._isoApply) this._isoApply();
+        if (this._cwApply) this._cwApply();       // the world dialog's point cloud stands in for the blockout
         if (cam && cam.layers) cam.layers.mask = this._rendering ? 0xffffffff : this._dispMask();
     },
 

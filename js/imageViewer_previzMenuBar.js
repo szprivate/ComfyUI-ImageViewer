@@ -15,6 +15,8 @@ import { DISPLAY_KINDS } from "./imageViewer_view3dTools.js";
 import { MATERIAL_MODES } from "./imageViewer_model3d.js";
 import { PANE_VIEWS, PANE_LAYOUTS } from "./imageViewer_view3dPanes.js";
 import { SHADING_CMDS } from "./imageViewer_shadingModes.js";
+import { BACKDROPS } from "./imageViewer_view3dBackdrop.js";
+import { PREF, setPref } from "./imageViewer_settings.js";
 
 // The panels of the 3D space, as the bar's 3D group lists them.
 // The third field is the keymap action that shows / hides it (bindable in Settings -> Keybinding).
@@ -262,6 +264,10 @@ export const PrevizMenuBarMixin = {
             { label: tick(view.showGrid, "Grid"), cmd: "View3DGrid", run: () => view.setGrid(!view.showGrid) },
             { label: "Grid options…", title: "Size, spacing and major lines of the grid",
               disabled: !view.toggleGridMenu, run: () => view.toggleGridMenu(true) },
+            { label: "Background", title: "What the view is drawn over (also Settings → ComfyUI Image Viewer → 3D)",
+              disabled: !view.setBackdrop, sub: BACKDROPS.map(([v, l]) => ({
+                  label: tick(view.backdrop && view.backdrop() === v, l),
+                  run: () => { view.setBackdrop(v); setPref(PREF.background3d, v); } })) },
             { label: "Default lights", title: "The studio lights a scene gets when it has none of its own", sub: [
                 ["auto", "Auto (off once the scene has a light)"], ["on", "Always on"], ["off", "Off"],
             ].map(([v, l]) => ({ label: tick(this.previzDefaultLights() === v, l), run: () => this.previzSetDefaultLights(v) })) },
