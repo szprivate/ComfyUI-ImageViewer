@@ -953,6 +953,7 @@ export class Model3DView {
             this.scene.remove(this._spark);
             this._spark = null;
         }
+        if (this._paneSparksDrop) this._paneSparksDrop();
         if (this.controls) {
             this._target = this.controls.target.clone();
             this.controls.dispose();

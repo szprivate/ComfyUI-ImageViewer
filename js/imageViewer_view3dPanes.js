@@ -744,6 +744,57 @@ export const View3DPanesMixin = {
         }
     },
 
+    // ── Splats in several panes ───────────────────────────────────────────────
+    //
+    // Spark sorts the splats for the camera of the first render of each frame
+    // (a SparkRenderer updates once per renderer frame, and every pane's render
+    // is a frame), and the sort is ready a frame or so later: with one Spark
+    // shared by several panes each pane drew with an order sorted for another
+    // pane's camera, and the splats flickered (Sebastian 2026-12-17, issue #371).
+    // Each pane gets its own SparkRenderer - the view's own for the first pane,
+    // one more per further pane - and only that one is visible while its pane
+    // draws, so each keeps the order of its own camera.
+
+    /** Show only `slot`'s SparkRenderer (null: the view's own again, as one view draws). Returns it. */
+    _paneSparkOn(slot) {
+        const main = this._spark;
+        const extra = this._paneSparks || (this._paneSparks = new Map());
+        if (!main) { if (extra.size) this._paneSparksDrop(); return null; }
+        let want = main;
+        if (slot !== null && slot !== undefined && slot !== this._paneSparkFirst()) {
+            want = extra.get(slot);
+            if (!want && this._sparkLib && this.renderer) {
+                want = new this._sparkLib.SparkRenderer({ renderer: this.renderer });
+                want.name = "imageviewer-spark-pane";
+                want.userData.imageViewerPaneSpark = slot;
+                this.scene.add(want);
+                extra.set(slot, want);
+            }
+        }
+        main.visible = slot === null || slot === undefined || want === main;
+        for (const s of extra.values()) s.visible = s === want && slot !== null && slot !== undefined;
+        return want || null;
+    },
+
+    /** The slot whose pane uses the view's own SparkRenderer: the first one drawn. */
+    _paneSparkFirst() {
+        const rects = this._paneRects ? this._paneRects() : [];
+        const first = rects.find((p) => p.w >= 2 && p.h >= 2);
+        return first ? first.slot : 0;
+    },
+
+    /** Take the panes' extra SparkRenderers away (one view again, a new renderer). */
+    _paneSparksDrop() {
+        const extra = this._paneSparks;
+        if (!extra || !extra.size) return;
+        for (const s of extra.values()) {
+            if (s.parent) s.parent.remove(s);
+            try { if (s.dispose) s.dispose(); } catch (_) { /* Spark's own clean-up */ }
+        }
+        extra.clear();
+        if (this._spark) this._spark.visible = true;
+    },
+
     // ── Drawing ──────────────────────────────────────────────────────────────
 
     /**
@@ -752,6 +803,8 @@ export const View3DPanesMixin = {
      */
     _paneRenderAll() {
         if (this._panePlain() || !this.renderer) {
+            // One view: one SparkRenderer again.
+            this._paneSparksDrop();
             // Back to one view: the gizmos' own size again.
             if (this.gizmo && this.gizmo._ivBaseSize !== undefined && this.gizmo.size !== this.gizmo._ivBaseSize) this._paneGizmoFit(null, null);
             return false;
@@ -795,9 +848,12 @@ export const View3DPanesMixin = {
             // Path traced shading traces the active pane (imageViewer_view3dPathTrace.js); null = raster.
             if (p.slot === tracedSlot) this._ptPaneName = this._paneName(p.kind);
             const traced = p.slot === tracedSlot && this._ptViewportTick ? this._ptViewportTick(cam, p) : null;
+            const spark = this._paneSparkOn(p.slot);
             if (traced === null) r.render(this.scene, cam);
             else if (traced) this._ptMore = true;
+            if (spark) spark.visible = false;
         }
+        this._paneSparkOn(null);
         r.setScissorTest(false);
         r.setViewport(0, 0, W, H);
         if (grid && rot) grid.rotation.copy(rot);
