@@ -1230,6 +1230,12 @@ class ViewerPanel extends HTMLElement {
         if (kNext) kNext.onclick = () => this.jumpToKey(1);
         sr.getElementById('fit-btn').onclick  = () => this.fitView();
         sr.getElementById('loop-sel').onchange = (e) => { this.loopMode = e.target.value; };
+        // Playback speed (issue #379); older cached markup has no select.
+        const speedSel = sr.getElementById('speed-sel');
+        if (speedSel) {
+            speedSel.value = this.playbackSpeed();
+            speedSel.onchange = (e) => this.setPlaybackSpeed(e.target.value);
+        }
         this.refreshBtn.onclick   = () => { this.refreshBtn.classList.add('running'); app.queuePrompt(0); };
         this.bindClearButton();
 

@@ -218,6 +218,11 @@
         <option value="ping-pong">Ping-Pong</option>
         <option value="once">Once</option>
         </select>
+        <select id="speed-sel" title="Playback speed: every frame (never drops one), or real-time at the frame rate &#215; 1 / &#215; 0.5 (drops frames when drawing can't keep up)">
+        <option value="every">Every frame</option>
+        <option value="1" selected>Real-time &#215;1</option>
+        <option value="0.5">Real-time &#215;0.5</option>
+        </select>
         <div style="display:flex; gap:0;">
         <button id="fit-btn" class="sprite-icon" title="Fit to Screen" style="border-radius: 2px 0 0 2px; border-right:none;"></button>
         <select id="zoom-sel" style="border-radius: 0 2px 2px 0; padding:4px 0; width:18px; margin-right:8px;">

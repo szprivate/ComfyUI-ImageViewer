@@ -4,6 +4,7 @@ import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import { isAudioFrame, AUDIO_TILE } from "./imageViewer_audio.js";
 import { makeFpsMeter, fpsLabel } from "./imageViewer_fpsMeter.js";
+import { SPEED_STORE, cleanSpeed, speedFactor, frameAfter } from "./imageViewer_playSpeed.js";
 
 // Videos stream straight from the ComfyUI server. An earlier build read whole
 // clips into memory and played them from a blob: URL, which did make scrubbing
@@ -1037,7 +1038,7 @@ export const PlaybackMixin = {
         const v = this.videoBase;
         if (!v || !this._videoMode) return;
         const native = this._videoFps || 24;
-        const want   = this.fps || native;
+        const want   = (this.fps || native) * (speedFactor(this.playbackSpeed()) || 1);
         let rate = want / native;
         if (!Number.isFinite(rate) || rate <= 0) rate = 1;
         rate = Math.max(0.0625, Math.min(16, rate));   // browsers reject extreme rates anyway
@@ -1045,6 +1046,26 @@ export const PlaybackMixin = {
     },
 
     // ── Playback ──────────────────────────────────────────────────────────────
+
+    /** "every" | "1" | "0.5": the transport's Playback speed, kept per viewer (issue #379). */
+    playbackSpeed() {
+        if (this._playSpeed === undefined) {
+            let kept = null;
+            try { kept = ((this._viewerWindow && this._viewerWindow()) || window).localStorage.getItem(SPEED_STORE); } catch (_) {}
+            this._playSpeed = cleanSpeed(kept);
+        }
+        return this._playSpeed;
+    },
+
+    setPlaybackSpeed(v) {
+        this._playSpeed = cleanSpeed(v);
+        try { ((this._viewerWindow && this._viewerWindow()) || window).localStorage.setItem(SPEED_STORE, this._playSpeed); } catch (_) {}
+        const sel = this.shadowRoot && this.shadowRoot.getElementById("speed-sel");
+        if (sel && sel.value !== this._playSpeed) sel.value = this._playSpeed;
+        if (this._videoMode) this._applyVideoPlaybackRate();
+        else if (this.isPlaying) { this.stop(); this.play(); }
+        return this._playSpeed;
+    },
 
     play() {
         this.stop();
@@ -1099,23 +1120,42 @@ export const PlaybackMixin = {
         }
 
         if (this._fpsMeter) this._fpsMeter.reset();
-        this.playbackInterval = setInterval(() => {
-            let next = this.currentFrame + this.direction;
-            if (this.loopMode === "ping-pong") {
-                if (next >= max || next <= min) {
-                    this.direction *= -1;
-                    next = Math.max(min, Math.min(max, this.currentFrame + this.direction));
-                }
-            } else {
-                if (next > max) {
-                    if (this.loopMode === "loop") next = min; else { this.stop(); return; }
-                } else if (next < min) {
-                    if (this.loopMode === "loop") next = max; else { this.stop(); return; }
-                }
-            }
-            this.setFrame(next);
-            this._fpsTick();
-        }, 1000 / this.fps);
+        // Playback speed (Sebastian 2026-12-17, issue #379, Maya's): "every" shows each frame and
+        // waits for it to be drawn (slower than the rate when drawing cannot keep up); real-time
+        // (x 1, the default, or x 0.5) shows the frame the clock says, dropping frames instead.
+        const win = (this._viewerWindow && this._viewerWindow()) || window;
+        const token = this._playToken = (this._playToken || 0) + 1;
+        const live = () => this.isPlaying && this._playToken === token;
+        const fps = Math.max(0.1, Number(this.fps) || 24);
+        const show = (r) => {
+            if (r.frame !== this.currentFrame) { this.setFrame(r.frame); this._fpsTick(); }
+            this.direction = r.dir;
+            if (r.ended) this.stop();
+        };
+        this._playWin = win;
+        const k = speedFactor(this.playbackSpeed());
+        if (k === null) {
+            const stepOnce = () => {
+                if (!live()) return;
+                const t0 = performance.now();
+                show(frameAfter(1, this.currentFrame, min, max, this.loopMode, this.direction));
+                if (!live()) return;
+                // The next frame once this one is on screen and its time is up.
+                this._playRaf = win.requestAnimationFrame(() => {
+                    if (!live()) return;
+                    this.playbackInterval = win.setTimeout(stepOnce, Math.max(0, 1000 / fps - (performance.now() - t0)));
+                });
+            };
+            this.playbackInterval = win.setTimeout(stepOnce, 1000 / fps);
+        } else {
+            const start = this.currentFrame, dir0 = this.direction, t0 = performance.now();
+            const tick = () => {
+                if (!live()) return;
+                show(frameAfter(((performance.now() - t0) * fps * k) / 1000, start, min, max, this.loopMode, dir0));
+                if (live()) this._playRaf = win.requestAnimationFrame(tick);
+            };
+            this._playRaf = win.requestAnimationFrame(tick);
+        }
     },
 
     /** One frame shown by playback: the meter of the 3D info overlay, redrawn a few times a second. */
@@ -1137,7 +1177,10 @@ export const PlaybackMixin = {
         this.isPlaying = false;
         if (was && this._modelMode) this.updateShapeInfo();
         this._setIcon(this.playBtn, 'icon-play');
-        if (this.playbackInterval) clearInterval(this.playbackInterval);
+        const pw = this._playWin || window;
+        if (this.playbackInterval) { pw.clearTimeout(this.playbackInterval); this.playbackInterval = null; }
+        if (this._playRaf) { pw.cancelAnimationFrame(this._playRaf); this._playRaf = null; }
+        this._playToken = (this._playToken || 0) + 1;
         if (this._videoMode && this.videoBase) { try { this.videoBase.pause(); } catch (e) {} }
         if (this.videoCompare) { try { this.videoCompare.pause(); } catch (e) {} }
         if (this._editPlayOn) this.editPlayStop();
