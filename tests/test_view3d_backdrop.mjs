@@ -16,3 +16,10 @@ test("the clear colour: ComfyUI's grey, black, the gradient's foot", () => {
     assert.equal(B.backdropClear("black", "303030"), "000000");
     assert.equal(B.backdropClear("gradient", "303030"), B.GRADIENT_BOTTOM.slice(1));
 });
+
+test("Alt+B goes grey, black, gradient and round again", () => {
+    assert.equal(B.nextBackdrop("grey"), "black");
+    assert.equal(B.nextBackdrop("black"), "gradient");
+    assert.equal(B.nextBackdrop("gradient"), "grey");
+    assert.equal(B.nextBackdrop(undefined), "black");
+});
