@@ -138,6 +138,8 @@ export const PrevizCurvesMixin = {
     previzCurveBufferSwap() { const i = this._pcPrimary(); return i ? i.bufferSwap() : 0; },
     previzCurveSimplify(tolerance = 0.01) { const i = this._pcPrimary(); return i ? i.simplify(tolerance) : null; },
     previzCurveInfinity(side, mode) { const i = this._pcPrimary(); return i ? i.infinity(side, mode) : 0; },
+    /** Show infinity in the Curve Editor (issue #379): on / off, or the state without an argument. */
+    previzCurveShowInfinity(on) { const i = this._pcPrimary(); return i ? i.showInfinity(on) : false; },
     previzCurveRetime(from, to, newTo, ripple = true) { const i = this._pcPrimary(); return i ? i.retime(from, to, newTo, ripple) : 0; },
     previzCurveFit() { const i = this._pcPrimary(); if (i) i.fit(); },
     previzCurveZoom(kx, ky, ax = 0.5, ay = 0.5) { const i = this._pcPrimary(); if (i) i.zoom(kx, ky, ax, ay); },

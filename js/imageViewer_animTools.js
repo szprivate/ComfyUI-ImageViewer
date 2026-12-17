@@ -396,6 +396,136 @@ export function simplifyTrack(item, prop, tolerance = 0.01) {
 }
 
 /**
+ * Simplify part of a track (Sebastian 2026-12-17, issue #379): only the keys between
+ * frames `from` and `to` (the selected section; the keys there stay as they are), and
+ * only the curves of `axes` (the channels on screen / selected). The other axes keep
+ * every key: a key then holds part of its axes (`skip`, see scene3d), and a new key a
+ * curve needs where the others have none holds only that curve. With every axis and a
+ * track not split by axis, the keys stay whole. Each curve is thinned as simplifyTrack
+ * does it (the furthest-off frame added until within `tolerance` of the curve's own range
+ * of motion inside the section), keys outside the section untouched.
+ *
+ * Returns { before, after, skipped } - keys of the simplified curves inside their sections -
+ * and rewrites the track in place.
+ */
+export function simplifyTrackPart(item, prop, { from = null, to = null, axes = null, tolerance = 0.01 } = {}) {
+    const keys0 = S.track(item, prop);
+    const total = { before: 0, after: 0, skipped: false };
+    if (keys0.length < 3) return { before: keys0.length, after: keys0.length, skipped: false };
+    const vec = Array.isArray(keys0[0].v);
+    const every = vec ? keys0[0].v.map((_, a) => a) : [0];
+    const want = (Array.isArray(axes) && axes.length ? axes : every).filter((a) => every.includes(a));
+    const first = keys0[0].f, last = keys0[keys0.length - 1].f;
+    const lo = Math.max(first, Math.round(from ?? first)), hi = Math.min(last, Math.round(to ?? last));
+    if (!want.length || hi - lo < 2) return { before: 0, after: 0, skipped: false };
+    const target = _samples(item, prop, lo, hi);       // as it plays now, a value per frame lo..hi
+    const comp = (v, a) => (Array.isArray(v) ? v[a] : v);
+    const rot = prop === "rotation";
+    const tol = Math.max(1e-6, Number(tolerance) || 0.01);
+    const whole = want.length === every.length && !S.keysSplitByAxis(keys0);
+    const groups = whole ? [every] : want.map((a) => [a]);
+    let list = JSON.parse(JSON.stringify(keys0));
+
+    for (const G of groups) {
+        // The curve's own keys: the whole keys, or one axis's (keys holding it, in the plain shape).
+        const own = whole ? list : S.axisKeys(list, G[0]);
+        const inRange = own.filter((k) => k.f >= lo && k.f <= hi);
+        if (inRange.length < 3) continue;
+        const a0 = inRange[0].f, a1 = inRange[inRange.length - 1].f;
+        if (inRange.slice(0, -1).some((k) => k.ease === "hold")) { total.skipped = true; continue; }
+        const at = (f) => target[f - lo];
+        const scale = G.map((a) => {
+            let l = Infinity, h = -Infinity;
+            for (let f = a0; f <= a1; f++) { const x = comp(at(f), a); if (x < l) l = x; if (x > h) h = x; }
+            return Math.max(1e-6, h - l);
+        });
+        const slope = (f, side) => G.map((a) => {
+            const x = comp(at(f), a);
+            const nb = side === "in" ? f - 1 : f + 1;
+            if (nb < a0 || nb > a1) {
+                const o = side === "in" ? f + 1 : f - 1;
+                return side === "in" ? comp(at(o), a) - x : x - comp(at(o), a);
+            }
+            return side === "in" ? x - comp(at(nb), a) : comp(at(nb), a) - x;
+        });
+        const tangents = (f) => {
+            const ti = slope(f, "in"), to = slope(f, "out");
+            const agree = G.every((_, i) => Math.abs(ti[i] - to[i]) <= tol * scale[i] * 2);
+            if (!agree) return { ti, to };
+            const c = ti.map((x, i) => (x + to[i]) / 2);
+            return { ti: c, to: c.slice() };
+        };
+        // A plain-shape key for the probe: every place of a handle carries the group's (one axis: its own).
+        const fill = (t) => (vec ? every.map((a) => t[G.indexOf(a)] ?? t[0]) : t[0]);
+        const inner = (frames) => frames.map((f) => {
+            const { ti, to } = tangents(f);
+            return { f, v: _clone(at(f)), ease: "smooth", ti: fill(ti), to: fill(to), _ti: ti, _to: to };
+        });
+        const outside = own.filter((k) => k.f <= a0 || k.f >= a1);
+        const probe = { ...item, tracks: { [prop]: null }, infinity: undefined };
+        const chosen = new Set();
+        let cand = null;
+        for (let guard = 0; guard <= a1 - a0; guard++) {
+            const mid = inner([...chosen].sort((x, y) => x - y));
+            cand = [...outside, ...mid].sort((x, y) => x.f - y.f);
+            probe.tracks = { [prop]: cand.map(({ _ti, _to, ...k }) => k) };
+            let worst = 0, wf = -1;
+            for (let f = a0 + 1; f < a1; f++) {
+                if (chosen.has(f)) continue;
+                const got = S.valueAt(probe, prop, f);
+                G.forEach((a, i) => {
+                    let d = comp(got, a) - comp(at(f), a);
+                    if (rot) d = _wrap180(d);
+                    const e = Math.abs(d) / scale[i];
+                    if (e > worst) { worst = e; wf = f; }
+                });
+            }
+            if (worst <= tol || wf < 0) break;
+            chosen.add(wf);
+        }
+        total.before += inRange.length;
+        if (chosen.size >= inRange.length - 2) { total.after += inRange.length; continue; }
+        total.after += chosen.size + 2;
+        const mid = inner([...chosen].sort((x, y) => x - y));
+        if (whole) {
+            list = [...list.filter((k) => k.f <= a0 || k.f >= a1),
+                    ...mid.map(({ _ti, _to, ...k }) => k)].sort((x, y) => x.f - y.f);
+            continue;
+        }
+        // One axis: take it out of the keys inside, then put it back on the chosen frames.
+        const a = G[0];
+        for (const k of inRange.slice(1, -1)) list = S.dropKeyAxes(list, k.f, [a], prop);
+        for (const m of mid) {
+            const host = list.find((k) => k.f === m.f);
+            if (!vec) {
+                const k = { f: m.f, v: comp(m.v, 0), ease: "smooth", ti: m._ti[0], to: m._to[0] };
+                if (host) list.splice(list.indexOf(host), 1, k); else list.push(k);
+                continue;
+            }
+            if (host) {
+                host.v = host.v.slice();
+                host.v[a] = comp(m.v, a);
+                host.skip = (host.skip || []).filter((x) => x !== a);
+                const eases = host.v.map((_, x) => S.keyAxisEase(host, x));
+                eases[a] = "smooth";
+                host.axEase = eases;
+                for (const [side, t] of [["ti", m._ti[0]], ["to", m._to[0]]]) {
+                    host[side] = Array.isArray(host[side]) ? host[side].slice() : host.v.map(() => null);
+                    host[side][a] = t;
+                }
+            } else {
+                list.push({ f: m.f, v: _clone(m.v), ease: "smooth", skip: every.filter((x) => x !== a),
+                            ti: every.map((x) => (x === a ? m._ti[0] : null)),
+                            to: every.map((x) => (x === a ? m._to[0] : null)) });
+            }
+        }
+        list = S.tidyKeyAxes(list.sort((x, y) => x.f - y.f), prop);
+    }
+    S.setTrack(item, prop, list);
+    return total;
+}
+
+/**
  * Buffer curves: a copy of tracks kept beside the scene, drawn grey behind
  * the live curves, and swapped with them on request. `snapshotTracks` takes
  * the copy, `swapTracks` trades it with what is there now (so a second swap
