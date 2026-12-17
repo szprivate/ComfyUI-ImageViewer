@@ -324,6 +324,42 @@ class CurveMultiSelectTests(unittest.TestCase):
         finally:
             pg.close()
 
+    def test_simplify_acts_on_the_selected_section_and_the_channel_on_screen(self):
+        """Issue #379: with keys selected, Simplify thins only between them; with one channel
+        on screen, only that channel's keys go."""
+        pg = self._page()
+        try:
+            got = pg.evaluate("""async () => {
+              const P = window.__panel, it = P.previzSelectedItem();
+              const S = await import('/extensions/viewer/imageViewer_scene3d.js');
+              it.tracks.position = [];
+              for (let f = 0; f <= 40; f++) S.setKeyframe(it, 'position', f, [f * 0.25, Math.sin(f / 5), 0], 'linear');
+              P.previzChanged(); P.previzRefreshCurves();
+              // Keys 10..30 of x selected: only that stretch of x thins.
+              P._previzCurveSel = [10, 20, 30].map((f) => ({ id: it.id, prop: 'position', axis: 0, f }));
+              P.previzCurveSimplify(0.001);
+              const keys = it.tracks.position;
+              const xs = S.axisKeys(keys, 0).map((k) => k.f), ys = S.axisKeys(keys, 1).map((k) => k.f);
+              // Then only y on screen, nothing selected: y thins, x stays as it is now.
+              P._previzCurveShown = new Set([`${it.id}|position.1`]);
+              P._previzCurveSel = [];
+              P.previzRefreshCurves();
+              const xBefore = S.axisKeys(it.tracks.position, 0).length;
+              P.previzCurveSimplify(0.05);
+              const after = it.tracks.position;
+              return { xs, ys, xBefore, xAfter: S.axisKeys(after, 0).length, yAfter: S.axisKeys(after, 1).length };
+            }""")
+            xs = got["xs"]
+            for f in list(range(0, 11)) + list(range(30, 41)):
+                self.assertIn(f, xs, f"x key {f} outside the selection stays")
+            self.assertEqual([f for f in xs if 10 < f < 30], [], "a straight stretch of x is its two end keys")
+            self.assertEqual(len(got["ys"]), 41, "y untouched by an x selection")
+            self.assertEqual(got["xAfter"], got["xBefore"], "x untouched while only y is on screen")
+            self.assertLess(got["yAfter"], 41)
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
+
     def test_fit_frames_the_selected_keys_else_the_curves_and_a_new_selection_is_fitted(self):
         """Issue #379: Fit / F frames the selected keys, else the curves on screen (not the
         timeline), and another object's curves come up fitted, not in the last zoom."""

@@ -196,7 +196,8 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
             () => bufferSnap());
         ui.swapBtn = btn("Swap", "Trade the curves with the buffer copy - press again to trade back",
             () => bufferSwap());
-        btn("Simplify\u2026", "Fewer keys for the same curve: drops what the curve does not need",
+        btn("Simplify\u2026", "Fewer keys for the same curve: drops what the curve does not need - "
+            + "between the selected keys only, when keys are selected; only the channels on screen",
             (b) => v._dsAskNumber(b, "Keep within (% of each channel's range)", st._previzSimplifyTol ?? 1,
                 (val) => { st._previzSimplifyTol = val; simplify(val / 100); }, { step: 0.1, min: 0.01 }));
         for (const [side, label] of [["pre", "Pre \u221e"], ["post", "Post \u221e"]]) {
@@ -293,14 +294,58 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         return swapped;
     }
 
+    /**
+     * Simplify (Sebastian 2026-12-17, issue #379): with keys selected, only the section
+     * between the first and last selected key of each selected curve; without, the curves
+     * on screen - only the channels shown, so one channel on screen leaves the other axes'
+     * keys alone. Every axis of a track on screen, nothing selected: the whole track.
+     */
     function simplify(tolerance = 0.01) {
-        const tracks = needTracks("Simplify");
-        if (!tracks.length) return null;
         const scene = v.previzScene();
+        const runs = [];         // {item, prop, from, to, axes} | {item, prop, whole: true}
+        if (byAxis && selList().length) {
+            for (const t of selTracks()) {
+                const ranges = new Map();      // per axis its selected frames' lo..hi
+                for (const [f, axes] of t.frames) for (const a of axes) {
+                    const r = ranges.get(a) || [f, f];
+                    ranges.set(a, [Math.min(r[0], f), Math.max(r[1], f)]);
+                }
+                const byRange = new Map();
+                for (const [a, [lo, hi]] of ranges) {
+                    if (hi - lo < 2) continue;
+                    const k = `${lo}|${hi}`;
+                    if (!byRange.has(k)) byRange.set(k, { item: t.item, prop: t.prop, from: lo, to: hi, axes: [] });
+                    byRange.get(k).axes.push(a);
+                }
+                runs.push(...byRange.values());
+            }
+            if (!runs.length) {
+                notice("info", "Simplify", "Select at least three keys of a curve, or none to simplify the curves on screen.");
+                return null;
+            }
+        } else {
+            const tracks = needTracks("Simplify");
+            if (!tracks.length) return null;
+            const shown = new Map();
+            for (const l of curveLines()) {
+                const k = `${l.item.id}|${l.prop}`;
+                if (!shown.has(k)) shown.set(k, new Set());
+                shown.get(k).add(Number(l.axis) || 0);
+            }
+            for (const { id, prop } of tracks) {
+                const item = S.itemById(scene, id);
+                const keys = S.track(item, prop);
+                const n = keys.length && Array.isArray(keys[0].v) ? keys[0].v.length : 1;
+                const axes = [...(shown.get(`${id}|${prop}`) || [])].filter((a) => a < n);
+                if (!byAxis || axes.length >= n) runs.push({ item, prop, whole: true });
+                else runs.push({ item, prop, axes });
+            }
+        }
         v.previzSnapshot("simplify curves");
         let before = 0, after = 0, skipped = 0;
-        for (const { id, prop } of tracks) {
-            const r = A.simplifyTrack(S.itemById(scene, id), prop, tolerance);
+        for (const run of runs) {
+            const r = run.whole ? A.simplifyTrack(run.item, run.prop, tolerance)
+                : A.simplifyTrackPart(run.item, run.prop, { from: run.from, to: run.to, axes: run.axes, tolerance });
             before += r.before; after += r.after; if (r.skipped) skipped++;
         }
         setSel([]);
