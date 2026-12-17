@@ -196,6 +196,32 @@ class DopeSheetTests(unittest.TestCase):
             pg.close()
         self.assertEqual(self.errors, [])
 
+    def test_fit_frames_the_selected_keys_else_every_key(self):
+        """Issue #379: the Dope Sheet's Fit / F frames the selected keys, else every key on it."""
+        pg = self._page()
+        try:
+            pg.evaluate("() => { window.__panel.getTimelineBounds = () => ({ min: 0, max: 300 }); window.__panel.previzRefreshDopeSheet(); }")
+            g = "() => { const g = window.__panel._dsGeom(); return { min: g.min, max: g.max }; }"
+            self.assertEqual(pg.evaluate(g), {"min": 0, "max": 300})
+            pg.evaluate("() => window.__panel.previzDopeFit()")
+            r = pg.evaluate(g)
+            self.assertLess(r["min"], 0.5)
+            self.assertGreater(r["max"], 39.5)
+            self.assertLess(r["max"], 45, "every key, not the timeline")
+            # The keys at frame 20 selected: F with the sheet focused frames round them.
+            pg.evaluate("""() => { const P = window.__panel;
+              P._dsSetSelection(P.previzScene().items.filter((it) => it.name === 'A' || it.name === 'B')
+                .map((it) => ({ id: it.id, prop: 'position', f: 20 })));
+              P.previzRefreshDopeSheet(); P._dsUi.body.focus(); }""")
+            pg.keyboard.press("f")
+            r = pg.evaluate(g)
+            self.assertLess(r["min"], 20)
+            self.assertGreater(r["max"], 20)
+            self.assertLess(r["max"] - r["min"], 15)
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
+
     def test_curve_editor_tools(self):
         pg = self._page()
         try:
