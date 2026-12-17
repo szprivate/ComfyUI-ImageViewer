@@ -204,6 +204,14 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
                 ], (val) => retime(val.from, val.to, val.newTo, val.ripple));
             });
         if (opts.euler !== false) btn("Euler", EULER_TIP, () => eulerFilter());
+        if (v.previzBakeDialog && !opts.keys) btn("Bake\u2026", "Key every frame of the curves on screen as they play "
+            + "(animation layers, clips, constraints folded in)", (b) => {
+            const shown = trackList();
+            if (!shown.length) { notice("info", "Bake", "Show a channel in the Curve Editor first."); return; }
+            const props = {};
+            for (const { id, prop } of shown) (props[id] = props[id] || []).push(prop);
+            v.previzBakeDialog(b, { ids: Object.keys(props), props });
+        });
         ui.fitBtn = btn("Fit", "Show the whole timeline and every curve again (F). Wheel zooms, " +
             "middle or Alt+drag pans, Alt+right drag zooms", () => fit());
         // The tangent types as a row of buttons (Sebastian 2026-12-17, issue #371), each on the
