@@ -248,6 +248,7 @@ export const PrevizMenuBarMixin = {
         // its own: with nothing chosen the view looks through it (scene3d.js).
         const defCam = (scene && scene.items || []).find((it) => it.kind === "camera" && it.view === "persp");
         const cams = (scene && scene.items || []).filter((it) => it.kind === "camera" && it !== defCam);
+        const looking = this.previzLookingThrough();
         const pane = view._paneState ? view._paneState() : null;
         const kind = view.paneActiveKind ? view.paneActiveKind() : "persp";
         return [
@@ -291,10 +292,10 @@ export const PrevizMenuBarMixin = {
                   run: () => view.togglePaneMaximised() },
             ] : []),
             { label: "Look through", sub: [
-                { label: tick(!scene || !scene.activeCamera, (defCam && defCam.name) || "Free camera"),
-                  run: () => scene && scene.activeCamera && this.previzLookThrough(scene.activeCamera) },
-                ...cams.map((c) => ({ label: tick(scene.activeCamera === c.id, c.name),
-                                      run: () => { if (scene.activeCamera !== c.id) this.previzLookThrough(c.id); } })),
+                { label: tick(!looking, (defCam && defCam.name) || "Free camera"),
+                  run: () => looking && this.previzLookThroughHere(null) },
+                ...cams.map((c) => ({ label: tick(looking === c.id, c.name),
+                                      run: () => { if (looking !== c.id) this.previzLookThroughHere(c.id); } })),
             ] },
         ];
     },
@@ -355,7 +356,7 @@ export const PrevizMenuBarMixin = {
         ];
         const extra = [];
         if (kind === "camera" && !many) {
-            const through = scene.activeCamera === item.id;
+            const through = this.previzLookingThrough() === item.id;
             extra.push({ label: through ? "Back to the free camera" : "Look through", cmd: "PrevizLookThrough",
                          run: () => this.previzLookThrough(item.id) });
         }

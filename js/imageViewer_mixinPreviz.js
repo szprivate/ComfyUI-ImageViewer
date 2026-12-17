@@ -461,7 +461,8 @@ export const PrevizMixin = {
     previzLookThroughSelected() {
         const scene = this.previzScene();
         if (!scene) return;
-        if (scene.activeCamera) { this.previzLookThrough(scene.activeCamera); return; }
+        const now = this.previzLookingThrough();
+        if (now) { this.previzLookThrough(now); return; }
         const item = this.previzSelectedItem();
         const cam = item && item.kind === "camera" ? item
             : (scene.items || []).find((it) => it.kind === "camera");
@@ -785,11 +786,46 @@ export const PrevizMixin = {
         this.previzChanged();
     },
 
+    /**
+     * Look through camera `id` - or, looking through it already, step back out -
+     * in the view one works in: the ACTIVE pane. The scene's camera (activeCamera)
+     * is only the main perspective view's; another pane (Perspective 2-4, a flat
+     * view) takes it as the pane menu's Look through does. Sebastian 2026-12-17:
+     * the Outliner's button set the main view's camera while he looked at
+     * another pane, so nothing happened.
+     */
     previzLookThrough(id) {
         const scene = this.previzScene();
         if (!scene) return;
-        scene.activeCamera = scene.activeCamera === id ? null : (id || null);
-        if (this._model3d) this._model3d.setActiveCamera(scene.activeCamera);
+        const next = this.previzLookingThrough() === (id || null) ? null : (id || null);
+        this.previzLookThroughHere(next);
+    },
+
+    /** The camera the active pane looks through (null: its own free camera). */
+    previzLookingThrough() {
+        const scene = this.previzScene();
+        const view = this._model3d;
+        if (view && view.paneActiveKind && view.paneThroughId && view.paneActiveKind() !== "persp") {
+            const id = view.paneThroughId();
+            const it = id && S.itemById(scene, id);
+            return it && !it.view ? id : null;
+        }
+        return (scene && scene.activeCamera) || null;
+    },
+
+    /** Let the active pane look through camera `id` (null: its free camera) - set, never toggled. */
+    previzLookThroughHere(id) {
+        const view = this._model3d;
+        if (view && view.paneActiveKind && view.paneLookThrough && view.paneActiveKind() !== "persp") {
+            if (view.paneLookThrough(view._paneState().active, id || null)) {
+                if (this._previzRenderPanel) this._previzRenderPanel();
+                return;
+            }
+        }
+        const scene = this.previzScene();
+        if (!scene) return;
+        scene.activeCamera = id || null;
+        if (view) view.setActiveCamera(scene.activeCamera);
         this.previzChanged();
     },
 

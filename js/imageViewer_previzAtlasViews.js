@@ -42,6 +42,9 @@ function eulerXYZ(r, u, b) {
     return [x * deg, y * deg, z * deg];
 }
 
+/** The loose camera agentY opens a new Atlas world with (agentY-core atlas_render.world_scene). */
+const AGENT_CAMERA = "atlascam";
+
 export const PrevizAtlasViewsMixin = {
 
     /** Read the world's views and hand them to the 3D view. Answers them (or [] when they cannot be read). */
@@ -55,10 +58,43 @@ export const PrevizAtlasViewsMixin = {
             const view = this._modelView && this._modelView();
             if (view && view.atlasSetViews) view.atlasSetViews(item.id, views);
             if (this._previzRenderPanel) this._previzRenderPanel();
+            await this._previzAtlasFirstCamera(item, views);
             return views;
         } catch (_) {
             return [];
         }
+    },
+
+    /**
+     * A world just made opens looking through ITS FIRST VIEW's camera (Sebastian 2026-12-17: "in a newly
+     * created Atlas world, the active look-through camera right after creation should be the first created
+     * camera"). agentY opens a new world with a loose "Atlas camera" (id atlascam) looked through; that is
+     * the sign of a new world. It is replaced by the first view's camera (parented to the world, tied to the
+     * view): made, looked through, and the loose one taken out unless somebody keyed it. One undo step.
+     * Nothing happens once the world has a view camera or another camera is looked through.
+     */
+    async _previzAtlasFirstCamera(item, views) {
+        const scene = this.previzScene && this.previzScene();
+        if (!scene || !views || !views.length || !(scene.items || []).includes(item)) return null;
+        if (scene.activeCamera !== AGENT_CAMERA) return null;
+        if (scene.items.some((it) => it.kind === "camera" && it.atlasView && it.atlasView.world === item.id)) return null;
+        const loose = S.itemById(scene, AGENT_CAMERA);
+        if (loose && S.allKeyframeFrames(loose).length) return null;
+        // Auto-orient carries loose cameras along; let it finish first.
+        const win = (this._viewerWindow && this._viewerWindow()) || window;
+        for (let i = 0; i < 200 && this._atlasOrienting; i++) await new Promise((r) => win.setTimeout(r, 25));
+        if (scene !== this.previzScene() || scene.activeCamera !== AGENT_CAMERA) return null;
+        const first = views.slice().sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0))[0];
+        const made = this._previzAtlasViewCameraMake(first, item);
+        if (!made) return null;
+        if (loose && !scene.items.some((it) => it.parent === loose.id)) {
+            scene.items = scene.items.filter((it) => it !== loose);
+        }
+        scene.activeCamera = made.cam.id;
+        await this.previzChanged({ reload: true });
+        if (this._model3d) this._model3d.setActiveCamera(made.cam.id);
+        if (this._previzRenderPanel) this._previzRenderPanel();
+        return made.cam;
     },
 
     async _previzAtlasSet(field, value, label) {
@@ -155,7 +191,12 @@ export const PrevizAtlasViewsMixin = {
             view.paneLookThrough(slot, id);
         } else {
             if (made.fresh) await this.previzChanged({ reload: true });
-            this.previzLookThroughSet(id);
+            // In the pane one works in (a pane needs the camera's entry first).
+            const win = (this._viewerWindow && this._viewerWindow()) || window;
+            for (let i = 0; i < 60 && view && view._entries && !(view._entries.get(id) || {}).camera; i++) {
+                await new Promise((r) => win.setTimeout(r, 25));
+            }
+            this.previzLookThroughHere(id);
         }
         this._previzRenderPanel && this._previzRenderPanel();
         return made.cam;
@@ -215,7 +256,7 @@ export const PrevizAtlasViewsMixin = {
             if (searching && !matchRange(label(v), needle)) continue;
             const cam = this.previzAtlasViewCamera(model, id, scene);
             const hidden = off || hiddenSet.has(id);
-            const looking = !!cam && scene.activeCamera === cam.id;
+            const looking = !!cam && this.previzLookingThrough() === cam.id;
             const row = this._previzUsdRow(doc, depth + 1, label(v), {
                 icon: "camera", needle: searching ? needle : "", hidden,
                 selected: cam ? this.previzIsSelected(cam.id) : this.previzPartSelected(model.id, "atlasview", id),
@@ -245,7 +286,7 @@ export const PrevizAtlasViewsMixin = {
                 if (!cam) this.previzAtlasPickView(model, id);
                 this._previzOpenMenu([
                     { label: looking ? "Back to the free view" : "Look through", run: () => (looking
-                        ? this.previzLookThroughSet(null) : this.previzAtlasLookThroughView(model, id)) },
+                        ? this.previzLookThroughHere(null) : this.previzAtlasLookThroughView(model, id)) },
                     cam ? { label: `Select ${cam.name}`, run: () => this.previzSelect(cam.id) }
                         : { label: "Make a scene camera", title: "A camera where Atlas has this view, to move, key or render from",
                             run: () => this.previzAtlasCameraFromView(v, model) },
@@ -257,7 +298,7 @@ export const PrevizAtlasViewsMixin = {
             const end = row.querySelector(".ol-end");
             end.append(this._olRowBtn(doc, "previz-look" + (looking ? " active" : ""), "look",
                 looking ? "Back to the free view" : "Look through this view",
-                () => (looking ? this.previzLookThroughSet(null) : this.previzAtlasLookThroughView(model, id))));
+                () => (looking ? this.previzLookThroughHere(null) : this.previzAtlasLookThroughView(model, id))));
             end.append(this._olRowBtn(doc, "previz-eye" + (hidden ? " off" : ""), hidden ? "eyeOff" : "eye",
                 hiddenSet.has(id) ? "Show this view" : "Hide this view",
                 () => this.previzAtlasSetViewsHidden(model, [id], !hiddenSet.has(id))));
