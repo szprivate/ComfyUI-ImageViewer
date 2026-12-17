@@ -205,6 +205,11 @@ export const PrevizMenuBarMixin = {
               title: "Walk or fly through the scene and key a camera every frame as the timeline runs: the camera "
                    + "looked through before, the selected one, or a new Walk camera. R or Esc stops.",
               run: () => this.previzWalkRecordToggle() },
+            "-",
+            { label: "Bake animation\u2026", cmd: "PrevizBakeAnimation",
+              title: "Write what the selection does on screen (layers, clips, constraints, tangents) as plain keys "
+                   + "over the timeline's range; nothing selected bakes everything that moves",
+              run: () => this.previzBakeDialog() },
         ];
     },
 

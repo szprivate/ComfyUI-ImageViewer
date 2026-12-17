@@ -79,6 +79,7 @@ import { PrevizAtlasViewsMixin } from "./imageViewer_previzAtlasViews.js";
 import { PrevizUndoMixin } from "./imageViewer_previzUndo.js";
 import { PrevizRigMixin } from "./imageViewer_previzRig.js";
 import { PrevizConstraintsMixin } from "./imageViewer_previzConstraints.js";
+import { PrevizBakeMixin } from "./imageViewer_previzBake.js";
 import { PrevizMenuBarMixin } from "./imageViewer_previzMenuBar.js";
 import { PrevizRigToolsMixin } from "./imageViewer_previzRigTools.js";
 import { PrevizRigAIMixin } from "./imageViewer_previzRigAI.js";
@@ -1754,6 +1755,7 @@ Object.assign(
     PrevizUndoMixin,
     PrevizRigMixin,
     PrevizConstraintsMixin,
+    PrevizBakeMixin,
     PrevizMenuBarMixin,
     PrevizRigToolsMixin,
     PrevizRigAIMixin,
