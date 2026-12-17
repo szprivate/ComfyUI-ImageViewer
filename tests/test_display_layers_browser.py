@@ -111,6 +111,53 @@ PICKER = """async () => {
            lit: ui.root.querySelectorAll('.pk-btn.on').length };
 }"""
 
+# An FK-only rig's picker reads its roles from the bones (labels, groups); the picker zooms and fits again.
+FK_ONLY_ZOOM = """async () => {
+  const P = window.__panel;
+  const { app } = await import('/scripts/app.js');
+  app.graph.nodes = app.graph.nodes || []; app.graph.links = app.graph.links || {};
+  P.setViewerToggleState(true);
+  await P.spaceOpen('3d');
+  const S = await import('/extensions/viewer/imageViewer_scene3d.js');
+  const scene = P.previzScene();
+  const hero = S.makeModelItem({ url: '/media/hero.glb', filename: 'hero.glb' }, 'Hero');
+  scene.items.push(hero);
+  P._previzSelection = hero.id;
+  await P.previzChanged({ reload: true });
+  await P._modelView().whenLoaded(20000);
+  await P.previzRigCharacter(hero.id, { humanoid: false });
+  P.setPanelDocked('picker', true);
+  P._pkRender(true);
+  const ui = P._pkUI;
+  const ctrls = P.previzScene().items.filter((it) => it.kind === 'control');
+  const groups = [...ui.groups.querySelectorAll('.pk-group')].map((b) => b.dataset.group);
+  const labels = [...ui.stage.querySelectorAll('.pk-btn.labelled')].map((b) => b.textContent);
+  const head = ui.buttons.get(ctrls.find((c) => c.name === 'mixamorigHead_fk').id);
+  const at = (el) => { const r = el.getBoundingClientRect(); return [(r.left + r.right) / 2, (r.top + r.bottom) / 2, r.width]; };
+  const before = at(head);
+  // The wheel over the head zooms about it: it stays under the pointer and grows.
+  const wr = ui.wrap.getBoundingClientRect();
+  const ev = (type, o) => new WheelEvent(type, { bubbles: true, cancelable: true, clientX: before[0], clientY: before[1], ...o });
+  for (let i = 0; i < 3; i++) ui.wrap.dispatchEvent(ev('wheel', { deltaY: -120 }));
+  await new Promise((r) => requestAnimationFrame(r));
+  const zoomed = at(head);
+  const fitLabel = ui.fit.textContent;
+  // A middle drag pans.
+  const pd = (type, x, y, button) => new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button, pointerId: 1 });
+  ui.wrap.dispatchEvent(pd('pointerdown', wr.left + 20, wr.top + 40, 1));
+  ui.wrap.ownerDocument.dispatchEvent(pd('pointermove', wr.left + 60, wr.top + 40, 1));
+  ui.wrap.ownerDocument.dispatchEvent(pd('pointerup', wr.left + 60, wr.top + 40, 1));
+  const panned = at(head);
+  // A click still selects the zoomed button.
+  head.click();
+  const selected = P.previzSelectedItem().name;
+  ui.fit.click();
+  const fitted = at(head);
+  return { controls: ctrls.length, ik: ctrls.filter((c) => c.control.type === 'ik').length, groups, labels,
+           before, zoomed, panned, fitted, fitLabel, afterLabel: ui.fit.textContent, selected,
+           transform: ui.stage.style.transform };
+}"""
+
 # A character file and a newer version of it, answered in place of the server's /imageviewer/scene_ref.
 REFERENCE = """async () => {
   const P = window.__panel;
@@ -205,6 +252,36 @@ class DisplayLayersBrowserTests(unittest.TestCase):
             cls.server.kill()
             cls.server.wait()
         shutil.rmtree(getattr(cls, "tmp", ""), ignore_errors=True)
+
+    def test_an_fk_only_rig_gets_the_full_picker_and_it_zooms(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        shots = os.environ.get("LAYERS_SHOTS")
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            r = pg.evaluate(FK_ONLY_ZOOM)
+            if shots:
+                pg.evaluate("() => { const P = window.__panel; P.setPanelDocked('params', false); P._pkRender(true); }")
+                pg.wait_for_timeout(300)
+                pg.screenshot(path=os.path.join(shots, "picker-fk-only.png"))
+        finally:
+            pg.close()
+        self.assertEqual(r["ik"], 0, "FK only")
+        self.assertIn("Head", r["labels"])
+        for g in ("spine", "arm.L", "arm.R", "leg.L", "leg.R"):
+            self.assertIn(g, r["groups"])
+        self.assertGreater(r["zoomed"][2], r["before"][2] * 1.5, "the wheel zooms in")
+        self.assertAlmostEqual(r["zoomed"][0], r["before"][0], delta=3, msg="about the pointer")
+        self.assertAlmostEqual(r["zoomed"][1], r["before"][1], delta=3)
+        self.assertNotEqual(r["fitLabel"], "Fit")
+        self.assertAlmostEqual(r["panned"][0] - r["zoomed"][0], 40, delta=3, msg="a middle drag pans")
+        self.assertEqual(r["selected"], "mixamorigHead_fk")
+        self.assertEqual(r["afterLabel"], "Fit")
+        self.assertEqual(r["transform"], "")
+        self.assertAlmostEqual(r["fitted"][2], r["before"][2], delta=0.5)
+        self.assertEqual(errors, [])
 
     def test_layers_sets_picker_and_references(self):
         pg = self.browser.new_page(viewport={"width": 1600, "height": 1000}, device_scale_factor=2)

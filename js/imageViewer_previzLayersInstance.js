@@ -363,11 +363,32 @@ export function createPickerInstance(v, host, st, saved) {
         wrap.append(stage);
         const sets = doc.createElement("div");
         sets.className = "pk-sets";
+        // Zoom (Sebastian 2026-12-17): the wheel zooms about the pointer, a middle or Alt drag pans,
+        // the corner's buttons step it and "Fit" (or a double-click on the background) shows it all.
+        const zoomBar = doc.createElement("div");
+        zoomBar.className = "pk-zoom";
+        const zoomBtn = (label, title, run, cls) => {
+            const b = doc.createElement("button");
+            b.className = `pk-zoom-btn ${cls}`;
+            b.textContent = label;
+            b.title = title;
+            b.onpointerdown = (e) => e.stopPropagation();
+            b.ondblclick = (e) => e.stopPropagation();
+            b.onclick = (e) => { e.stopPropagation(); run(); };
+            zoomBar.append(b);
+            return b;
+        };
+        zoomBtn("\u2212", "Zoom out", () => zoomBy(1 / 1.4), "pk-zoom-out");
+        zoomBtn("+", "Zoom in (or the wheel over the picker; middle or Alt drag pans)", () => zoomBy(1.4), "pk-zoom-in");
+        const fit = zoomBtn("Fit", "Show the whole picker (or double-click its background)", () => zoomReset(), "pk-zoom-fit");
+        wrap.append(zoomBar);
         root.append(head, groups, wrap, sets);
         host.appendChild(root);
-        ui = { root, charSel, views, groups, wrap, stage, sets, sig: "", buttons: new Map(), groupBtns: new Map() };
+        ui = { root, charSel, views, groups, wrap, stage, sets, zoomBar, fit, sig: "", buttons: new Map(), groupBtns: new Map() };
         st._pkUI = ui;
         wireMarquee(ui);
+        wireZoom(ui);
+        zoomApply();
         return ui;
     }
 
@@ -426,6 +447,9 @@ export function createPickerInstance(v, host, st, saved) {
         ui.charSel.style.display = chars.length > 1 ? "" : "none";
         ui.charSel.parentNode.style.display = chars.length > 1 ? "" : "none";
         if (ch) ui.charSel.value = ch.id;
+        // Another character starts at the whole sheet.
+        if ((ch ? ch.id : null) !== ui.zoomChar) { ui.zoomChar = ch ? ch.id : null; zoomReset(); }
+        ui.zoomBar.style.display = ch ? "" : "none";
         for (const [id, el] of Object.entries(ui.views)) el.classList.toggle("active", view === id);
         ui.stage.innerHTML = "";
         ui.sets.innerHTML = "";
@@ -548,16 +572,96 @@ export function createPickerInstance(v, host, st, saved) {
         ui.sets.append(add);
     }
 
+    // ── Zoom: a scale and an offset on the stage (the offset in shares of the stage's width / height,
+    // so a resized panel keeps the same part in view); what the picker lays out is unchanged. ──
+    const ZMIN = 1, ZMAX = 10;
+    const zoom = () => st._pkZoom || (st._pkZoom = { z: 1, x: 0, y: 0 });
+    function zoomApply() {
+        if (!ui) return;
+        const zs = zoom();
+        const W = ui.stage.offsetWidth || 1, H = ui.stage.offsetHeight || 1;
+        // Keep at least a fifth of the sheet in view.
+        zs.x = Math.min(0.8, Math.max(0.2 - zs.z, zs.x));
+        zs.y = Math.min(0.8, Math.max(0.2 - zs.z, zs.y));
+        if (zs.z <= ZMIN + 1e-6) { zs.z = ZMIN; zs.x = 0; zs.y = 0; }
+        ui.stage.style.transform = zs.z === 1 && !zs.x && !zs.y ? ""
+            : `translate(${zs.x * W}px, ${zs.y * H}px) scale(${zs.z})`;
+        ui.stage.classList.toggle("zoomed", zs.z > 1);
+        ui.fit.textContent = zs.z > 1 ? `${Math.round(zs.z * 100)} %` : "Fit";
+        ui.fit.classList.toggle("on", zs.z > 1);
+        ui.wrap.dataset.zoom = String(zs.z);
+    }
+    /** Zoom by `k` about a point given in the stage's own (untransformed) pixels; the middle by default. */
+    function zoomBy(k, px, py) {
+        if (!ui) return;
+        const zs = zoom();
+        const W = ui.stage.offsetWidth || 1, H = ui.stage.offsetHeight || 1;
+        if (px === undefined) { px = ui.wrap.clientWidth / 2 - ui.stage.offsetLeft; py = ui.wrap.clientHeight / 2 - ui.stage.offsetTop; }
+        const z1 = Math.min(ZMAX, Math.max(ZMIN, zs.z * k));
+        // The sheet's point under (px, py) stays there.
+        const sx = (px - zs.x * W) / zs.z, sy = (py - zs.y * H) / zs.z;
+        zs.x = (px - z1 * sx) / W; zs.y = (py - z1 * sy) / H; zs.z = z1;
+        zoomApply();
+    }
+    function zoomReset() { const zs = zoom(); zs.z = 1; zs.x = 0; zs.y = 0; zoomApply(); }
+
+    function wireZoom(ui) {
+        const wrap = ui.wrap;
+        const local = (e) => {
+            const r = wrap.getBoundingClientRect();
+            return [e.clientX - r.left - wrap.clientLeft - ui.stage.offsetLeft, e.clientY - r.top - wrap.clientTop - ui.stage.offsetTop];
+        };
+        wrap.addEventListener("wheel", (e) => {
+            if (ui.stage.classList.contains("empty")) return;
+            e.preventDefault();
+            const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+            const [px, py] = local(e);
+            zoomBy(Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.0025), px, py);
+        }, { passive: false });
+        wrap.addEventListener("dblclick", (e) => {
+            if (e.target.closest(".pk-btn, .pk-panel-head, .pk-ikfk, .pk-zoom")) return;
+            zoomReset();
+        });
+        // Pan: the middle button, or Alt with the left one.
+        wrap.addEventListener("pointerdown", (e) => {
+            if (!(e.button === 1 || (e.button === 0 && e.altKey))) return;
+            if (ui.stage.classList.contains("empty")) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const doc = wrap.ownerDocument;
+            const zs = zoom();
+            const W = ui.stage.offsetWidth || 1, H = ui.stage.offsetHeight || 1;
+            const x0 = e.clientX, y0 = e.clientY, sx = zs.x, sy = zs.y;
+            wrap.classList.add("panning");
+            const move = (ev) => { zs.x = sx + (ev.clientX - x0) / W; zs.y = sy + (ev.clientY - y0) / H; if (zs.z <= 1) { zs.x = 0; zs.y = 0; } zoomApply(); };
+            const up = () => {
+                wrap.classList.remove("panning");
+                doc.removeEventListener("pointermove", move, true);
+                doc.removeEventListener("pointerup", up, true);
+            };
+            doc.addEventListener("pointermove", move, true);
+            doc.addEventListener("pointerup", up, true);
+        }, true);
+        // A middle click must not paste / auto-scroll.
+        wrap.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
+        // The stage's size follows the panel: the offset is in shares, the transform in pixels.
+        const RO = wrap.ownerDocument.defaultView && wrap.ownerDocument.defaultView.ResizeObserver;
+        if (RO) { ui.zoomRO = new RO(() => zoomApply()); ui.zoomRO.observe(ui.stage); }
+    }
+
     /** A drag on the picker's background selects the buttons inside the box. */
     function wireMarquee(ui) {
         const stage = ui.stage;
         stage.addEventListener("pointerdown", (e) => {
-            if (e.button !== 0 || e.target.closest(".pk-btn")) return;
+            if (e.button !== 0 || e.altKey || e.target.closest(".pk-btn")) return;
             const doc = stage.ownerDocument;
-            const r0 = stage.getBoundingClientRect();
+            // The box is drawn in the frame (not the zoomed stage), in its pixels.
+            const host = ui.wrap;
+            const hr = host.getBoundingClientRect();
+            const r0 = { left: hr.left + host.clientLeft, top: hr.top + host.clientTop };
             const box = doc.createElement("div");
             box.className = "pk-marquee";
-            stage.append(box);
+            host.append(box);
             const x0 = e.clientX, y0 = e.clientY;
             const add = e.shiftKey || e.ctrlKey || e.metaKey;
             const place = (x1, y1) => {
@@ -604,6 +708,9 @@ export function createPickerInstance(v, host, st, saved) {
             return { char: st._pkChar || null, view: st._pkView || null,
                      follow: st._pkFollow === false ? false : true };
         },
-        dispose() { if (offMarquee) { offMarquee(); offMarquee = null; } },
+        dispose() {
+            if (offMarquee) { offMarquee(); offMarquee = null; }
+            if (ui && ui.zoomRO) { ui.zoomRO.disconnect(); ui.zoomRO = null; }
+        },
     };
 }
