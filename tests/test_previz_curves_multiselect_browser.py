@@ -363,6 +363,28 @@ class CurveMultiSelectTests(unittest.TestCase):
         finally:
             pg.close()
 
+    def test_show_infinity_draws_every_curve_past_its_keys(self):
+        """Issue #379: the infinity button draws every curve before its first key and after its
+        last, constant ones too, and the view widens to show a turn each side."""
+        pg = self._page()
+        try:
+            n = "() => window.__panel.curvesPanel.querySelectorAll('path.curves-infinity').length"
+            pg.evaluate("() => window.__panel.previzCurveShowInfinity(false)")
+            self.assertEqual(pg.evaluate(n), 0, "constant ends are not drawn by default")
+            narrow = pg.evaluate("() => window.__panel._previzCurveViewNow()")
+            pg.click(".curves-show-inf")
+            self.assertTrue(pg.evaluate("() => window.__panel.previzCurveShowInfinity()"))
+            self.assertEqual(pg.evaluate(n), 6, "pre and post of x, y and z")
+            wide = pg.evaluate("() => window.__panel._previzCurveViewNow()")
+            self.assertLess(wide["f0"], narrow["f0"] - 15)
+            self.assertGreater(wide["f1"], narrow["f1"] + 15)
+            self.assertTrue(pg.evaluate("() => localStorage.getItem('imageviewer.viewer.curveInfinity') === '1'"))
+            pg.click(".curves-show-inf")
+            self.assertEqual(pg.evaluate(n), 0)
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
+
     def test_ctrl_click_in_the_list_toggles_shift_click_takes_a_range_and_channels_sit_in(self):
         pg = self._page()
         try:
