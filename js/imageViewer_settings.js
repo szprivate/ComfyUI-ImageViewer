@@ -80,6 +80,7 @@ const THEME_IDS = new Set(THEME.map((t) => t.id));
  */
 export const OVERLAYS = [
     { key: "shape",    label: "Size read-out",     tip: "The picture's size and the pixel under the pointer" },
+    { key: "info3d",   label: "3D info",           tip: "On a 3D tab: the scene's numbers and the frame rate playback really reaches" },
     { key: "exposure", label: "Exposure bar",      tip: "Exposure, gamma and the channel picker" },
     { key: "path",     label: "Path bar",          tip: "The file's path and name" },
     { key: "toolbar",  label: "Tool bar",          tip: "The tools down the side, and the active tool's hint" },

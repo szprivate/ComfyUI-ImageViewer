@@ -2400,7 +2400,8 @@ textarea.param-input {
 .viewport.overlays-off .contact-grid-hint,
 .viewport.overlays-off .model-toolcol, .viewport.overlays-off .model-pane-label, .viewport.overlays-off .model-pane-shade { display: none !important; }
 /* One overlay off from the button's right-click menu (OVERLAYS in imageViewer_settings.js). */
-.viewport.overlay-hide-shape #shape-overlay,
+.viewport.overlay-hide-shape:not(.model-mode) #shape-overlay,
+.viewport.model-mode.overlay-hide-info3d #shape-overlay,
 .viewport.overlay-hide-exposure #exposure-control,
 .viewport.overlay-hide-path .path-bar,
 .viewport.overlay-hide-toolbar .imageviewer-toolbar,
