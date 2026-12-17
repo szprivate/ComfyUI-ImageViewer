@@ -1004,6 +1004,9 @@ textarea.param-input {
     color: #bbb; font-size: 12px; text-align: center; white-space: pre-line; pointer-events: none;
 }
 .model-status.error { border-color: #a33; color: #e88; }
+/* Walking / flying: the keys go at the top, under the menu bar, so they do not cover what you look at
+   (Sebastian 2026-12-17). */
+.model-view.walking .model-status { top: 42px; transform: translateX(-50%); }
 
 /* The two panel toggles over the canvas: icons, so neither is mistaken for
    the Previz button beside them, which switches the mode rather than a panel. */
