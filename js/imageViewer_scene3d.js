@@ -894,6 +894,11 @@ function _tidyAxes(list, prop) {
     return out;
 }
 
+/** A key list tidied after hand edits of `skip` / `axEase` / per-axis handles (a copy). */
+export function tidyKeyAxes(keys, prop) {
+    return _tidyAxes((Array.isArray(keys) ? keys : []).map(_keyCopy), prop);
+}
+
 /**
  * The key list with `axes` taken out of the key at `frame` (the key goes when it
  * holds none after). A copy; the list given is not changed.
