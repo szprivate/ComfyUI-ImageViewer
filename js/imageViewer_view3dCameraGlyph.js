@@ -27,12 +27,16 @@ export function makeCameraGlyph(THREE, camera, getItem, getScale = () => 1) {
     iconGeo.setAttribute("position", new THREE.Float32BufferAttribute(cameraIconSegments(), 3));
     const icon = new THREE.LineSegments(iconGeo, new THREE.LineBasicMaterial({ color: ICON_COLOR, toneMapped: false }));
     icon.name = "cameraicon";
+    // The Display menu's Cameras, not Curves: the icon and frustum are lines, and a line is a
+    // curve to displayKindOf unless it says otherwise (Sebastian 2026-12-17, issue #379).
+    icon.userData.imageViewerCameraHelper = true;
     group.add(icon);
 
     const frGeo = new THREE.BufferGeometry();
     const frustum = new THREE.LineSegments(frGeo, new THREE.LineBasicMaterial({
         color: FRUSTUM_COLOR, toneMapped: false, transparent: true, opacity: 0.8 }));
     frustum.name = "camerafrustum";
+    frustum.userData.imageViewerCameraHelper = true;
     group.add(frustum);
 
     let sig = "";
