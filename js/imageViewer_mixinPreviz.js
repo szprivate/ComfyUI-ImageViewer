@@ -283,6 +283,7 @@ export const PrevizMixin = {
     previzSelect(id, { add = false } = {}) {
         // A part inside a model (its Skeleton, its Contents, a prim) is selected on top of this; any other pick ends it.
         this._olPart = null;
+        if (this._model3d && this._model3d._atlasPicked) this._model3d.atlasPickView(null);
         const also = this._previzAlso || (this._previzAlso = new Set());
         if (!id) {
             also.clear();

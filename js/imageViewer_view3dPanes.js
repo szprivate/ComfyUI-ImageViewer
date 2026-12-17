@@ -989,6 +989,7 @@ export const View3DPanesMixin = {
                 if (slot < 0) return;
                 e.preventDefault();
                 e.stopPropagation();
+                if (!this._entries.has(id) && this.hooks.dropCamera && this.hooks.dropCamera(id, slot)) return;
                 this.paneLookThrough(slot, id);
             });
         }

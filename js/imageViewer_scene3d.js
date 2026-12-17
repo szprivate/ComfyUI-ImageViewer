@@ -1527,6 +1527,11 @@ export function parseScene(raw) {
             Object.assign(item, readLensFields(raw));
             const mask = readCameraMask(raw.frameMask);
             if (mask) item.frameMask = mask;
+            // Made from an Atlas world's view (imageViewer_previzAtlasViews.js): that view's row in the Outliner is it.
+            if (raw.atlasView && typeof raw.atlasView === "object" && typeof raw.atlasView.world === "string"
+                && raw.atlasView.id != null && raw.atlasView.id !== "") {
+                item.atlasView = { world: raw.atlasView.world, id: String(raw.atlasView.id) };
+            }
         } else if (offsetOf(raw)) {
             item.offset = offsetOf(raw);
         }
@@ -1572,6 +1577,11 @@ export function parseScene(raw) {
             // Its skeleton deleted in the Outliner: drawn as plain meshes in the bind pose, no bones, no clip.
             if (raw.noSkeleton === true) item.noSkeleton = true;
             if (raw.atlasViews === false) item.atlasViews = false;
+            // Single views of the world hidden from the Outliner (their frustum and picture not drawn).
+            if (Array.isArray(raw.atlasHiddenViews)) {
+                const hid = [...new Set(raw.atlasHiddenViews.filter((x) => x != null && x !== "").map(String))].slice(0, 2000);
+                if (hid.length) item.atlasHiddenViews = hid;
+            }
             // Where single poses started from (imageViewer_previzRigPose.js): frame -> [base heading, posed heading].
             if (raw.rigPoseBase && typeof raw.rigPoseBase === "object" && !Array.isArray(raw.rigPoseBase)) {
                 const kept = {};

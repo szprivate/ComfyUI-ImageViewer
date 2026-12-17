@@ -107,7 +107,17 @@ export const ModelMixin = {
                     const id = this._previzDragItem;
                     const scene = id && this.previzScene && this.previzScene();
                     const it = scene && (scene.items || []).find((i) => i.id === id);
+                    // An Atlas world's view row (imageViewer_previzAtlasViews.js): its camera is made on the drop.
+                    if (typeof id === "string" && id.startsWith("atlasview:")) return id;
                     return it && it.kind === "camera" ? id : null;
+                },
+                // A dragged Atlas view dropped on a pane: its camera (made now) is looked through there.
+                dropCamera: (id, slot) => {
+                    const m = /^atlasview:(.+):([^:]+)$/.exec(String(id || ""));
+                    const world = m && ((this.previzScene() || {}).items || []).find((i) => i.id === m[1]);
+                    if (!world) return false;
+                    this.previzAtlasLookThroughView(world, m[2], { slot });
+                    return true;
                 },
                 // The main perspective view looks through a camera: the scene's own, as Look through.
                 onLookThrough: (id) => this.previzLookThroughSet(id),
