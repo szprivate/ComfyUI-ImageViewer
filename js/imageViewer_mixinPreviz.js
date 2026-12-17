@@ -849,6 +849,8 @@ export const PrevizMixin = {
         // Through the animation layers: what is keyed (or set) is what makes the
         // whole stack show `value` here (scene3d.setPose).
         const write = (target, prop, value) => {
+            // A rig control takes no scale from the gizmo (the root's Scale row does it, uniformly).
+            if (prop === "scale" && target.kind === "control") return;
             S.setPose(scene, target, prop, frame, value, { key: this._previzAutokey });
         };
         // Everything else that is selected comes along, by the same amount -
@@ -920,7 +922,8 @@ export const PrevizMixin = {
             const props = prop ? [prop] : (item.kind === "camera"
                 ? ["position", "rotation", "fov", ...(aimOn(item) ? AIM_CHANNELS : [])]
                 : item.kind === "control"
-                    ? (item.control && item.control.type === "ik" ? ["position", "rotation", "ikfk"] : ["position", "rotation"])
+                    ? (item.control && item.control.type === "ik" ? ["position", "rotation", "ikfk"]
+                        : item.control && item.control.type === "root" ? ["position", "rotation", "scale"] : ["position", "rotation"])
                     : ["position", "rotation", "scale"]);
             for (const p of props) {
                 // What is on screen, keyed on the layer being edited.

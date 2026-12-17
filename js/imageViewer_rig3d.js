@@ -271,7 +271,11 @@ export const Rig3DMixin = {
             if (ctrl && cw.has(ctrl.id) && ctrl.control.bind) fk.set(name, mat4.mul(cw.get(ctrl.id), ctrl.control.bind));
             else fk.set(name, mat4.mul(p ? fk.get(p) : topParent(name), restLocal(name)));
         }
-        // 2. IK, per limb, over the FK pose.
+        // 2. IK, per limb, over the FK pose. The limbs' lengths grow with the
+        // root control's Scale (the only scale a control carries).
+        const rootCtrl = controls.find((c) => c.control.type === "root" && cw.has(c.id));
+        const rootAt = rootCtrl && this._entries.get(rootCtrl.id) && this._entries.get(rootCtrl.id).at;
+        const rootScale = rootAt && Array.isArray(rootAt.scale) ? rootAt.scale[0] : 1;
         const override = new Map();
         for (const ik of iks) {
             const [na, nb, nc] = ik.control.chain;
@@ -286,7 +290,8 @@ export const Rig3DMixin = {
             const polePos = pole ? [pole[12], pole[13], pole[14]] : v3.add(B.p, [0, 0, 1]);
             const sol = solveTwoBone({
                 pa: A.p, pb: B.p, pc: C.p, qa: A.q, qb: B.q,
-                target: E.p, pole: polePos, hinge: ik.control.hinge || [0, 0, 1], lengths: ik.control.lengths,
+                target: E.p, pole: polePos, hinge: ik.control.hinge || [0, 0, 1],
+                lengths: ik.control.lengths && ik.control.lengths.map((l) => l * Math.abs(rootScale || 1)),
             });
             const qa = blend >= 1 ? sol.qa : quat.slerp(A.q, sol.qa, blend);
             const qb = blend >= 1 ? sol.qb : quat.slerp(B.q, sol.qb, blend);

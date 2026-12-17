@@ -890,6 +890,12 @@ export class Model3DView {
             // Three's raycaster does not ask `visible`: a hidden control (a limb's
             // unused IK or FK side, _rigSyncIdle) is not there to click.
             if (hit.object.isLine && hit.object.visible === false) return false;
+            // Nor does it ask the parents': a hidden item (its eye off, a hidden
+            // parent, a prim switched off inside it) is not there to click either.
+            // A splat's bounds box is invisible on purpose and stands for the splat.
+            const proxy = hit.object.name === "splatbounds"
+                || (hit.object.userData && hit.object.userData.imageViewerSplatBounds);
+            if (proxy ? !this._shownUp(hit.object.parent) : !this._shownUp(hit.object)) return false;
             let node = hit.object;
             while (node && !node.userData.imageViewerItemId) node = node.parent;
             return !node || isPickable(layers, node.userData.imageViewerItemId);
@@ -2924,7 +2930,10 @@ export class Model3DView {
         const item = entry && entry.item;
         const prop = this.pivotMode ? "pivot" : { translate: "position", rotate: "rotation", scale: "scale" }[this.gizmoMode];
         const list = (item && Array.isArray(item.locked)) ? item.locked : [];
-        const show = (i) => !(prop && list.includes(`${prop}.${i}`));
+        // A rig control is never scaled by hand: the root's one Scale row in the
+        // Channel Box scales the character uniformly (Sebastian 2026-12-17).
+        const noScale = prop === "scale" && item && item.kind === "control";
+        const show = (i) => !noScale && !(prop && list.includes(`${prop}.${i}`));
         this.gizmo.showX = show(0);
         this.gizmo.showY = show(1);
         this.gizmo.showZ = show(2);

@@ -270,6 +270,59 @@ PICKER_SHEET = """async () => {
 }"""
 
 
+# Sebastian 2026-12-17: the root control has ONE Scale row that scales the character uniformly, the gizmo
+# has no scale handles for any control, and a hidden item is not picked by a click in the view.
+ROOT_SCALE = """async () => {
+  const P = window.__panel;
+  const view = P._modelView();
+  P.setFrame(0);
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const root = window.__ctrl('root_ctrl');
+  P.previzSelect(root.id);
+  P._previzRenderChannels && P._previzRenderChannels();
+  const labels = [...P.container.querySelectorAll('.cb-row .cb-label')].map((e) => e.textContent);
+  const head0 = window.__boneAt('Head'), foot0 = window.__boneAt('LeftFoot');
+  const leg = window.__ctrl('leg_L_ik');
+  P.previzSetChannel('scale', 'u', 2);
+  const head1 = window.__boneAt('Head'), foot1 = window.__boneAt('LeftFoot'), hip1 = window.__boneAt('LeftUpLeg'),
+        knee1 = window.__boneAt('LeftLeg');
+  // The gizmo in scale mode on the root: no handle at all.
+  view.setGizmoMode ? view.setGizmoMode('scale') : (view.gizmoMode = 'scale');
+  view._syncSelection();
+  const g = view.gizmo;
+  const handles = g ? [g.showX, g.showY, g.showZ] : null;
+  // The gizmo writing a squashed scale changes nothing on a control.
+  P.previzApplyTransform(root.id, { scale: [3, 1, 1] }, ['scale']);
+  const after = P.previzScene().items.find((x) => x.id === root.id).scale.slice();
+  return { labels, head0, head1, foot0, foot1, thigh: d(hip1, knee1), handles, after,
+           keyed: !!(root.tracks && root.tracks.scale) };
+}"""
+
+HIDDEN_PICK = """async () => {
+  const P = window.__panel;
+  const S = await import('/extensions/viewer/imageViewer_scene3d.js');
+  const scene = P.previzScene();
+  // Everything else out of the way: a box alone in front of the camera.
+  for (const it of scene.items) if (it.kind !== 'camera') it.visible = false;
+  const box = S.makePrimitiveItem ? S.makePrimitiveItem('box') : null;
+  if (!box) return { skipped: true };
+  box.name = 'PickBox';
+  scene.items.push(box);
+  await P.previzChanged({ reload: true });
+  const view = P._modelView();
+  await view.whenLoaded(20000);
+  view.frameItems ? view.frameItems([box.id]) : null;
+  view.applyFrame(0);
+  const r = view.canvas.getBoundingClientRect();
+  const ev = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+  const shown = view._pick(ev);
+  box.visible = false;
+  view.applyFrame(0);
+  const hidden = view._pick(ev);
+  return { box: box.id, shown, hidden };
+}"""
+
+
 def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -358,6 +411,33 @@ class RigBrowserTests(unittest.TestCase):
         self.assertAlmostEqual(rt["rest"][1], 0.09, places=2)
         self.assertEqual(errors, [])
 
+
+    def test_the_root_scales_the_character_uniformly_and_hidden_things_are_not_picked(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            pg.evaluate(OPEN, "hero.glb")
+            pg.evaluate(RIG)
+            pg.evaluate("() => {" + HELP + "}")
+            got = pg.evaluate(ROOT_SCALE)
+            pick = pg.evaluate(HIDDEN_PICK)
+        finally:
+            pg.close()
+        self.assertIn("Scale", got["labels"], got)
+        self.assertNotIn("Scale X", got["labels"], got)
+        for a, b in zip(got["head0"], got["head1"]):
+            self.assertAlmostEqual(b, 2 * a, places=2)
+        # The legs keep their shape at twice the size (IK lengths grow with the root).
+        self.assertAlmostEqual(got["thigh"], 0.86, places=2)
+        self.assertEqual(got["handles"], [False, False, False])
+        self.assertEqual([round(x, 6) for x in got["after"]], [2, 2, 2])
+        self.assertFalse(pick.get("skipped"), pick)
+        self.assertEqual(pick["shown"], pick["box"], pick)
+        self.assertIsNone(pick["hidden"], pick)
+        self.assertEqual(errors, [])
 
     def test_toe_and_finger_controls_follow_the_ik_controls(self):
         pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
