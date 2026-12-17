@@ -313,7 +313,7 @@ export function createOutlinerInstance(v, host, st, saved) {
             end.append(tag);
         }
         if (item.kind === "camera") {
-            const on = scene.activeCamera === item.id;
+            const on = v.previzLookingThrough() === item.id;
             const look = v._olRowBtn(doc, "previz-look" + (on ? " active" : ""), "look",
                 on ? "Back to the free view" : "Look through this camera", () => v.previzLookThrough(item.id));
             end.append(look);

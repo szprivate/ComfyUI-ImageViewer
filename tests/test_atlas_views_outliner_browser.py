@@ -118,6 +118,53 @@ RUN = """async () => {
 }"""
 
 
+# The world as RUN sets it up, then window.__w = the world item and window.__views = its views.
+SETUP = RUN.split("  const list = () =>")[0] + """
+  window.__w = world; window.__views = views;
+  return true;
+}"""
+
+# Sebastian 2026-12-17: "I cannot look through these cameras by clicking on the Look through this camera
+# button in the outliner (works in the dropdown menu though)" - the button set the main view's camera while
+# another pane (Perspective 2 here) was the one in use; the pane's own menu took it.
+PANE = """async () => {
+  const P = window.__panel, w = window.__w, view = P._modelView();
+  await P.previzAtlasLookThroughView(w, '0');
+  await P.previzAtlasLookThroughView(w, '1');
+  P.previzLookThroughHere(null);
+  view.setPaneView(view._paneState().active, 'persp2');
+  P._previzRenderPanel();
+  const cam = (n) => P.previzScene().items.find((i) => i.name === n);
+  return { cam0: cam('Atlas view 0').id, cam1: cam('Atlas view 1').id, main: P.previzScene().activeCamera || null };
+}"""
+
+PANE_STATE = """() => {
+  const P = window.__panel, view = P._modelView();
+  const btn = [...P.previzPanel.querySelectorAll('.previz-item')]
+    .find((r) => r.querySelector('.previz-name').textContent === 'Atlas view 0').querySelector('.previz-look');
+  return { kind: view.paneActiveKind(), through: view.paneThroughId(), main: P.previzScene().activeCamera || null,
+           on: btn.classList.contains('active') };
+}"""
+
+# A new world (agentY opens it looking through a loose "Atlas camera", id atlascam) looks through its first
+# view's camera once its views are read; the loose camera goes.
+FIRST = """async () => {
+  const P = window.__panel, w = window.__w, S = await import('/extensions/viewer/imageViewer_scene3d.js');
+  const scene = P.previzScene();
+  const loose = S.makeCameraItem('Atlas camera', { position: [0, 0, 0], rotation: [0, 0, 0], fov: 50 });
+  loose.id = 'atlascam';
+  scene.items.push(loose);
+  scene.activeCamera = 'atlascam';
+  await P.previzChanged({ reload: true });
+  const cam = await P._previzAtlasFirstCamera(w, window.__views);
+  const again = await P._previzAtlasFirstCamera(w, window.__views);
+  const cams = scene.items.filter((i) => i.kind === 'camera' && i.atlasView);
+  return { made: cam && cam.name, again: again, active: P.previzScene().activeCamera, camId: cam && cam.id,
+           view: cams.map((c) => c.atlasView.id), looseGone: !scene.items.some((i) => i.id === 'atlascam'),
+           through: P._modelView().paneThroughId('persp') };
+}"""
+
+
 def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -202,6 +249,50 @@ class AtlasViewsOutlinerTests(unittest.TestCase):
         self.assertEqual((st["partFromPiece"] or {}).get("kind"), "atlasview")
         self.assertEqual(st["parsed"]["hidden"], ["1"])
         self.assertEqual(st["parsed"]["view"], {"world": st["part"]["model"], "id": "0"})
+        self.assertEqual(errors, [])
+
+
+    def _setup(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+        pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+        pg.evaluate(SETUP)
+        return pg, errors
+
+    def test_the_outliners_look_button_looks_through_in_the_pane_in_use(self):
+        pg, errors = self._setup()
+        try:
+            ids = pg.evaluate(PANE)
+            row = pg.locator(".previz-item", has=pg.locator(".previz-name", has_text="Atlas view 0")).first
+            row.locator(".previz-look").click()
+            after = pg.evaluate(PANE_STATE)
+            row = pg.locator(".previz-item", has=pg.locator(".previz-name", has_text="Atlas view 0")).first
+            row.locator(".previz-look").click()
+            back = pg.evaluate(PANE_STATE)
+        finally:
+            pg.close()
+        self.assertEqual(after["kind"], "persp2")
+        self.assertEqual(after["through"], ids["cam0"], "the pane in use looks through the camera")
+        self.assertTrue(after["on"])
+        self.assertIsNone(after["main"], "the main view is left alone")
+        self.assertIsNone(back["through"], "pressed again: back to the pane's free camera")
+        self.assertFalse(back["on"])
+        self.assertEqual(errors, [])
+
+    def test_a_new_world_looks_through_its_first_views_camera(self):
+        pg, errors = self._setup()
+        try:
+            st = pg.evaluate(FIRST)
+        finally:
+            pg.close()
+        self.assertEqual(st["made"], "Atlas view 0")
+        self.assertEqual(st["view"], ["0"])
+        self.assertEqual(st["active"], st["camId"])
+        self.assertEqual(st["through"], st["camId"])
+        self.assertTrue(st["looseGone"])
+        self.assertIsNone(st["again"], "done once")
         self.assertEqual(errors, [])
 
 
