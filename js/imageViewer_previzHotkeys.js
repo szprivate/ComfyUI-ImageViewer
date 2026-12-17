@@ -72,6 +72,8 @@ export const PrevizHotkeysMixin = {
         }
         const view = this._model3d;
         if (!view) return;
+        // Editing a mesh: the selected vertices / edges / faces, else the mesh.
+        if (view.meshEditing && view.meshEditing() && view.frameMeshSelection && view.frameMeshSelection()) return;
         const ids = this.previzSelectedIds();
         if (!ids.length || !view.frameItems(ids)) view.resetView();
     },
