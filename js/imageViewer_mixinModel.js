@@ -86,6 +86,7 @@ export const ModelMixin = {
                 // Worlds (imageViewer_previzWorld.js).
                 onWalkChange: (on) => this._onWalkChange(on),
                 onWalkToggle: () => this.previzWalkToggle(),
+                onWalkRecord: () => this.previzWalkRecordToggle(),
                 canWalk: () => !!(this.previzCanMove && this.previzCanMove()),
                 onFeedbackRequest: (point, seen) => this._previzFeedbackSubmit(point, seen),
                 onPinClick: (pin) => this._previzPinClicked(pin),

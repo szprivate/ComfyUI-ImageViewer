@@ -26,6 +26,7 @@ import { PrevizOutlinerMixin } from "./imageViewer_previzOutliner.js";
 import { createOutlinerInstance } from "./imageViewer_previzOutlinerInstance.js";
 import { PrevizUsdMixin } from "./imageViewer_previzUsd.js";
 import { PrevizShadeMixin } from "./imageViewer_previzShade.js";
+import { PrevizWalkRecordMixin } from "./imageViewer_previzWalkRecord.js";
 import { notice, canvasContext, openExportDialog, openFilePicker, shownWhere } from "./imageViewer_exportUI.js";
 
 /** The scale that makes an FBX in `unitScaleFactor` cm units metres (1 when it already is, or says nothing). */
@@ -2384,3 +2385,4 @@ export const PrevizMixin = {
 Object.assign(PrevizMixin, PrevizOutlinerMixin);
 Object.assign(PrevizMixin, PrevizUsdMixin);
 Object.assign(PrevizMixin, PrevizShadeMixin);
+Object.assign(PrevizMixin, PrevizWalkRecordMixin);

@@ -47,8 +47,10 @@ export const PrevizWorldMixin = {
     },
 
     /** Whether the Walk button (Shift+J) applies: a viewer world to walk, or an Atlas world or a splat to fly through. */
+    // Any 3D scene can be walked or flown through now (Sebastian 2026-12-17: a camera is animated with the walk
+    // tool, imageViewer_previzWalkRecord.js): a viewer world is walked, anything else flown.
     previzCanMove(key = this.activeTab) {
-        return this.previzHasWorld(key) || !!(this.previzAtlasItem && this.previzAtlasItem(key)) || this.previzHasSplat(key);
+        return !!key || key === 0;
     },
 
     /**
@@ -322,11 +324,13 @@ export const PrevizWorldMixin = {
         if (!this.isPrevizTab()) return false;
         const view = this._modelView();
         if (view.walking) { view.walkExit(); return false; }
-        const fly = !this.previzHasWorld() && ((this.previzAtlasItem && this.previzAtlasItem()) || this.previzHasSplat());
+        const fly = !this.previzHasWorld();
         return !!(fly ? view.flyEnter() : view.walkEnter());
     },
 
     _onWalkChange(on) {
+        // Leaving the walk ends a take (imageViewer_previzWalkRecord.js).
+        if (!on && this.previzWalkRecordStop) this.previzWalkRecordStop();
         const ui = this._previzUI;
         if (ui && ui.walkBtn) ui.walkBtn.classList.toggle("active", !!on);
         if (this._model3d && this._model3d._syncToolbar) this._model3d._syncToolbar();

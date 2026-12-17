@@ -198,6 +198,11 @@ export const PrevizMenuBarMixin = {
             key("Key scale", "PrevizKeyScale", () => this.previzKeyAll("scale")),
             key("Delete key at playhead", "PrevizDeleteKey", () => this.previzDeleteKey()),
             { label: tick(!!this._previzAutokey, "Autokey"), cmd: "PrevizAutokey", run: () => this.previzToggleAutokey() },
+            "-",
+            { label: tick(!!this._wr, "Record camera with walk"), keys: "R",
+              title: "Walk or fly through the scene and key a camera every frame as the timeline runs: the camera "
+                   + "looked through before, the selected one, or a new Walk camera. R or Esc stops.",
+              run: () => this.previzWalkRecordToggle() },
         ];
     },
 
@@ -206,7 +211,8 @@ export const PrevizMenuBarMixin = {
         const walking = !!(this._model3d && this._model3d.walking);
         const out = [
             { label: tick(walking, "Walk"), cmd: "WorldWalk", disabled: !(this.previzCanMove && this.previzCanMove()),
-              title: "Walk through the world: W A S D, mouse to look, Esc stops. Needs a world.",
+              title: "Walk through the world (or fly through any other scene): W A S D, hold the left button to look, "
+                   + "R records a camera, Esc stops.",
               run: () => this.previzWalkToggle() },
             { label: "Match to reference", disabled: !world, title: world
                 ? "Set exposure, light, fog and glow from the world's reference picture" : "Needs a world.",

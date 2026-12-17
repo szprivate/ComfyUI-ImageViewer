@@ -283,7 +283,7 @@ test("Walk / Shift+J apply to an Atlas world as well as to a viewer world", () =
     assert.equal(mk(atlas).previzHasWorld(), false);               // not a viewer world ...
     assert.equal(mk(atlas).previzCanMove(), true);                 // ... but it can be flown
     assert.equal(mk(viewerWorld).previzCanMove(), true);
-    assert.equal(mk(plain).previzCanMove(), false);
+    assert.equal(mk(plain).previzCanMove(), true);                 // any scene is flown now (camera takes)
 });
 
 test("the Walk toggle flies an Atlas world, walks a viewer world, and stops either", () => {
