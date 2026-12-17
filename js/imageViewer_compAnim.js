@@ -193,7 +193,7 @@ export function createCompAnim(viewer, api) {
         curves(el) {
             if (!curvesInst) {
                 curvesInst = createCurvesInstance(h, el, {}, null, {
-                    keys, euler: false, nameOf: label,
+                    keys, euler: false, keyAxes: false, nameOf: label,
                     empty: "Select nodes in the Node Graph to see their keys (the stopwatch beside a parameter animates it).",
                 });
             }

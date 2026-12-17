@@ -800,6 +800,192 @@ function _withComponent(value, axis, x) {
     return out;
 }
 
+// ── One component of a key (Sebastian 2026-12-17, issue #371) ──────────────
+//
+// A key holds every axis of its property (one key, [x, y, z]). A key can lose
+// some of them: `skip` lists the axes it holds NO key on (its `v` there is
+// only what the curve passes through, for readers that do not know `skip`),
+// `axEase` gives an axis an ease of its own ([e0, e1, e2], null = the key's),
+// and a hand-set handle `ti` / `to` may be null on an axis (that axis's handle
+// follows the ease). Each axis is then its own curve through the keys that
+// hold it: `axisKeys(keys, axis)` is that curve's key list in the plain shape
+// every evaluator reads. Keys without any of these evaluate as before.
+
+/** Whether a key holds `axis`. */
+export function keyHasAxis(k, axis) {
+    return !(k && Array.isArray(k.skip) && k.skip.includes(axis));
+}
+
+/** The axes a key holds: [0] for a lone number, else the ones not skipped. */
+export function keyAxes(k) {
+    const n = k && Array.isArray(k.v) ? k.v.length : 1;
+    const out = [];
+    for (let a = 0; a < n; a++) if (keyHasAxis(k, a)) out.push(a);
+    return out;
+}
+
+/** The ease `axis` of a key moves with. */
+export function keyAxisEase(k, axis) {
+    const e = k && Array.isArray(k.axEase) ? k.axEase[axis] : null;
+    return KEY_EASES.includes(e) ? e : (k && k.ease) || "smooth";
+}
+
+const _holesIn = (t) => Array.isArray(t) && t.some((x) => x === null || x === undefined);
+
+/** Whether a key list needs reading axis by axis (any key holds part of its axes, or eases / handles by axis). */
+export function keysSplitByAxis(keys) {
+    return Array.isArray(keys) && keys.some((k) => k && (Array.isArray(k.skip) || Array.isArray(k.axEase) || _holesIn(k.ti) || _holesIn(k.to)));
+}
+
+/** One axis's own curve: the keys holding it, each with that axis's ease and handles, in the plain shape. */
+export function axisKeys(keys, axis) {
+    const out = [];
+    for (const k of Array.isArray(keys) ? keys : []) {
+        if (!k || !keyHasAxis(k, axis)) continue;
+        const c = { ...k };
+        delete c.skip;
+        delete c.axEase;
+        c.ease = keyAxisEase(k, axis);
+        for (const side of ["ti", "to"]) {
+            if (Array.isArray(k[side]) && (k[side][axis] === null || k[side][axis] === undefined)) delete c[side];
+        }
+        out.push(c);
+    }
+    return out;
+}
+
+/** A key copied deep enough to edit (its arrays its own). */
+function _keyCopy(k) {
+    const c = { ...k };
+    for (const f of ["v", "ti", "to", "skip", "axEase"]) if (Array.isArray(k[f])) c[f] = k[f].slice();
+    return c;
+}
+
+/** Tidy a key list after axes were taken out: keys holding no axis go, empty fields go, `v` on a skipped axis follows the curve. */
+function _tidyAxes(list, prop) {
+    const out = list.filter((k) => keyAxes(k).length > 0);
+    for (const k of out) {
+        if (Array.isArray(k.skip)) {
+            k.skip = [...new Set(k.skip)].sort((a, b) => a - b);
+            if (!k.skip.length) delete k.skip;
+        }
+        if (Array.isArray(k.axEase)) {
+            k.axEase = k.axEase.map((e, a) => (KEY_EASES.includes(e) && e !== k.ease && keyHasAxis(k, a) ? e : null));
+            if (k.axEase.every((e) => e === null)) delete k.axEase;
+        }
+        for (const side of ["ti", "to"]) {
+            if (Array.isArray(k[side]) && k[side].every((x) => x === null || x === undefined)) delete k[side];
+        }
+    }
+    out.sort((a, b) => a.f - b.f);
+    // What the curve passes through where a key holds no key: read by anything that does not know `skip`.
+    for (const k of out) {
+        if (!Array.isArray(k.skip) || !Array.isArray(k.v)) continue;
+        for (const a of k.skip) {
+            const own = axisKeys(out, a);
+            if (own.length) k.v[a] = componentOf(keysValueAt(own, prop, k.f, k.v), a);
+        }
+    }
+    return out;
+}
+
+/**
+ * The key list with `axes` taken out of the key at `frame` (the key goes when it
+ * holds none after). A copy; the list given is not changed.
+ */
+export function dropKeyAxes(keys, frame, axes, prop) {
+    const f = Math.round(frame);
+    const list = (Array.isArray(keys) ? keys : []).map(_keyCopy);
+    const k = list.find((x) => x.f === f);
+    if (!k) return list;
+    const take = new Set(axes);
+    if (!Array.isArray(k.v) || keyAxes(k).every((a) => take.has(a))) return _tidyAxes(list.filter((x) => x !== k), prop);
+    k.skip = [...(k.skip || []), ...[...take].filter((a) => a < k.v.length)];
+    for (const side of ["ti", "to"]) if (Array.isArray(k[side])) for (const a of take) k[side][a] = null;
+    return _tidyAxes(list, prop);
+}
+
+/**
+ * Move keys in time (`df` frames) and value (`dv` on the moved axes), axis by axis.
+ * `moves` maps a key's frame to the axes that move. A key whose every held axis
+ * moves moves whole (as before); one that moves only some of them is split: the
+ * moved axes become a key of their own at the new frame and the rest stays. A
+ * moved piece landing on a key merges into it when that key does not hold those
+ * axes; landing on one that does gives null (the move does not fit). A copy.
+ */
+export function shiftKeyAxes(keys, moves, df, dv = 0, prop) {
+    const list = (Array.isArray(keys) ? keys : []).map(_keyCopy);
+    const pieces = [];
+    for (const [frame, axesIn] of moves) {
+        const k = list.find((x) => x.f === frame);
+        if (!k) continue;
+        const axes = axesIn instanceof Set ? axesIn : new Set(axesIn);
+        const held = keyAxes(k);
+        const moving = held.filter((a) => axes.has(a));
+        if (!moving.length) continue;
+        let piece;
+        if (moving.length === held.length || !Array.isArray(k.v)) {
+            list.splice(list.indexOf(k), 1);
+            piece = k;
+        } else {
+            piece = _keyCopy(k);
+            piece.skip = [...(k.skip || []), ...held.filter((a) => !axes.has(a))];
+            k.skip = [...(k.skip || []), ...moving];
+            for (const side of ["ti", "to"]) {
+                if (Array.isArray(k[side])) for (const a of moving) k[side][a] = null;
+                if (Array.isArray(piece[side])) for (const a of piece.skip) piece[side][a] = null;
+            }
+        }
+        piece.f = frame + df;
+        if (dv) {
+            if (Array.isArray(piece.v)) for (const a of moving) piece.v[a] = Number(piece.v[a]) + dv;
+            else piece.v = Number(piece.v) + dv;
+        }
+        pieces.push({ piece, moving });
+    }
+    for (const { piece, moving } of pieces) {
+        const host = list.find((x) => x.f === piece.f);
+        if (!host) { list.push(piece); continue; }
+        if (!Array.isArray(host.v) || moving.some((a) => keyHasAxis(host, a))) return null;
+        const eases = host.v.map((_, a) => keyAxisEase(host, a));
+        for (const a of moving) {
+            host.v[a] = piece.v[a];
+            eases[a] = keyAxisEase(piece, a);
+            for (const side of ["ti", "to"]) {
+                const t = Array.isArray(piece[side]) ? piece[side][a] : null;
+                if (t !== null && t !== undefined) {
+                    if (!Array.isArray(host[side])) host[side] = host.v.map(() => null);
+                    host[side][a] = t;
+                } else if (Array.isArray(host[side])) host[side][a] = null;
+            }
+        }
+        host.skip = (host.skip || []).filter((a) => !moving.includes(a));
+        host.axEase = eases;
+    }
+    return _tidyAxes(list, prop);
+}
+
+/**
+ * Give `axes` of the key at `frame` an ease of their own; their hand-set handles
+ * go. The whole key's ease when it covers every axis the key holds. A copy.
+ */
+export function setKeyAxesEase(keys, frame, axes, ease, prop) {
+    const list = (Array.isArray(keys) ? keys : []).map(_keyCopy);
+    const k = list.find((x) => x.f === Math.round(frame));
+    if (!k || !KEY_EASES.includes(ease)) return list;
+    const take = new Set(axes);
+    if (!Array.isArray(k.v) || keyAxes(k).every((a) => take.has(a))) {
+        k.ease = ease;
+        delete k.axEase;
+        delete k.ti;
+        delete k.to;
+        return _tidyAxes(list, prop);
+    }
+    k.axEase = k.v.map((_, a) => (take.has(a) ? ease : keyAxisEase(k, a)));
+    for (const side of ["ti", "to"]) if (Array.isArray(k[side])) for (const a of take) k[side][a] = null;
+    return _tidyAxes(list, prop);
+}
+
 // ── Which layer an edit goes to ─────────────────────────────────────────────
 
 // Items know their scene only through this map (bindScene), so a scene without
@@ -972,6 +1158,7 @@ export function tangentAt(item, prop, frame, axis, side = "out") {
 
 /** tangentAt on a key list of its own (the base's, for infinity, whatever layer is edited). */
 function _keysTangent(keys, frame, axis, side = "out", prop) {
+    if (keysSplitByAxis(keys)) keys = axisKeys(keys, axis);
     const i = keys.findIndex((k) => k.f === Math.round(frame));
     if (i < 0) return 0;
     const key = keys[i];
@@ -1153,6 +1340,14 @@ export function staticValue(item, prop) {
 /** The value of one property at `frame` on the BASE layer, animated or not. */
 export function valueAt(item, prop, frame) {
     const keys = baseTrack(item, prop);
+    // Keys holding only some axes: every axis its own curve (and its own ends for infinity).
+    if (keysSplitByAxis(keys) && Array.isArray(keys[0].v)) {
+        return keys[0].v.map((_, a) => componentOf(_valueOfKeys(item, prop, axisKeys(keys, a), frame), a));
+    }
+    return _valueOfKeys(item, prop, keys, frame);
+}
+
+function _valueOfKeys(item, prop, keys, frame) {
     if (keys.length > 1) {
         const out = _beyond(item, prop, keys, frame);
         // The IK / FK blend stays a blend however far a line runs on.
@@ -1189,6 +1384,10 @@ export function layerIdentity(prop, item) {
 /** A key list's value at `frame` — the curve itself; `stat` when there are no keys. */
 export function keysValueAt(keys, prop, frame, stat) {
     keys = Array.isArray(keys) ? keys : [];
+    if (keys.length && keysSplitByAxis(keys) && Array.isArray(keys[0].v)) {
+        return keys[0].v.map((_, a) => componentOf(keysValueAt(axisKeys(keys, a), prop, frame,
+            Array.isArray(stat) ? stat : keys[0].v), a));
+    }
     if (keys.length === 0) return _clone(stat);
     if (frame <= keys[0].f) return _clone(keys[0].v);
     const last = keys[keys.length - 1];
@@ -1652,7 +1851,19 @@ export function parseScene(raw) {
                     for (const side of ["ti", "to"]) {
                         if (k[side] === undefined) continue;
                         const t = _isScalar(prop) ? num(k[side], undefined) : vec(k[side], zero);
-                        if (_isScalar(prop) ? Number.isFinite(t) : Array.isArray(t)) key[side] = t;
+                        if (!(_isScalar(prop) ? Number.isFinite(t) : Array.isArray(t))) continue;
+                        // An axis whose handle follows the ease is null (issue #371).
+                        if (Array.isArray(t) && Array.isArray(k[side])) k[side].forEach((x, a) => { if (x === null && a < t.length) t[a] = null; });
+                        key[side] = t;
+                    }
+                    // Axes the key holds none of, and eases of their own (issue #371).
+                    if (Array.isArray(v) && Array.isArray(k.skip)) {
+                        const skip = [...new Set(k.skip.map(Number).filter((a) => Number.isInteger(a) && a >= 0 && a < v.length))].sort((a, b) => a - b);
+                        if (skip.length >= v.length) continue;            // a key holding nothing
+                        if (skip.length) key.skip = skip;
+                    }
+                    if (Array.isArray(v) && Array.isArray(k.axEase) && k.axEase.some((e) => KEY_EASES.includes(e))) {
+                        key.axEase = v.map((_, a) => (KEY_EASES.includes(k.axEase[a]) ? k.axEase[a] : null));
                     }
                     keys.push(key);
                 }
