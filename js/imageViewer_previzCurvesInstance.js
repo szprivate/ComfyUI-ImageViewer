@@ -15,6 +15,17 @@ import { eulerFilter as eulerFilterKeys } from "./imageViewer_eulerFilter.js";
 import { notice } from "./imageViewer_exportUI.js";
 import { buildCurvePanel, svgLine, tangentArm, tangentButtons } from "./imageViewer_curveUI.js";
 import * as A from "./imageViewer_animTools.js";
+import { fitFrames, fitValues } from "./imageViewer_curveFit.js";
+
+// "Show infinity" (Sebastian 2026-12-17, issue #379): the curves drawn past their keys, one key span
+// each side, constant ends too. Kept per viewer.
+const SHOW_INF_KEY = "imageviewer.viewer.curveInfinity";
+function showInfinityPref(win) {
+    try { return (win || window).localStorage.getItem(SHOW_INF_KEY) === "1"; } catch (_) { return false; }
+}
+function setShowInfinityPref(win, on) {
+    try { (win || window).localStorage.setItem(SHOW_INF_KEY, on ? "1" : "0"); } catch (_) {}
+}
 
 const INFINITY_LABELS = [["constant", "Constant"], ["linear", "Linear"], ["cycle", "Cycle"],
                          ["offset", "Cycle with offset"], ["oscillate", "Oscillate"]];
@@ -144,6 +155,9 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
     function refresh() {
         const items = v._previzCurveItems();
         const lines = curveLines();
+        // Another selection: its curves are fitted at once (issue #379), not shown in the last zoom.
+        const view = st._previzCurveView;
+        if (view && view.key !== viewKey(lines)) st._previzCurveView = null;
         ui.body.style.display = items.length ? "flex" : "none";
         ui.empty.style.display = items.length ? "none" : "block";
         ui.empty.textContent = opts.empty || "Select something in the scene to see its animation.";
@@ -213,7 +227,11 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
             for (const { id, prop } of shown) (props[id] = props[id] || []).push(prop);
             v.previzBakeDialog(b, { ids: Object.keys(props), props });
         });
-        ui.fitBtn = btn("Fit", "Show the whole timeline and every curve again (F). Wheel zooms, " +
+        ui.infBtn = btn("\u221e", "Show infinity: draw the curves past their first and last keys "
+            + "(dashed), as the Pre / Post infinity makes them", () => setShowInf(!showInf()));
+        ui.infBtn.classList.add("curves-show-inf");
+        ui.infBtn.classList.toggle("on", showInf());
+        ui.fitBtn = btn("Fit", "Fit the selected keys, or every curve on screen when none are (F). Wheel zooms, " +
             "middle or Alt+drag pans, Alt+right drag zooms", () => fit());
         // The tangent types as a row of buttons (Sebastian 2026-12-17, issue #371), each on the
         // selected keys - only the selected curves of a key. Lit: the type every selected key has.
@@ -223,6 +241,19 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         bar.append(group);
         ui.sub.parentNode.insertBefore(bar, ui.sub);
         ui.tools = bar;
+    }
+
+    function showInf() {
+        if (st._previzCurveShowInf === undefined) st._previzCurveShowInf = showInfinityPref(v._viewerWindow && v._viewerWindow());
+        return !!st._previzCurveShowInf;
+    }
+
+    function setShowInf(on) {
+        st._previzCurveShowInf = !!on;
+        setShowInfinityPref(v._viewerWindow && v._viewerWindow(), !!on);
+        if (ui.infBtn) ui.infBtn.classList.toggle("on", !!on);
+        refresh();
+        return !!on;
     }
 
     /** The tracks behind the curves on screen: one {id, prop} each. */
@@ -453,7 +484,17 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
 
     /** Frames → x%, values → y%, across every channel on screen. */
     function geom(lines) {
-        const bounds = v.getTimelineBounds();
+        // Unzoomed, the graph frames the curves' keys (Sebastian 2026-12-17, issue #379), not the
+        // timeline's whole range; without keys it is the timeline.
+        const timelineNow = v.getTimelineBounds();
+        const kf = keyFramesOf(lines);
+        const keyed = fitFrames(kf);
+        let bounds = keyed ? { min: keyed.f0, max: keyed.f1 } : timelineNow;
+        // Showing infinity: a key span more each side, so a cycle shows a turn before and after.
+        if (keyed && showInf()) {
+            const ks = Math.max(Math.max(...kf) - Math.min(...kf), 10);
+            bounds = { min: bounds.min - ks, max: bounds.max + ks };
+        }
         const span = Math.max(1, bounds.max - bounds.min);
 
         let lo = Infinity, hi = -Infinity;
@@ -464,7 +505,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
             if (!keys.length) { see(S.componentOf(S.editValueAt(item, ch.prop, bounds.min), ch.axis)); continue; }
             // A curve that goes on past its keys is drawn to the ends of the shot.
             const inf = S.infinityOf(item, ch.prop);
-            if (keys.length > 1 && (inf.pre !== "constant" || inf.post !== "constant")) {
+            if (keys.length > 1 && (showInf() || inf.pre !== "constant" || inf.post !== "constant")) {
                 for (let n = 0; n <= 48; n++) {
                     see(S.componentOf(S.editValueAt(item, ch.prop, bounds.min + (span * n) / 48), ch.axis));
                 }
@@ -485,7 +526,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         lo -= pad; hi += pad;
 
         // Zoomed or panned: the view the user made, in place of the fit.
-        const timeline = bounds;
+        const timeline = timelineNow;
         const view = viewFor(lines);
         let view0 = bounds, vspan = span;
         if (view) {
@@ -536,8 +577,45 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         refresh();
     }
 
-    /** Back to the fit: the timeline's range, every curve's values. */
-    function fit() { setView(null); }
+    /** Every key frame of the curves on screen. */
+    function keyFramesOf(lines) {
+        const out = [];
+        for (const ch of lines || []) for (const k of S.track(ch.item, ch.prop)) out.push(k.f);
+        return out;
+    }
+
+    /**
+     * F / Fit (Sebastian 2026-12-17, issue #379): the selected keys - their frames, and the
+     * values their curves pass through between them - when keys are selected; else the
+     * curves on screen, from their first key to their last (the unzoomed view).
+     */
+    function fit() {
+        const sel = selList();
+        if (!sel.length) return setView(null);
+        const scene = v.previzScene();
+        const lines = curveLines();
+        const frames = sel.map((s) => s.f);
+        const values = [];
+        const spans = new Map();
+        for (const s of sel) {
+            const item = S.itemById(scene, s.id);
+            if (!item) continue;
+            values.push(S.componentOf(S.editValueAt(item, s.prop, s.f), s.axis));
+            const k = `${s.id}|${s.prop}|${s.axis}`;
+            const r = spans.get(k) || { item, prop: s.prop, axis: s.axis, lo: s.f, hi: s.f };
+            r.lo = Math.min(r.lo, s.f); r.hi = Math.max(r.hi, s.f);
+            spans.set(k, r);
+        }
+        // The curve between the selected keys of one channel can leave their band.
+        for (const r of spans.values()) {
+            for (let n = 1; n < 32 && r.hi > r.lo; n++) {
+                values.push(S.componentOf(S.editValueAt(r.item, r.prop, r.lo + ((r.hi - r.lo) * n) / 32), r.axis));
+            }
+        }
+        const fr = fitFrames(frames), vr = fitValues(values);
+        if (!fr || !vr) return setView(null);
+        setView({ key: viewKey(lines), f0: fr.f0, f1: fr.f1, v0: vr.v0, v1: vr.v1 });
+    }
 
     /**
      * Zoom by `kx` in time and `ky` in value (below 1 zooms in) about a point
@@ -701,11 +779,13 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
                    opacity: keys.length ? 1 : 0.5 });
             // Before the first key and after the last: what the infinity makes of it, dashed.
             // Infinity is the base layer's (an animation layer's curve holds its ends).
-            if (keys.length > 1 && !S.editLayer(item)) {
+            // With Show infinity on, every curve's ends are drawn, constant ones too (a level line).
+            const all = showInf();
+            if ((keys.length > 1 || (all && keys.length)) && !S.editLayer(item)) {
                 const inf = S.infinityOf(item, ch.prop);
                 for (const [side, a, b] of [["pre", g.bounds.min, keys[0].f],
                                             ["post", keys[keys.length - 1].f, g.bounds.max]]) {
-                    if (inf[side] === "constant" || b <= a) continue;
+                    if ((inf[side] === "constant" && !all) || b <= a) continue;
                     let e = "";
                     const n = Math.max(2, Math.min(240, Math.round((b - a) * 2)));
                     for (let i = 0; i <= n; i++) {
@@ -1286,6 +1366,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         bufferSwap,
         simplify,
         infinity,
+        showInfinity: (on) => (on === undefined ? showInf() : setShowInf(on)),
         retime,
         wake() { refresh(); },
         save() {

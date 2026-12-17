@@ -112,6 +112,9 @@ export const PrevizDopeSheetMixin = {
         return inst ? inst.ui : null;
     },
 
+    /** F on the first sheet: the selected keys, else every key on it. */
+    previzDopeFit() { const inst = this._dsPrimary(); if (inst) inst.fit(); },
+
     /** Frame <-> pixel across the first sheet's lane. */
     _dsGeom() {
         const inst = this._dsPrimary();
@@ -205,13 +208,15 @@ export const PrevizDopeSheetMixin = {
     previzDopeKeyDown(e) {
         const path = e.composedPath();
         const focused = (ui) => !!(ui && ui.body && ui.body.isConnected && path.includes(ui.body));
-        let hit = focused(this._dsUi);
+        let hit = focused(this._dsUi) ? (this._dsInst || this._dsPrimary()) : null;
         if (!hit && this._dockInstancesOf) {
-            for (const { inst } of this._dockInstancesOf("dopeSheet")) if (focused(inst.ui)) { hit = true; break; }
+            for (const { inst } of this._dockInstancesOf("dopeSheet")) if (focused(inst.ui)) { hit = inst; break; }
         }
         if (!hit) return false;
         const k = e.key, mod = e.ctrlKey || e.metaKey;
         let done = true;
+        // F fits the selected keys, else every key on that sheet (issue #379).
+        if (!mod && !e.altKey && (k === "f" || k === "F") && hit.fit) { hit.fit(); e.preventDefault(); e.stopImmediatePropagation(); return true; }
         if (k === "Delete" || k === "Backspace") this.previzDopeDelete();
         else if (mod && (k === "c" || k === "C")) this.previzDopeCopy();
         else if (mod && (k === "v" || k === "V")) this.previzDopePaste();

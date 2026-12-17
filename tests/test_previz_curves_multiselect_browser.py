@@ -360,6 +360,67 @@ class CurveMultiSelectTests(unittest.TestCase):
         finally:
             pg.close()
 
+    def test_fit_frames_the_selected_keys_else_the_curves_and_a_new_selection_is_fitted(self):
+        """Issue #379: Fit / F frames the selected keys, else the curves on screen (not the
+        timeline), and another object's curves come up fitted, not in the last zoom."""
+        pg = self._page()
+        try:
+            now = "() => window.__panel._previzCurveViewNow()"
+            pg.evaluate("() => { window.__panel.getTimelineBounds = () => ({ min: 0, max: 200 }); }")
+            pg.evaluate("() => window.__panel.previzRefreshCurves()")
+            v = pg.evaluate(now)
+            self.assertLess(v["f0"], 0.5)
+            self.assertGreater(v["f1"], 19.5)
+            self.assertLess(v["f1"], 30, "the keys 0..20 fill the graph, not the timeline")
+            # Select the key at frame 10 of the x curve, then Fit: frames round 10 only.
+            pg.evaluate("""() => { const P = window.__panel, it = P.previzSelectedItem();
+              P._previzCurveSel = [{ id: it.id, prop: 'position', axis: 0, f: 10 }]; P.previzCurveFit(); }""")
+            v = pg.evaluate(now)
+            self.assertLess(v["f0"], 10)
+            self.assertGreater(v["f1"], 10)
+            self.assertLess(v["f1"] - v["f0"], 15, "only the selected key's frames")
+            self.assertLess(v["v0"], 1)
+            self.assertGreater(v["v1"], 1)
+            self.assertLess(v["v1"] - v["v0"], 2.5)
+            # Another object: its curves are fitted at once.
+            pg.evaluate("""async () => { const P = window.__panel;
+              P._previzCurveSel = [];
+              await P.previzAddPrimitive('sphere');
+              const it = P.previzSelectedItem();
+              for (const f of [100, 140]) { P.setFrame(f); P.previzKeyAll('position'); }
+              P.previzRefreshCurves(); }""")
+            self.assertIsNone(pg.evaluate("() => window.__panel._previzCurveView"))
+            v = pg.evaluate(now)
+            self.assertLess(v["f0"], 100)
+            self.assertGreater(v["f0"], 90)
+            self.assertGreater(v["f1"], 140)
+            self.assertLess(v["f1"], 150)
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
+
+    def test_show_infinity_draws_every_curve_past_its_keys(self):
+        """Issue #379: the infinity button draws every curve before its first key and after its
+        last, constant ones too, and the view widens to show a turn each side."""
+        pg = self._page()
+        try:
+            n = "() => window.__panel.curvesPanel.querySelectorAll('path.curves-infinity').length"
+            pg.evaluate("() => window.__panel.previzCurveShowInfinity(false)")
+            self.assertEqual(pg.evaluate(n), 0, "constant ends are not drawn by default")
+            narrow = pg.evaluate("() => window.__panel._previzCurveViewNow()")
+            pg.click(".curves-show-inf")
+            self.assertTrue(pg.evaluate("() => window.__panel.previzCurveShowInfinity()"))
+            self.assertEqual(pg.evaluate(n), 6, "pre and post of x, y and z")
+            wide = pg.evaluate("() => window.__panel._previzCurveViewNow()")
+            self.assertLess(wide["f0"], narrow["f0"] - 15)
+            self.assertGreater(wide["f1"], narrow["f1"] + 15)
+            self.assertTrue(pg.evaluate("() => localStorage.getItem('imageviewer.viewer.curveInfinity') === '1'"))
+            pg.click(".curves-show-inf")
+            self.assertEqual(pg.evaluate(n), 0)
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
+
     def test_ctrl_click_in_the_list_toggles_shift_click_takes_a_range_and_channels_sit_in(self):
         pg = self._page()
         try:
