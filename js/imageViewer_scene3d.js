@@ -75,7 +75,7 @@
 // objects the same way and lets the engine compose the matrices.
 
 import { WORLD_KINDS, readWorldItem, referenceSettings, walkSettings, worldInfo } from "./imageViewer_worldData.js";
-import { readRigFields } from "./imageViewer_rigData.js";
+import { readRigFields, tidyControlScale } from "./imageViewer_rigData.js";
 import { readItemRef, readSceneLayers } from "./imageViewer_sceneLayers.js";
 import { pruneConstraints, readConstraints, readWeightStatic, writeWeightStatic } from "./imageViewer_constraintData.js";
 import { readDrivers } from "./imageViewer_rigDrivers.js";
@@ -1675,6 +1675,8 @@ export function parseScene(raw) {
         // dropped: it would show as an invisible row the user can't fix. A
         // shape carries its own geometry, so it has nothing to lose.
         if (!isCam && !isPrim && !isMesh && !isGroup && !isWorld && !isCtrl && !item.src) continue;
+        // A rig control scales only as its root, uniformly (imageViewer_rigData.js).
+        if (isCtrl) tidyControlScale(item);
         // Constraints (imageViewer_constraintData.js) ride on the item they move.
         const cons = readConstraints(raw.constraints, item.kind);
         if (cons.length) item.constraints = cons;

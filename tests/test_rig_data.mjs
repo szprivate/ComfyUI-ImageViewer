@@ -323,3 +323,25 @@ test("a skeleton that repeats bone names (FBX copies of shared bones) is read, n
     assert.equal(m.roles.hips, "mixamorigHips");
     assert.equal(m.roles["hand.L"] || m.roles["lowerArm.L"] ? true : false, true);
 });
+
+test("only the root control scales, and uniformly (Sebastian 2026-12-17)", async () => {
+    const R = await import("../js/imageViewer_rigData.js");
+    const S = await import("../js/imageViewer_scene3d.js");
+    const root = { kind: "control", control: { type: "root" } };
+    const fk = { kind: "control", control: { type: "fk" } };
+    assert.equal(R.controlScales(root), true);
+    assert.equal(R.controlScales(fk), false);
+    assert.equal(R.controlScales({ kind: "primitive" }), true);
+    // An older scene where the gizmo squashed the root and an FK control.
+    const scene = S.parseScene({ items: [
+        { id: "k1", kind: "control", name: "root_ctrl", scale: [2, 1, 0.5], control: { type: "root", model: "m" },
+          tracks: { scale: [{ f: 0, v: [8, 1, 1] }, { f: 10, v: [1, 1, 1] }] } },
+        { id: "k2", kind: "control", name: "arm", scale: [1, 3, 1], control: { type: "fk", model: "m" },
+          tracks: { scale: [{ f: 0, v: [1, 3, 1] }] } },
+    ] });
+    const [r, f] = scene.items;
+    assert.deepEqual(r.scale.map((x) => Math.round(x * 1e6) / 1e6), [1, 1, 1]);
+    assert.deepEqual(r.tracks.scale[0].v.map((x) => Math.round(x * 1e6) / 1e6), [2, 2, 2]);
+    assert.deepEqual(f.scale, [1, 1, 1]);
+    assert.equal(f.tracks.scale, undefined);
+});

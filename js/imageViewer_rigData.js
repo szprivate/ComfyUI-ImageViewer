@@ -848,6 +848,48 @@ export function channelsForLocal(item, local, near = null) {
     return { position: d.p.map(tidy), rotation: quat.toEulerDeg(d.q, near) };
 }
 
+// ── A control's scale (Sebastian 2026-12-17) ────────────────────────────────
+// A character's controls move and turn its bones; only the ROOT control scales,
+// and then the whole character, uniformly: its Channel Box has one Scale row
+// and the gizmo's scale handles are not there for any control.
+
+/** Does this item take a scale? Only a rig's root control (and anything that is no control). */
+export function controlScales(item) {
+    return !item || item.kind !== "control" || !!(item.control && item.control.type === "root");
+}
+
+/** One uniform factor from a scale vector: the cube root of its volume (sign of x kept). */
+export function uniformScale(s) {
+    if (!Array.isArray(s) || s.length !== 3) return 1;
+    const v = Math.abs(s[0] * s[1] * s[2]);
+    const u = v > 0 ? Math.cbrt(v) : 1;
+    return Number.isFinite(u) && u > 0 ? u : 1;
+}
+
+/**
+ * A control's scale made what it may be, in place: the root's uniform (its keys
+ * and its animation layers' too), every other control's 1 with no scale keys.
+ * Older scenes, where the gizmo could squash a control, come back whole.
+ */
+export function tidyControlScale(item) {
+    if (!item || item.kind !== "control") return item;
+    const root = controlScales(item);
+    // On a layer too a scale multiplies (1 = nothing), so one rule serves both.
+    const fix = (v) => { const u = uniformScale(v); return [u, u, u]; };
+    item.scale = root ? fix(item.scale || [1, 1, 1]) : [1, 1, 1];
+    const tidy = (tracks) => {
+        if (!tracks || !tracks.scale) return;
+        if (!root) { delete tracks.scale; return; }
+        for (const k of tracks.scale) {
+            k.v = fix(k.v);
+            for (const side of ["ti", "to"]) if (Array.isArray(k[side])) { const m = (k[side][0] + k[side][1] + k[side][2]) / 3; k[side] = [m, m, m]; }
+        }
+    };
+    tidy(item.tracks);
+    for (const set of Object.values(item.layerTracks || {})) tidy(set);
+    return item;
+}
+
 /** Read one rig-related item from parseScene: keeps `rest` and `control`, `ikfk` and the group's `rig`. */
 export function readRigFields(item, raw) {
     const m16 = (m) => (Array.isArray(m) && m.length === 16 && m.every((x) => Number.isFinite(Number(x))) ? m.map(Number) : null);

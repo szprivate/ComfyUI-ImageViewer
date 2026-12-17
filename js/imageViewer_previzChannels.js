@@ -24,6 +24,7 @@ import { openFilePicker } from "./imageViewer_exportUI.js";
 const PLANE_EXTS = [".png", ".jpg", ".jpeg", ".webp", ".exr", ".tif", ".tiff", ".dpx", ".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"];
 import { constraintOf, parseWeightProp, weightRange } from "./imageViewer_constraintData.js";
 import * as L from "./imageViewer_cameraLens.js";
+import { controlScales } from "./imageViewer_rigData.js";
 import { FRAME_MASKS } from "./imageViewer_frameMasks.js";
 import { AIM_LABELS, AIM_PROPS, ROLL_PROP, aimOn, aimSettings, defaultAimTarget, isAimProp } from "./imageViewer_cameraAim.js";
 
@@ -39,6 +40,8 @@ const TRANSFORM = [
     ["scale.1", "scale", 1, "Scale Y", 0.01],
     ["scale.2", "scale", 2, "Scale Z", 0.01],
 ];
+// The root control's one Scale row: written to all three axes (comp "u").
+const UNIFORM_SCALE = ["scale.u", "scale", "u", "Scale", 0.01];
 const PIVOT = [
     ["pivot.0", "pivot", 0, "Pivot X", 0.1],
     ["pivot.1", "pivot", 1, "Pivot Y", 0.1],
@@ -66,8 +69,9 @@ const fmt = (v) => {
 /** The channels an item of this kind shows, in the order Maya lists them. */
 function transformChannels(item) {
     if (item.kind === "camera") return TRANSFORM.slice(0, 6);
-    // A rig control moves and turns its bone; it never scales it.
-    if (item.kind === "control") return TRANSFORM.slice(0, 6);
+    // A rig control moves and turns its bone; it never scales it - but the
+    // root control scales the whole character, uniformly (Sebastian 2026-12-17).
+    if (item.kind === "control") return controlScales(item) ? [...TRANSFORM.slice(0, 6), UNIFORM_SCALE] : TRANSFORM.slice(0, 6);
     return [...TRANSFORM, ...PIVOT];
 }
 
@@ -642,7 +646,7 @@ export const PrevizChannelsMixin = {
                 r.row.classList.toggle("keyed-now", keys.some((k) => k.f === frame));
                 // Locked (Lock Selected): greyed out, nothing typed or dragged changes it.
                 const locked = this._cbItems().some((it) => LENS_PROPS.has(r.prop) ? S.isChannelLocked(it, "fov", null)
-                                                                                    : S.isChannelLocked(it, r.prop, r.comp));
+                                                                                    : S.isChannelLocked(it, r.prop, r.comp === "u" ? 0 : r.comp));
                 r.row.classList.toggle("locked", locked);
                 r.input.readOnly = locked;
                 r.input.title = locked ? "Locked: right-click › Unlock Selected" : "";
@@ -717,7 +721,7 @@ export const PrevizChannelsMixin = {
         }
         // What is on screen: every animation layer counted.
         const v = S.currentValue(this.previzScene(), item, prop, Math.round(this.currentFrame || 0));
-        return comp === null ? v : v[comp];
+        return comp === null ? v : v[comp === "u" ? 0 : comp];
     },
 
     /** A typed value: a number, or Maya's relative forms (+=2, -=2, *=2, /=2). */
@@ -825,6 +829,14 @@ export const PrevizChannelsMixin = {
                 continue;
             }
             if (item.kind === "camera" && (prop === "scale" || prop === "pivot")) continue;
+            if (prop === "scale" && !controlScales(item)) continue;
+            if (prop === "scale" && (comp === "u" || item.kind === "control")) {
+                // One factor for all three axes: the root control's Scale, or Scale X
+                // typed on a plain object selected beside it.
+                const u = Math.max(1e-3, Math.min(1e4, v));
+                this._cbWrite(item, "scale", [u, u, u], frame);
+                continue;
+            }
             if (prop === "pivot") {
                 // A pivot is where a thing turns, not where it is: the item
                 // stays put and its position makes up the difference.
@@ -1190,7 +1202,9 @@ export const PrevizChannelsMixin = {
         const out = [];
         for (const id of this._cbSel || []) {
             const r = this._cbUI && this._cbUI.rows.get(id);
-            if (r && r.kind === "number" && !STATIC_PROPS.has(r.prop)) out.push(LENS_PROPS.has(r.prop) ? "fov" : id);
+            if (!(r && r.kind === "number" && !STATIC_PROPS.has(r.prop))) continue;
+            if (r.comp === "u") out.push(`${r.prop}.0`, `${r.prop}.1`, `${r.prop}.2`);
+            else out.push(LENS_PROPS.has(r.prop) ? "fov" : id);
         }
         return out;
     },
@@ -1227,7 +1241,7 @@ export const PrevizChannelsMixin = {
                 if (p.startsWith("attr:") && !(item.attrs && item.attrs[p.slice(5)])) continue;
                 if (p.startsWith("bs:") && item.kind !== "model") continue;
                 if (isAimProp(p) && !aimOn(item)) continue;
-                if (item.kind === "control" && (p === "scale" || p === "pivot")) continue;
+                if (item.kind === "control" && ((p === "scale" && !controlScales(item)) || p === "pivot")) continue;
                 if (item.kind === "camera" && (p === "scale" || p === "pivot")) continue;
                 S.keyPose(scene, item, p, frame, S.currentValue(scene, item, p, frame), this._previzEase || "smooth");
             }
