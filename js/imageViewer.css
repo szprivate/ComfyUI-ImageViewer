@@ -2663,7 +2663,18 @@ audio.src-media { width: 90%; }
 .pk-wrap {
     flex: 1 1 auto; min-height: 80px; display: flex; align-items: center; justify-content: center;
     background: #121212; border: 1px solid #333; border-radius: 3px; overflow: hidden; container-type: size;
+    position: relative;
 }
+.pk-wrap.panning { cursor: grabbing; }
+.pk-stage { transform-origin: 0 0; }
+.pk-zoom { position: absolute; top: 3px; right: 3px; display: flex; gap: 2px; z-index: 6; }
+.pk-zoom-btn {
+    height: 16px; min-width: 16px; padding: 0 4px; box-sizing: border-box; cursor: pointer;
+    font: 600 10px/14px system-ui, sans-serif; color: #aaa;
+    background: rgba(30, 30, 30, 0.85); border: 1px solid #3a3a3a; border-radius: 3px;
+}
+.pk-zoom-btn:hover { color: #fff; border-color: #555; }
+.pk-zoom-btn.on { color: #f60; border-color: #f60; }
 /* The sheet keeps its shape: as wide as the panel allows at its aspect (--pk-a = width / height),
    and every button is sized in shares of its width (cqw), so a circle stays a circle. */
 .pk-stage {

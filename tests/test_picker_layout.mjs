@@ -11,7 +11,7 @@ import * as X from "../js/imageViewer_rigExtras.js";
 const t = (p) => R.mat4.compose(p, [0, 0, 0, 1], [1, 1, 1]);
 
 /** A T-posed humanoid with two fingers a hand, and optionally a face board. */
-function hero({ face = false } = {}) {
+function hero({ face = false, fkOnly = false, names = true } = {}) {
     const scene = S.makeScene();
     const model = S.makeModelItem({ path: "/x/hero.glb" }, "Hero");
     scene.items.push(model);
@@ -38,7 +38,9 @@ function hero({ face = false } = {}) {
         bone(`${S1}Foot`, `${S1}Leg`, [0.1 * x, 0.08, 0]);
         bone(`${S1}ToeBase`, `${S1}Foot`, [0.1 * x, 0.02, 0.12]);
     }
-    const rig = R.buildRig(model, { bones: B }, { size: 1.8 });
+    // An auto-rigger's skeleton: names that say nothing (bone_0, bone_1 ...).
+    if (!names) { const n = new Map(B.map((b, i) => [b.name, `bone_${i}`])); for (const b of B) { b.name = n.get(b.name); b.parent = b.parent && n.get(b.parent); } }
+    const rig = R.buildRig(model, { bones: B }, { size: 1.8, ...(fkOnly ? { humanoid: false } : {}) });
     scene.items.push(rig.group, ...rig.items);
     if (face) {
         const head = rig.items.find((c) => c.control.role === "head");
@@ -104,4 +106,26 @@ test("a face rig gets its panel; every button stays inside; the body is seen fro
                   `${a.kind} ${a.side} and ${b.kind} ${b.side} apart`);
     }
     assert.ok(lay.groups.find((q) => q.key === "face").ids.length >= 3);
+});
+
+test("an FK-only rig gets the same sheet: hand panels, labels, lines and groups", () => {
+    for (const names of [true, false]) {
+        const { scene, model } = hero({ fkOnly: true, names });
+        const ctrls = R.controlsOf(scene, model.id);
+        assert.ok(!ctrls.some((c) => c.control.type === "ik" || c.control.type === "cog"), "FK only");
+        assert.ok(!ctrls.some((c) => c.control.role && c.control.role !== "root"), "no roles of its own");
+        const lay = pickerLayout(scene, model.id);
+        assert.equal(lay.buttons.length, ctrls.length);
+        const hands = lay.panels.filter((p) => p.kind === "hand");
+        assert.equal(hands.length, 2, `a panel per hand (${names ? "named" : "unnamed"} bones)`);
+        const L = hands.find((p) => p.side === "L"), Rr = hands.find((p) => p.side === "R");
+        assert.ok(L.x > Rr.x, "the left hand's panel is on your right");
+        assert.equal(lay.buttons.filter((b) => b.region === "hand.L").length, 5);
+        assert.ok(lay.buttons.some((b) => b.label === "Head"));
+        assert.ok(lay.buttons.some((b) => b.label === "Root"));
+        const g = Object.fromEntries(lay.groups.map((q) => [q.key, q.ids.length]));
+        assert.ok(g.spine && g["arm.L"] && g["arm.R"] && g["leg.L"] && g["leg.R"] && g["hand.R"] === 5, JSON.stringify(g));
+        for (const b of lay.buttons) assert.ok(b.x >= 0 && b.x <= 1 && b.y >= 0 && b.y <= 1, `${b.name} inside`);
+        assert.ok(lay.links.length > 10);
+    }
 });

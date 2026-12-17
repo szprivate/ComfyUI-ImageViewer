@@ -10,6 +10,12 @@
 // Everything is laid out in sheet units (the body's larger span = 1, y down) and answered as
 // shares: x of the sheet's width, y of its height, r / w / h of its WIDTH (so a button stays
 // round whatever the panel's shape - the page sizes them in the stage's cqw).
+//
+// An FK-only rig (Rig > Add FK controls only) carries no roles: they are read here from its
+// bones (`matchHumanoid`, names first, else the skeleton's shape), so its sheet gets the same
+// hand panels, labels, lines and groups as a full rig's (Sebastian 2026-12-17).
+
+import { matchHumanoid } from "./imageViewer_rigData.js";
 
 const I4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const mul = (a, b) => {
@@ -67,12 +73,15 @@ export function pickerLayout(scene, modelId, view = "front") {
     };
     const pos = (c) => { const m = at(c); return [m[12], m[13], m[14]]; };
     const type = (c) => c.control.type;
-    const role = (c) => c.control.role || null;
     const ancestors = (c) => {
         const out = [];
         for (let p = c.parent && byId.get(c.parent), n = 0; p && n < 256; p = p.parent && byId.get(p.parent), n++) out.push(p);
         return out;
     };
+
+    // Roles: a control's own, else read from the FK controls' bones when the rig has none.
+    const inferred = rolesFromBones(ctrls, byId, pos);
+    const role = (c) => c.control.role || inferred.get(c.id) || null;
 
     // Which controls go where: fingers (everything under a hand's FK control) on the hands'
     // panels, face controls on the face's, the rest on the body.
@@ -309,4 +318,30 @@ export function pickerLayout(scene, modelId, view = "front") {
         groups,
         aspect: W / H,
     };
+}
+
+/**
+ * Humanoid roles for the FK controls of a rig made without them (FK only): control id -> role.
+ * Empty when any control already has a humanoid role, or nothing matches.
+ */
+function rolesFromBones(ctrls, byId, pos) {
+    const fk = ctrls.filter((c) => c.control.type === "fk");
+    if (!fk.length || fk.some((c) => c.control.role && c.control.role !== "root")) return new Map();
+    const nameOf = new Map(fk.map((c) => [c.id, String(c.control.bone || c.name || c.id)]));
+    const fkUp = (c) => {
+        for (let p = c.parent && byId.get(c.parent), n = 0; p && n < 256; p = p.parent && byId.get(p.parent), n++) {
+            if (nameOf.has(p.id)) return nameOf.get(p.id);
+        }
+        return null;
+    };
+    const bones = fk.map((c) => ({ name: nameOf.get(c.id), parent: fkUp(c), head: pos(c) }));
+    let roles = {};
+    try { roles = matchHumanoid(bones).roles || {}; } catch (_) { roles = {}; }
+    const byBone = new Map(fk.map((c) => [nameOf.get(c.id), c.id]));
+    const out = new Map();
+    for (const [r, bone] of Object.entries(roles)) {
+        const id = byBone.get(bone);
+        if (id && !out.has(id)) out.set(id, r);
+    }
+    return out;
 }
