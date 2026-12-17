@@ -15,6 +15,7 @@ import { eulerFilter as eulerFilterKeys } from "./imageViewer_eulerFilter.js";
 import { notice } from "./imageViewer_exportUI.js";
 import { buildCurvePanel, svgLine, tangentArm, tangentButtons } from "./imageViewer_curveUI.js";
 import * as A from "./imageViewer_animTools.js";
+import { fitFrames, fitValues } from "./imageViewer_curveFit.js";
 
 const INFINITY_LABELS = [["constant", "Constant"], ["linear", "Linear"], ["cycle", "Cycle"],
                          ["offset", "Cycle with offset"], ["oscillate", "Oscillate"]];
@@ -144,6 +145,9 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
     function refresh() {
         const items = v._previzCurveItems();
         const lines = curveLines();
+        // Another selection: its curves are fitted at once (issue #379), not shown in the last zoom.
+        const view = st._previzCurveView;
+        if (view && view.key !== viewKey(lines)) st._previzCurveView = null;
         ui.body.style.display = items.length ? "flex" : "none";
         ui.empty.style.display = items.length ? "none" : "block";
         ui.empty.textContent = opts.empty || "Select something in the scene to see its animation.";
@@ -212,7 +216,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
             for (const { id, prop } of shown) (props[id] = props[id] || []).push(prop);
             v.previzBakeDialog(b, { ids: Object.keys(props), props });
         });
-        ui.fitBtn = btn("Fit", "Show the whole timeline and every curve again (F). Wheel zooms, " +
+        ui.fitBtn = btn("Fit", "Fit the selected keys, or every curve on screen when none are (F). Wheel zooms, " +
             "middle or Alt+drag pans, Alt+right drag zooms", () => fit());
         // The tangent types as a row of buttons (Sebastian 2026-12-17, issue #371), each on the
         // selected keys - only the selected curves of a key. Lit: the type every selected key has.
@@ -408,7 +412,11 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
 
     /** Frames → x%, values → y%, across every channel on screen. */
     function geom(lines) {
-        const bounds = v.getTimelineBounds();
+        // Unzoomed, the graph frames the curves' keys (Sebastian 2026-12-17, issue #379), not the
+        // timeline's whole range; without keys it is the timeline.
+        const timelineNow = v.getTimelineBounds();
+        const keyed = fitFrames(keyFramesOf(lines));
+        const bounds = keyed ? { min: keyed.f0, max: keyed.f1 } : timelineNow;
         const span = Math.max(1, bounds.max - bounds.min);
 
         let lo = Infinity, hi = -Infinity;
@@ -440,7 +448,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         lo -= pad; hi += pad;
 
         // Zoomed or panned: the view the user made, in place of the fit.
-        const timeline = bounds;
+        const timeline = timelineNow;
         const view = viewFor(lines);
         let view0 = bounds, vspan = span;
         if (view) {
@@ -491,8 +499,45 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         refresh();
     }
 
-    /** Back to the fit: the timeline's range, every curve's values. */
-    function fit() { setView(null); }
+    /** Every key frame of the curves on screen. */
+    function keyFramesOf(lines) {
+        const out = [];
+        for (const ch of lines || []) for (const k of S.track(ch.item, ch.prop)) out.push(k.f);
+        return out;
+    }
+
+    /**
+     * F / Fit (Sebastian 2026-12-17, issue #379): the selected keys - their frames, and the
+     * values their curves pass through between them - when keys are selected; else the
+     * curves on screen, from their first key to their last (the unzoomed view).
+     */
+    function fit() {
+        const sel = selList();
+        if (!sel.length) return setView(null);
+        const scene = v.previzScene();
+        const lines = curveLines();
+        const frames = sel.map((s) => s.f);
+        const values = [];
+        const spans = new Map();
+        for (const s of sel) {
+            const item = S.itemById(scene, s.id);
+            if (!item) continue;
+            values.push(S.componentOf(S.editValueAt(item, s.prop, s.f), s.axis));
+            const k = `${s.id}|${s.prop}|${s.axis}`;
+            const r = spans.get(k) || { item, prop: s.prop, axis: s.axis, lo: s.f, hi: s.f };
+            r.lo = Math.min(r.lo, s.f); r.hi = Math.max(r.hi, s.f);
+            spans.set(k, r);
+        }
+        // The curve between the selected keys of one channel can leave their band.
+        for (const r of spans.values()) {
+            for (let n = 1; n < 32 && r.hi > r.lo; n++) {
+                values.push(S.componentOf(S.editValueAt(r.item, r.prop, r.lo + ((r.hi - r.lo) * n) / 32), r.axis));
+            }
+        }
+        const fr = fitFrames(frames), vr = fitValues(values);
+        if (!fr || !vr) return setView(null);
+        setView({ key: viewKey(lines), f0: fr.f0, f1: fr.f1, v0: vr.v0, v1: vr.v1 });
+    }
 
     /**
      * Zoom by `kx` in time and `ky` in value (below 1 zooms in) about a point

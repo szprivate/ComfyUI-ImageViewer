@@ -9,6 +9,7 @@
 // drives the same selection the commands and the other sheets read.
 import * as S from "./imageViewer_scene3d.js";
 import * as A from "./imageViewer_animTools.js";
+import { fitFrames } from "./imageViewer_curveFit.js";
 
 const PROPS = [
     ["position", "translate"], ["rotation", "rotate"], ["scale", "scale"],
@@ -124,6 +125,8 @@ export function createDopeSheetInstance(v, host, st, saved) {
         btn("Paste", "Paste at the playhead (Ctrl+V); a copy of one object pastes onto the selected ones",
             () => v.previzDopePaste());
         btn("Delete", "Delete the selected keys (Del)", () => v.previzDopeDelete());
+        const fitB = btn("Fit", "Fit the selected keys, or every key on the sheet when none are (F). "
+            + "Wheel zooms, middle or Alt+drag pans", () => fit());
         const info = el("span", "ds-info");
         bar.append(info);
 
@@ -154,16 +157,77 @@ export function createDopeSheetInstance(v, host, st, saved) {
         grid.addEventListener("scroll", () => placeOverlay());
         const RO = (doc.defaultView || window).ResizeObserver;
         if (RO) { ro = new RO(() => placeOverlay()); ro.observe(wrap); }
-        st._dsUi = { body, bar, all, info, wrap, grid, ruler, rows, over, cursor, empty, headName };
+        wrap.addEventListener("wheel", (e) => wheelZoom(e), { passive: false });
+        wrap.addEventListener("pointerdown", (e) => panDown(e), true);
+        st._dsUi = { body, bar, all, info, wrap, grid, ruler, rows, over, cursor, empty, headName, fitB };
         return st._dsUi;
     }
 
     // ── Drawing ──────────────────────────────────────────────────────────────
 
+    // ── The frames across (issue #379) ──────────────────────────────────────
+    //
+    // `st._dsView` = {key, f0, f1} once fitted, zoomed or panned; null (or made for other
+    // objects) is the timeline's range. A sheet showing other objects goes back to that.
+
+    function viewKey() {
+        return st._dsAll ? "*all*" : dsItems(v, false).map((it) => it.id).join("|");
+    }
+
+    function viewNow() {
+        const view = st._dsView;
+        if (view && view.key === viewKey()) return view;
+        const b = v.getTimelineBounds();
+        return { key: viewKey(), f0: b.min, f1: b.max };
+    }
+
+    function setView(view) {
+        if (view && view.f1 - view.f0 < 2) { const m = (view.f0 + view.f1) / 2; view.f0 = m - 1; view.f1 = m + 1; }
+        st._dsView = view;
+        refresh();
+    }
+
+    /** F / Fit: the selected keys, else every key on the sheet; nothing keyed = the timeline. */
+    function fit() {
+        const picked = v.previzDopeSelection();
+        const keys = picked.length ? picked : dsKeysOf(v, dsItems(v, st._dsAll));
+        const r = fitFrames(keys.map((k) => k.f));
+        setView(r ? { key: viewKey(), f0: r.f0, f1: r.f1 } : null);
+    }
+
+    function wheelZoom(e) {
+        const ui = st._dsUi;
+        if (!ui) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const now = viewNow(), g = geom();
+        const fa = Math.max(now.f0, Math.min(now.f1, g.frameAt(e.clientX)));
+        const k = Math.exp(Math.max(-0.5, Math.min(0.5, (e.deltaY || e.deltaX) * 0.0015)));
+        setView({ key: now.key, f0: fa - (fa - now.f0) * k, f1: fa + (now.f1 - fa) * k });
+    }
+
+    /** Middle or Alt+left drag pans the frames. Taken before the keys and the box see the press. */
+    function panDown(e) {
+        if (!(e.button === 1 || (e.button === 0 && e.altKey))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const start = viewNow(), g = geom();
+        const per = 1 / Math.max(1e-6, g.perFrame);
+        const win = v._viewerWindow();
+        const move = (ev) => {
+            const d = (ev.clientX - e.clientX) * per;
+            setView({ key: start.key, f0: start.f0 - d, f1: start.f1 - d });
+        };
+        const up = () => { win.removeEventListener("pointermove", move); win.removeEventListener("pointerup", up); };
+        win.addEventListener("pointermove", move);
+        win.addEventListener("pointerup", up);
+    }
+
     /** Frame <-> pixel across a lane. */
     function geom() {
         const ui = st._dsUi;
-        const b = v.getTimelineBounds();
+        const now = viewNow();
+        const b = { min: now.f0, max: now.f1 };
         const span = Math.max(1, b.max - b.min);
         const r = ui.ruler.getBoundingClientRect();
         const w = Math.max(1, r.width - PAD * 2);
@@ -198,6 +262,8 @@ export function createDopeSheetInstance(v, host, st, saved) {
         ui.ruler.innerHTML = "";
         const pxPer = Math.max(1e-6, g.perFrame);
         const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000].find((s) => s * pxPer >= 34) || 1000;
+        const tb = v.getTimelineBounds();
+        if (ui.fitB) ui.fitB.classList.toggle("on", g.min !== tb.min || g.max !== tb.max);
         for (let f = Math.ceil(g.min / step) * step; f <= g.max; f += step) {
             const t = doc.createElement("span");
             t.className = "ds-tick";
@@ -208,11 +274,12 @@ export function createDopeSheetInstance(v, host, st, saved) {
         // The selection's bar, with the two ends that scale it.
         const picked = v.previzDopeSelection();
         const range = A.selectionRange(picked);
-        if (!range.empty && range.max > range.min) {
+        const lo = Math.max(range.min, g.min), hi = Math.min(range.max, g.max);
+        if (!range.empty && range.max > range.min && hi > lo) {
             const bar = doc.createElement("div");
             bar.className = "ds-selbar";
-            bar.style.left = g.pct(range.min);
-            bar.style.width = `calc((100% - ${PAD * 2}px) * ${((range.max - range.min) / g.span).toFixed(5)})`;
+            bar.style.left = g.pct(lo);
+            bar.style.width = `calc((100% - ${PAD * 2}px) * ${((hi - lo) / g.span).toFixed(5)})`;
             for (const side of ["lo", "hi"]) {
                 const h = doc.createElement("div");
                 h.className = `ds-handle ${side}`;
@@ -243,6 +310,7 @@ export function createDopeSheetInstance(v, host, st, saved) {
             const lane = doc.createElement("div");
             lane.className = "ds-lane";
             for (const [f, keys] of row.byFrame) {
+                if (f < g.min - 0.5 || f > g.max + 0.5) continue;
                 const d = doc.createElement("div");
                 const on = keys.filter((k) => sel.has(A.keyId(k))).length;
                 d.className = "ds-key" + (on === keys.length ? " on" : on ? " part" : "");
@@ -468,6 +536,9 @@ export function createDopeSheetInstance(v, host, st, saved) {
         get ui() { return st._dsUi; },
         refresh,
         geom,
+        fit,
+        viewNow,
+        setView,
         placeOverlay,
         wake() { refresh(); },
         save() {
