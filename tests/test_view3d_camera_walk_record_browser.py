@@ -61,6 +61,29 @@ class CameraWalkRecordTests(unittest.TestCase):
         self.assertEqual(kept, {"iconSize": 3, "frustum": False, "frustumSize": 2})
         self.assertEqual(self.errors, [])
 
+    def test_the_camera_icon_goes_with_cameras_not_curves(self):
+        """Issue #379: switching Curves off in the Display menu leaves the camera icons; Cameras hides them."""
+        pg = self._page()
+        try:
+            cid = pg.evaluate("""async () => { const P = window.__panel; const c = P.previzAddCamera();
+                await P._modelView().whenLoaded(20000); return c.id; }""")
+            seen = """(id) => { const v = window.__panel._modelView(); v._dispApply(v.activeCameraObject());
+              const h = v._entries.get(id).helper, mask = v._dispMask();
+              return h.children.filter((c) => c.name === 'cameraicon' || c.name === 'camerafrustum')
+                .map((c) => !!(c.layers.mask & mask)); }"""
+            on = pg.evaluate(seen, cid)
+            pg.evaluate("() => window.__panel._modelView().setDisplayed('curves', false)")
+            no_curves = pg.evaluate(seen, cid)
+            pg.evaluate("() => { const v = window.__panel._modelView(); v.setDisplayed('curves', true); v.setDisplayed('cameras', false); }")
+            no_cameras = pg.evaluate(seen, cid)
+            pg.evaluate("() => window.__panel._modelView().setDisplayed('cameras', true)")
+        finally:
+            pg.close()
+        self.assertEqual(on, [True, True])
+        self.assertEqual(no_curves, [True, True], "the icon and frustum stay with Curves off")
+        self.assertEqual(no_cameras, [False, False], "Cameras off hides them")
+        self.assertEqual(self.errors, [])
+
     def test_r_while_walking_keys_the_camera_every_frame_and_undo_takes_it_back(self):
         pg = self._page()
         try:
