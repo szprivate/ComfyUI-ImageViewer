@@ -176,3 +176,47 @@ test("infinity survives a save and a read; a bad word reads as constant", () => 
     const odd = S.parseScene({ items: [{ ...a, infinity: { position: { post: "bounce" } } }] });
     assert.equal(odd.items[0].infinity, undefined);
 });
+
+test("simplify a section: keys outside the selected frames stay (issue #379)", () => {
+    const a = box("a", []);
+    for (let f = 0; f <= 40; f++) S.setKeyframe(a, "position", f, [Math.sin(f / 6) * 4, f * 0.1, 0], "linear");
+    const want = Array.from({ length: 41 }, (_, f) => S.valueAt(a, "position", f));
+    const r = A.simplifyTrackPart(a, "position", { from: 10, to: 30, tolerance: 0.01 });
+    const fr = frames(a);
+    for (let f = 0; f <= 10; f++) assert.ok(fr.includes(f), `key ${f} before the section kept`);
+    for (let f = 30; f <= 40; f++) assert.ok(fr.includes(f), `key ${f} after the section kept`);
+    assert.ok(fr.filter((f) => f > 10 && f < 30).length < 12, "fewer keys inside");
+    assert.equal(r.before, 21);
+    assert.ok(r.after < 21);
+    for (let f = 0; f <= 40; f++) assert.ok(Math.abs(S.valueAt(a, "position", f)[0] - want[f][0]) < 0.1, `x at ${f}`);
+});
+
+test("simplify one channel: the other axes keep every key (issue #379)", () => {
+    const a = box("a", []);
+    for (let f = 0; f <= 30; f++) S.setKeyframe(a, "position", f, [f * 0.5, Math.sin(f / 4) * 2, 1], "linear");
+    const want = Array.from({ length: 31 }, (_, f) => S.valueAt(a, "position", f));
+    A.simplifyTrackPart(a, "position", { axes: [0], tolerance: 0.001 });
+    const keys = S.track(a, "position");
+    const xKeys = S.axisKeys(keys, 0).map((k) => k.f), yKeys = S.axisKeys(keys, 1).map((k) => k.f);
+    assert.deepEqual(xKeys, [0, 30], "a straight x is two keys");
+    assert.equal(yKeys.length, 31, "y keeps every key");
+    for (let f = 0; f <= 30; f++) {
+        const got = S.valueAt(a, "position", f);
+        assert.ok(Math.abs(got[0] - want[f][0]) < 1e-3, `x at ${f}`);
+        assert.ok(Math.abs(got[1] - want[f][1]) < 1e-6, `y at ${f}`);
+    }
+});
+
+test("simplify one channel can add a key the other axes have none on", () => {
+    const a = box("a", [[0, [0, 0, 0], "linear"], [20, [0, 2, 0], "linear"]]);
+    // x: a bump in the middle that y has no key for, written as x-only keys.
+    let list = S.track(a, "position").map((k) => ({ ...k, v: k.v.slice() }));
+    for (let f = 1; f < 20; f++) list.push({ f, v: [Math.sin((f / 20) * Math.PI) * 3, f * 0.1, 0], ease: "linear", skip: [1, 2] });
+    S.setTrack(a, "position", S.tidyKeyAxes(list.sort((p, q) => p.f - q.f), "position"));
+    const want = Array.from({ length: 21 }, (_, f) => S.valueAt(a, "position", f)[0]);
+    A.simplifyTrackPart(a, "position", { axes: [0], tolerance: 0.01 });
+    const keys = S.track(a, "position");
+    assert.ok(S.axisKeys(keys, 0).length < 21);
+    assert.deepEqual(S.axisKeys(keys, 1).map((k) => k.f), [0, 20], "y untouched");
+    for (let f = 0; f <= 20; f++) assert.ok(Math.abs(S.valueAt(a, "position", f)[0] - want[f]) < 0.05, `x at ${f}`);
+});
