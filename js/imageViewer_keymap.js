@@ -106,6 +106,11 @@ const ACTION_DEFS = [
       run: (p) => p.setFrame(p.getTimelineBounds().min) },
     { key: "LastFrame",    label: "Go To Last Frame",        combo: { key: "ArrowRight", ctrl: true },
       run: (p) => p.setFrame(p.getTimelineBounds().max) },
+    // Maya's , and . : the key before / after the playhead on the timeline's key strip.
+    { key: "PrevKey",      label: "Go To Previous Key",      combo: { key: "," },
+      run: (p) => { if (p.jumpToKey) p.jumpToKey(-1); } },
+    { key: "NextKey",      label: "Go To Next Key",          combo: { key: "." },
+      run: (p) => { if (p.jumpToKey) p.jumpToKey(1); } },
     // Houdini's Space over a pane: that view fills the stage, Space again brings the layout back.
     // Before Play / Pause, which keeps Space everywhere else (a combo's first enabled action wins).
     { key: "View3DMaximisePane", label: "3D View: Maximise the View Under the Mouse / Show All Views", combo: { key: " " },

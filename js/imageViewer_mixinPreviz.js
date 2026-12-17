@@ -1189,7 +1189,11 @@ export const PrevizMixin = {
 
     // ── Timeline ─────────────────────────────────────────────────────────────
 
-    /** Keyframe ticks for the selected item, on the strip Roto also uses. */
+    /**
+     * Keyframe ticks for EVERY selected item (Sebastian 2026-12-17, issue #371:
+     * not only the primary's), the whole scene's with nothing selected, on the
+     * strip Roto also uses. A double-click deletes that frame's keys on all of them.
+     */
     _previzRenderTicks() {
         const host = this.container && this.container.querySelector("#kf-ticks");
         if (!host) return;
@@ -1199,13 +1203,21 @@ export const PrevizMixin = {
             if (host.dataset.owner === "previz") { host.innerHTML = ""; delete host.dataset.owner; }
             return;
         }
-        host.dataset.owner = "previz";
         const scene = this.previzScene();
-        const item = this.previzSelectedItem();
-        const frames = item ? S.keyframeFrames(item) : S.sceneKeyframes(scene);
+        const items = this.previzSelectedIds().map((id) => S.itemById(scene, id)).filter(Boolean);
+        const frames = items.length ? S.keyframesOfItems(items) : S.sceneKeyframes(scene);
         const bounds = this.getTimelineBounds();
         const span = Math.max(1, bounds.max - bounds.min);
         const cur = Math.round(this.currentFrame || 0);
+        // The same ticks as drawn: only the current one changes. Drawing them again on
+        // every frame took the tick from under a click, so a double-click never came.
+        const sig = JSON.stringify([frames, bounds.min, bounds.max]);
+        if (host.dataset.owner === "previz" && host._previzTickSig === sig) {
+            for (const t of host.querySelectorAll(".kf-tick[data-frame]")) t.classList.toggle("cur", Number(t.dataset.frame) === cur);
+            return;
+        }
+        host.dataset.owner = "previz";
+        host._previzTickSig = sig;
         host.innerHTML = "";
         const doc = host.ownerDocument;
         for (const f of frames) {
@@ -1213,14 +1225,36 @@ export const PrevizMixin = {
             const tick = doc.createElement("div");
             tick.className = "kf-tick" + (f === cur ? " cur" : "");
             tick.style.left = `${((f - bounds.min) / span) * 100}%`;
+            tick.dataset.frame = String(f);
             tick.title = `Keyframe ${f} — click to go there, double-click to delete`;
             tick.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); this.setFrame(f); };
-            tick.ondblclick = (e) => {
-                e.preventDefault(); e.stopPropagation();
-                if (item) { S.removeKeyframe(item, f); this.previzChanged(); }
-            };
             host.appendChild(tick);
         }
+        // The double-click is the strip's: its first press goes to the frame, which draws
+        // the ticks again, so the second lands on a new tick and the tick's own handler
+        // never hears it.
+        host.ondblclick = (e) => {
+            if (host.dataset.owner !== "previz") return;
+            // The press and the release can land on different ticks (the strip was drawn
+            // again between them), so the event may come to the strip itself: the tick
+            // is then the one under the pointer.
+            let t = e.target && e.target.closest ? e.target.closest(".kf-tick[data-frame]") : null;
+            if (!t) {
+                let best = 5;
+                for (const c of host.querySelectorAll(".kf-tick[data-frame]")) {
+                    const r = c.getBoundingClientRect();
+                    const d = Math.abs((r.left + r.right) / 2 - e.clientX);
+                    if (d <= best) { best = d; t = c; }
+                }
+            }
+            if (!t) return;
+            e.preventDefault(); e.stopPropagation();
+            const sc = this.previzScene();
+            const sel = this.previzSelectedIds().map((id) => S.itemById(sc, id)).filter(Boolean);
+            if (!sel.length) return;
+            for (const it of sel) S.removeKeyframe(it, Number(t.dataset.frame));
+            this.previzChanged();
+        };
     },
 
     // ── Panel ────────────────────────────────────────────────────────────────

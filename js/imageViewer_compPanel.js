@@ -459,6 +459,7 @@ export const CompPanelMixin = {
             const tick = doc.createElement("div");
             tick.className = "kf-tick" + (f === cur ? " cur" : "");
             tick.style.left = `${((f - bounds.min) / span) * 100}%`;
+            tick.dataset.frame = String(f);
             tick.title = `Key at frame ${f} — click to go there · drag to retime · double-click to delete`;
             tick.onmousedown = (e) => this._cpTickDown(e, ed, f);
             tick.ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); ed.deleteKeysAt(f); this._cpKeyTicks(); };

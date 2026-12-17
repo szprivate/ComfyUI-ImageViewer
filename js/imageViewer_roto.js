@@ -440,6 +440,7 @@ export const RotoMixin = {
             const t = document.createElement("div");
             t.className = "kf-tick" + (f === cur ? " cur" : "");
             t.style.left = pct + "%";
+            t.dataset.frame = String(f);
             t.title = "Keyframe " + f + " — drag to retime · double-click to delete";
             t.onmousedown = (e) => this._rotoTickDown(e, layer, f);
             t.ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); this._rotoDeleteKeyAt(layer, f); };
