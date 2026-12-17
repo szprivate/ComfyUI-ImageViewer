@@ -225,6 +225,9 @@ const ACTION_DEFS = [
       enabled: _sel, run: (p) => p.previzBeginRename() },
     { key: "PrevizSelectAll", label: "Previz: Select All",            combo: { key: "a", ctrl: true },
       enabled: _hasItems, run: (p) => p.previzSelectAll() },
+    // Maya's Select > Hierarchy: no key of its own (bind one in Settings > Keybinding).
+    { key: "PrevizSelectHierarchy", label: "Previz: Select Hierarchy (the selection and everything under it)",
+      enabled: _sel, run: (p) => p.previzSelectHierarchy() },
     { key: "PrevizDuplicate", label: "Previz: Duplicate Selected",    combo: { key: "d", ctrl: true },
       enabled: _sel, run: (p) => p.previzDuplicate(p.previzSelectedIds()) },
     { key: "PrevizDelete",    label: "Previz: Delete Selected",       combo: { key: "Delete" },

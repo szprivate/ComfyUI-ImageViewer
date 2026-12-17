@@ -18,10 +18,27 @@ import { notice } from "./imageViewer_exportUI.js";
 import { DISPLAY_KINDS } from "./imageViewer_view3dTools.js";
 import { nextBackdrop } from "./imageViewer_view3dBackdrop.js";
 import { PREF, setPref } from "./imageViewer_settings.js";
+import { descendantIds } from "./imageViewer_outlinerData.js";
 
 export const PrevizHotkeysMixin = {
 
     // ── Selection ────────────────────────────────────────────────────────────
+
+    /**
+     * Select Hierarchy (Maya's): the selection and everything under it - children,
+     * their children - hidden ones too (Sebastian 2026-12-17, issue #371). The
+     * primary stays the one it was.
+     */
+    previzSelectHierarchy() {
+        const scene = this.previzScene();
+        const ids = this.previzSelectedIds();
+        if (!scene || !ids.length) return 0;
+        const all = [...ids];
+        const seen = new Set(ids);
+        for (const id of ids) for (const d of descendantIds(scene, id)) if (!seen.has(d)) { seen.add(d); all.push(d); }
+        this.previzSelectMany(all, "replace", { primary: this._previzSelection });
+        return all.length;
+    },
 
     /**
      * Select `ids` as a click or a box does. The primary (gizmo, Channel Box,

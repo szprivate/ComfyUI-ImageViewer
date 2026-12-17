@@ -1723,6 +1723,7 @@ export const PrevizMixin = {
         const count = `${ids.length} items`;
         this._previzOpenMenu([
             { label: "Rename", disabled: many, run: () => this.previzBeginRename(id, st) },
+            { label: "Select hierarchy", run: () => this.previzSelectHierarchy() },
             "-",
             { label: many ? `Group ${count}` : "Group", run: () => this.previzGroupSelection() },
             "-",

@@ -156,6 +156,8 @@ export const PrevizMenuBarMixin = {
             { label: "Redo", cmd: "PrevizRedo", disabled: !this.previzCanRedo(), title: "Nothing to redo", run: () => this.previzRedo() },
             "-",
             { label: "Select all", cmd: "PrevizSelectAll", run: () => this.previzSelectAll() },
+            { label: "Select hierarchy", cmd: "PrevizSelectHierarchy", disabled: none, title: why,
+              run: () => this.previzSelectHierarchy() },
             { label: "Rename", cmd: "PrevizRename", disabled: none || many, title: none ? why : "One item at a time.",
               run: () => this.previzBeginRename(ids[0]) },
             { label: many ? `Duplicate ${ids.length} items` : "Duplicate", cmd: "PrevizDuplicate", disabled: none, title: why,
@@ -359,6 +361,7 @@ export const PrevizMenuBarMixin = {
             { label: "Show / hide", cmd: "PrevizVisibility", run: () => this.previzToggleVisibility() },
             { label: "Frame selected", cmd: "FitView", run: () => (this.previzFKey ? this.previzFKey() : view.resetView()) },
             { label: "Solo selection", cmd: "View3DIsolate", run: () => this.previzIsolateToggle() },
+            { label: "Select hierarchy", cmd: "PrevizSelectHierarchy", run: () => this.previzSelectHierarchy() },
         ];
         const extra = [];
         if (kind === "camera" && !many) {
