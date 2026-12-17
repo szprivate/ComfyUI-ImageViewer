@@ -115,6 +115,77 @@ CHISEL_PUT_IN = """async () => {
            again: dlg.querySelector('.cw-cams .rd-btn').textContent, putInDisabled: dlg.querySelector('.cw-put-in').disabled };
 }"""
 
+# Show: Point cloud - the cameras' depth as one cloud in place of the box; a camera moved off the box is seen live
+# (its thumbnail goes empty, the cloud is made again), closing puts the box back (imageViewer_view3dChiselCloud.js).
+CHISEL_CLOUD_LIVE = """async () => {
+  const P = window.__panel;
+  const view = P._modelView();
+  const dlg = P.container.querySelector('.atlas-chisel-world');
+  const sel = dlg.querySelector('.cw-show');
+  sel.value = 'cloud'; sel.dispatchEvent(new Event('change'));
+  const first = view.chiselCloudState();
+  const legend = dlg.querySelector('.cw-legend').textContent;
+  // a box mesh is off the view's layers while the cloud stands in for it (and back on when it goes)
+  view.requestRender(); await new Promise((r) => setTimeout(r, 200));
+  const sc = P.previzScene();
+  const box = sc.items.find((it) => it.kind === 'box' || it.shape === 'box' || /box/i.test(it.name || ''));
+  const boxMesh = []; view._entries.get(box.id).root.traverse((o) => { if (o.isMesh) boxMesh.push(o); });
+  const hiddenLayer = boxMesh.length && boxMesh.every((o) => o.layers.mask === (1 << 28));
+  // one of the placed cameras turned away from the box
+  const cam = sc.items.find((it) => it.kind === 'camera' && it.name.startsWith('Chisel cam 3'));
+  cam.position = [cam.position[0] + 500, cam.position[1] + 500, cam.position[2]];
+  await P.previzChanged({ reload: true });
+  view.requestRender();
+  let empty = 0;
+  for (let i = 0; i < 80; i++) {
+    empty = dlg.querySelectorAll('.cw-view.empty').length;
+    if (empty === 1) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const after = view.chiselCloudState();
+  dlg.querySelector('.rd-x').click();
+  view.requestRender(); await new Promise((r) => setTimeout(r, 200));
+  const back = boxMesh.every((o) => o.layers.mask !== (1 << 28));
+  return { first, legend, hiddenLayer, empty, after, closed: view.chiselCloudState(), back,
+           kept: JSON.parse(localStorage.getItem('imageviewer.viewer.chiselWorldRing')).show };
+}"""
+
+# The 3D view's background: grey (ComfyUI's colour), black, a gradient; a world's own sky still wins.
+BACKDROP = """async () => {
+  const P = window.__panel;
+  const { app } = await import('/scripts/app.js');
+  app.graph.nodes = app.graph.nodes || []; app.graph.links = app.graph.links || {};
+  P.setViewerToggleState(true);
+  await P.spaceOpen('3d');
+  await P.previzAddPrimitive('box');
+  const view = P._modelView();
+  const { THREE } = view.libs;
+  const frame = async () => { view.requestRender(); await new Promise((r) => setTimeout(r, 150)); };
+  const out = {};
+  await frame();
+  out.grey = [view.backdrop(), view.renderer.getClearColor(new THREE.Color()).getHexString(), view.scene.background];
+  view.setBackdrop('black'); await frame();
+  out.black = [view.renderer.getClearColor(new THREE.Color()).getHexString(), view.scene.background];
+  view.setBackdrop('gradient'); await frame();
+  out.gradient = !!(view.scene.background && view.scene.background.userData.imageViewerBackdrop);
+  const sky = new THREE.Color(0x123456);
+  view.scene.background = sky; await frame();
+  out.skyKept = view.scene.background === sky;
+  view.scene.background = null; await frame();
+  out.gradientBack = !!(view.scene.background && view.scene.background.userData.imageViewerBackdrop);
+  // a transparent render goes without it
+  view.beginRender({ background: 'transparent' });
+  out.inTransparentRender = view.scene.background;
+  view.endRender();
+  out.afterRender = !!(view.scene.background && view.scene.background.userData.imageViewerBackdrop);
+  const entries = P._previzViewMenuEntries();
+  const bg = entries.find((e) => e && e.label === 'Background');
+  out.menu = bg ? bg.sub.map((e) => e.label) : null;
+  bg.sub[0].run(); await frame();
+  out.menuGrey = [view.backdrop(), view.scene.background];
+  return out;
+}"""
+
 # An Atlas world stand-in: a textured quad (an OBJ with uvs, its picture half red, half blue) loaded as a model,
 # then its views and its point cloud (imageViewer_atlas3d.js).
 ATLAS_SHOW = """async () => {
@@ -293,6 +364,53 @@ class ChiselDepthTests(unittest.TestCase):
         self.assertTrue(put["putInDisabled"])
         for a, b in zip(put["read"][0], st["before"]):
             self.assertAlmostEqual(a, b, places=4, msg="the first placed camera stands where the view was")
+        self.assertEqual(errors, [])
+
+    def test_the_cameras_point_cloud_stands_in_for_the_blockout_and_follows_the_cameras_live(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            st = pg.evaluate(CHISEL_WORLD)
+            self.assertNotIn("error", st)
+            put = pg.evaluate(CHISEL_PUT_IN)
+            self.assertEqual(put["empty"], 0)
+            cl = pg.evaluate(CHISEL_CLOUD_LIVE)
+        finally:
+            pg.close()
+        self.assertGreater(cl["first"]["points"], 100, cl)
+        self.assertTrue(cl["first"]["hidesSolids"])
+        self.assertIn("seen by 1 camera", cl["legend"])
+        self.assertTrue(cl["hiddenLayer"], "the box is off the view while the cloud shows")
+        self.assertEqual(cl["empty"], 1, "the camera turned away is seen without pressing anything")
+        self.assertGreater(cl["after"]["points"], 0)
+        self.assertEqual(cl["closed"], {"points": 0, "hidesSolids": False})
+        self.assertTrue(cl["back"], "closing the dialog shows the box again")
+        self.assertEqual(cl["kept"], "cloud")
+        self.assertEqual(errors, [])
+
+    def test_the_background_is_grey_black_or_a_gradient(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container", timeout=20000)
+            bg = pg.evaluate(BACKDROP)
+        finally:
+            pg.close()
+        self.assertEqual(bg["grey"][0], "grey")
+        self.assertIsNone(bg["grey"][2])
+        self.assertEqual(bg["black"], ["000000", None])
+        self.assertTrue(bg["gradient"])
+        self.assertTrue(bg["skyKept"], "a world's own background is left alone")
+        self.assertTrue(bg["gradientBack"])
+        self.assertIsNone(bg["inTransparentRender"])
+        self.assertTrue(bg["afterRender"])
+        self.assertEqual(len(bg["menu"]), 3)
+        self.assertEqual(bg["menuGrey"], ["grey", None])
         self.assertEqual(errors, [])
 
     def test_an_atlas_world_shows_its_views_and_as_a_point_cloud(self):

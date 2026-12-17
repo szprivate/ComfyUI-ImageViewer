@@ -1601,6 +1601,8 @@ textarea.param-input {
 .cw-view.empty .cw-depth { opacity: 0.35; border-style: dashed; }
 .cw-view-label { font-size: 10px; color: #999; }
 .cw-seen.warn { color: #e0a040; }
+.atlas-chisel-world-box .cw-show-row { flex-wrap: wrap; gap: 6px; }
+.cw-legend { opacity: 0.85; }
 .cw-prompt { width: 100%; box-sizing: border-box; margin: 6px 0; }
 .cw-voxel { width: 110px; accent-color: #f60; }
 .cw-seed { width: 72px; }

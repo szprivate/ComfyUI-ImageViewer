@@ -54,6 +54,7 @@ export const PREF = {
     annotTextSize:  P + "Annotate.TextSize",
     grid3d:         P + "3D.Grid",
     material3d:     P + "3D.Material",
+    background3d:   P + "3D.Background",
     sceneFps:       P + "Previz.FPS",
     sceneLength:    P + "Previz.Length",
     cameraRes:      P + "Previz.CameraResolution",
@@ -410,6 +411,13 @@ function defs() {
             tooltip: "How a 3D tab opens. The 3D toolbar still switches it.",
             sortOrder: 490,
         },
+        {
+            id: PREF.background3d, category: sec("3D", "Background"),
+            name: "Background", type: "combo", defaultValue: "grey",
+            options: opts([["grey", "Grey"], ["black", "Black"], ["gradient", "Gradient"]]),
+            tooltip: "What the 3D view is drawn over. Grey is ComfyUI's own 3D background colour. A world's sky still shows over it. Also in the 3D View menu.",
+            sortOrder: 485, onChange: panelApply(PREF.background3d),
+        },
         // ── Previz ──
         {
             id: PREF.sceneFps, category: sec("Previz", "FPS"),
@@ -655,6 +663,12 @@ export const PrefsMixin = {
                 return this._themeApply();
             case PREF.colourScope:
                 return this._themeSync();
+            case PREF.background3d: {
+                // The 3D view, if one is up (a new one reads the setting itself).
+                const v = this._model3d;
+                if (v && v.setBackdrop) v.setBackdrop(value);
+                return;
+            }
             case PREF.fps:
                 // A video or a previz shot has its own rate; it is the image
                 // sequences' default that changed.

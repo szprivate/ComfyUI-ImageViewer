@@ -318,7 +318,10 @@ export const View3DPathTraceMixin = {
             scene.environment = this._ptDefaultEnv();
             scene.environmentIntensity = Math.max(0.15, Math.min(2, ambient.intensity * 0.5));
         }
-        if (!bg && !transparent) {
+        // The viewer's gradient backdrop is a screen picture, not a sky: the rays see the plain colour under it.
+        const own = this._backdropIsOwn && this._backdropIsOwn(bg);
+        if (own) scene.background = null;
+        if ((!bg || own) && !transparent) {
             const c = this.renderer.getClearColor(new THREE.Color());
             if (this.renderer.getClearAlpha() > 0) scene.background = c;
         }

@@ -33,6 +33,8 @@ import { Rig3DMixin } from "./imageViewer_rig3d.js";
 import { Rig3DExtrasMixin } from "./imageViewer_rig3dExtras.js";
 import { View3DToolsMixin } from "./imageViewer_view3dTools.js";
 import { View3DIsolateMixin } from "./imageViewer_view3dIsolate.js";
+import { View3DBackdropMixin } from "./imageViewer_view3dBackdrop.js";
+import { View3DChiselCloudMixin } from "./imageViewer_view3dChiselCloud.js";
 import { View3DPanesMixin, PANE_LAYOUTS } from "./imageViewer_view3dPanes.js";
 import { View3DGridMixin } from "./imageViewer_view3dGrid.js";
 import { View3DUsdMixin } from "./imageViewer_view3dUsd.js";
@@ -191,6 +193,7 @@ export class Model3DView {
         // Settings → ComfyUI Image Viewer; the grid can follow ComfyUI's own 3D setting.
         // A setting kept from before the five modes reads as the nearest one (Normal -> Standard ...).
         this.materialMode = cleanShading(pref(PREF.material3d));
+        this._backdrop = pref(PREF.background3d);          // grey / black / gradient (imageViewer_view3dBackdrop.js)
         const grid = pref(PREF.grid3d);
         this.showGrid = grid === "on" ? true : grid === "off" ? false
             : !!setting("Comfy.Load3D.ShowGrid", true);
@@ -546,6 +549,8 @@ export class Model3DView {
         renderer.toneMappingExposure = this.exposure;
         const bg = String(setting("Comfy.Load3D.BackgroundColor", "282828")).replace(/^#/, "");
         renderer.setClearColor(new THREE.Color("#" + bg));
+        this._backdropGrey = bg;           // "Grey" is ComfyUI's own colour; black / gradient: _backdropSync
+        this._backdropClear = null;
         this.renderer = renderer;
         this.canvas = canvas;
         canvas.style.filter = this.channelFilter;
@@ -1103,6 +1108,7 @@ export class Model3DView {
         this._ptMore = false;
         // The studio lights, the shadow map and shadow casters follow the scene's own lights (imageViewer_world3d.js).
         if (this._lightsFrame) this._lightsFrame();
+        this._backdropSync();
         if (!this._paneRenderAll()) {
             const cam = this.activeCameraObject();
             this._dispApply(cam);
@@ -3090,6 +3096,12 @@ export class Model3DView {
             const look = cleanShading(opts.shading, this.materialMode, { render: true });
             if (look !== this.materialMode) this.setMaterialMode(look);
         }
+        // The gradient backdrop is the viewer's background: a transparent or coloured render goes without it.
+        if ((opts.background === "transparent" || (opts.background === "color" && opts.color))
+            && this._backdropIsOwn(this.scene.background)) {
+            keep(this.scene, "background");
+            this.scene.background = null;
+        }
         if (opts.background === "transparent") this.renderer.setClearColor(r.clear, 0);
         else if (opts.background === "color" && opts.color) this.renderer.setClearColor(new THREE.Color(opts.color), 1);
         this._renderHideOverlays();
@@ -3114,6 +3126,7 @@ export class Model3DView {
         hide(this._meGroup);            // the mesh edit mode's points, edges and faces
         hide(this._tbRing);
         hide(this._msGroup);            // measurements are a tool
+        hide(this._cwPoints);           // the world dialog's point cloud is a preview
         for (const box of (this._alsoBoxes || new Map()).values()) hide(box);
         for (const j of (this._joints || new Map()).values()) hide(j.group);
         // An Atlas world's views are there to see where its pictures were taken, never in a picture.
@@ -3347,6 +3360,8 @@ Object.assign(Model3DView.prototype, Rig3DMixin);
 Object.assign(Model3DView.prototype, Rig3DExtrasMixin);
 Object.assign(Model3DView.prototype, View3DToolsMixin);
 Object.assign(Model3DView.prototype, View3DIsolateMixin);
+Object.assign(Model3DView.prototype, View3DBackdropMixin);
+Object.assign(Model3DView.prototype, View3DChiselCloudMixin);
 Object.assign(Model3DView.prototype, View3DAltDupMixin);
 Object.assign(Model3DView.prototype, View3DPanesMixin);
 Object.assign(Model3DView.prototype, View3DGridMixin);

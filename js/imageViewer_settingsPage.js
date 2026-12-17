@@ -31,7 +31,7 @@ export const LAYOUT = [
     { key: "annotate", title: "Annotate", family: "checks",
       rows: ["annotColor", "annotSize", "annotTextSize"] },
     { key: "3d", title: "3D space and previz", family: "models",
-      rows: ["grid3d", "material3d", "sceneFps", "sceneLength", "cameraRes"],
+      rows: ["grid3d", "material3d", "background3d", "sceneFps", "sceneLength", "cameraRes"],
       sub: { title: "Render defaults", rows: ["renderFormat", "renderQuality", "renderScale", "renderAA", "renderBg", "renderColor"],
              note: "For a shot that has never been rendered. A shot keeps what its render dialog last used." } },
     { key: "paint", title: "Paint: Generate workflows", family: "models",
