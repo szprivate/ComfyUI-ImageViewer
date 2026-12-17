@@ -264,7 +264,7 @@ export const PrevizMenuBarMixin = {
             { label: tick(view.showGrid, "Grid"), cmd: "View3DGrid", run: () => view.setGrid(!view.showGrid) },
             { label: "Grid options…", title: "Size, spacing and major lines of the grid",
               disabled: !view.toggleGridMenu, run: () => view.toggleGridMenu(true) },
-            { label: "Background", title: "What the view is drawn over (also Settings → ComfyUI Image Viewer → 3D)",
+            { label: "Background", cmd: "View3DBackground", title: "What the view is drawn over (also Settings → ComfyUI Image Viewer → 3D)",
               disabled: !view.setBackdrop, sub: BACKDROPS.map(([v, l]) => ({
                   label: tick(view.backdrop && view.backdrop() === v, l),
                   run: () => { view.setBackdrop(v); setPref(PREF.background3d, v); } })) },

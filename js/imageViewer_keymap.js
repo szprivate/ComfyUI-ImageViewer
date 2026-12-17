@@ -47,10 +47,22 @@ export function comboKey(combo) {
     return `${String(combo.key).toUpperCase()}:${!!combo.ctrl}:${!!combo.alt}:${!!combo.shift}`;
 }
 
-/** Same, for a live KeyboardEvent. Meta counts as Ctrl, as it does in ComfyUI. */
+/** Same, for a live KeyboardEvent. Meta counts as Ctrl, as it does in ComfyUI.
+ *  A Mac's Option turns a letter into another character (Option+B is "∫"), so
+ *  with Alt alone and a character that is not plain ASCII the letter key itself
+ *  (`code` KeyB) is read; AltGr (Ctrl+Alt) and ASCII results are left alone. */
 export function comboKeyFromEvent(ev) {
     if (!ev || !ev.key) return "";
-    return comboKey({ key: ev.key, ctrl: ev.ctrlKey || ev.metaKey, alt: ev.altKey, shift: ev.shiftKey });
+    return comboKey({ key: eventKey(ev), ctrl: ev.ctrlKey || ev.metaKey, alt: ev.altKey, shift: ev.shiftKey });
+}
+
+export function eventKey(ev) {
+    const k = ev.key;
+    if (ev.altKey && !ev.ctrlKey && !ev.metaKey && typeof k === "string" && k.length === 1
+        && k.charCodeAt(0) > 127 && /^Key[A-Z]$/.test(ev.code || "")) {
+        return ev.code.slice(3).toLowerCase();
+    }
+    return k;
 }
 
 export function comboLabel(combo) {
@@ -313,6 +325,8 @@ const ACTION_DEFS = [
       enabled: _previz, run: (p) => p.previzSetMaterialMode("pathtraced") },
     { key: "View3DIsolate",   label: "3D View: Solo Selection", combo: { key: "1", ctrl: true },
       enabled: _previz, run: (p) => p.previzIsolateToggle() },
+    { key: "View3DBackground", label: "3D View: Next Background (grey, black, gradient)", combo: { key: "b", alt: true },
+      enabled: _previz, run: (p) => p.previzCycleBackdrop() },
     { key: "View3DCycleLook", label: "3D View: Cycle Shading",
       enabled: _previz, run: (p) => p.previzCycleMaterialMode() },
     { key: "View3DGrid",      label: "3D View: Show / Hide Grid",

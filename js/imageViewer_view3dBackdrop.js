@@ -14,6 +14,12 @@ export const BACKDROPS = [["grey", "Grey"], ["black", "Black"], ["gradient", "Gr
 export const GRADIENT_TOP = "#62676e";
 export const GRADIENT_BOTTOM = "#16171a";
 
+/** The background after `kind` in BACKDROPS, round again after the last (Alt+B). */
+export function nextBackdrop(kind) {
+    const i = BACKDROPS.findIndex(([v]) => v === cleanBackdrop(kind));
+    return BACKDROPS[(i + 1) % BACKDROPS.length][0];
+}
+
 /** A kept value as one of BACKDROPS (anything else is grey). */
 export function cleanBackdrop(v) {
     const s = String(v || "").toLowerCase();

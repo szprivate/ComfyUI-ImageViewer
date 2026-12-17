@@ -80,5 +80,25 @@ class IsolateTests(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
 
+    def test_alt_b_goes_through_the_backgrounds(self):
+        pg = self._page()
+        try:
+            got = []
+            for _ in range(3):
+                self._hover_canvas(pg, 0.5, 0.9)
+                pg.keyboard.press("Alt+b")
+                pg.wait_for_timeout(100)
+                got.append(pg.evaluate("() => window.__panel._modelView().backdrop()"))
+            # A Mac's Option+B arrives as "∫"; the letter key counts.
+            self._hover_canvas(pg, 0.5, 0.9)
+            pg.evaluate("""() => window.dispatchEvent(new KeyboardEvent('keydown',
+                {key: '\u222b', code: 'KeyB', altKey: true, bubbles: true}))""")
+            pg.wait_for_timeout(100)
+            got.append(pg.evaluate("() => window.__panel._modelView().backdrop()"))
+        finally:
+            pg.close()
+        self.assertEqual(got, ["black", "gradient", "grey", "black"])
+
+
 if __name__ == "__main__":
     unittest.main()

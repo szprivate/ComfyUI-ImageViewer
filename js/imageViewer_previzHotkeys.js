@@ -9,12 +9,15 @@
 //           in the Channel Box (all of them when none is); Shift+W / E / R as before
 //   K       held, with the left button dragged in the view: scrub the timeline
 //   Shift+1 .. Shift+0   the Display menu's kinds on / off (0 is the tenth)
+//   Alt+B   the view's background: grey, black, gradient, round again
 //
 // Clicks and boxes in the view come through previzSelectMany with Maya's
 // modifiers: plain replaces, Shift toggles, Ctrl takes out, Ctrl+Shift adds.
 import * as S from "./imageViewer_scene3d.js";
 import { notice } from "./imageViewer_exportUI.js";
 import { DISPLAY_KINDS } from "./imageViewer_view3dTools.js";
+import { nextBackdrop } from "./imageViewer_view3dBackdrop.js";
+import { PREF, setPref } from "./imageViewer_settings.js";
 
 export const PrevizHotkeysMixin = {
 
@@ -151,6 +154,18 @@ export const PrevizHotkeysMixin = {
         const ids = this.previzSelectedIds ? this.previzSelectedIds() : [];
         if (!ids.length) { notice("info", "Nothing selected", "Select what to solo first."); return; }
         view.setIsolate(ids);
+    },
+
+    /**
+     * Alt+B: the view's background goes on to the next of grey, black and
+     * gradient (and round again); kept like the setting it is.
+     */
+    previzCycleBackdrop() {
+        const view = this._model3d;
+        if (!view || !view.setBackdrop) return;
+        const next = nextBackdrop(view.backdrop());
+        view.setBackdrop(next);
+        setPref(PREF.background3d, next);
     },
 
     previzToggleDisplay(kind, on) {
