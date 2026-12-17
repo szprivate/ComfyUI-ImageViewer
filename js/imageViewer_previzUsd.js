@@ -27,6 +27,12 @@ import { notice } from "./imageViewer_exportUI.js";
 
 const TREE_TTL_MS = 30000;
 
+/** The Atlas view a node of a world's mesh was made from ("view_003" -> "3"), or "". */
+function atlasViewOf(prim) {
+    const m = /^view_0*(\d+)$/.exec((prim && prim.name) || "");
+    return m ? m[1] : "";
+}
+
 export const PrevizUsdMixin = {
     // ── what is inside a model ───────────────────────────────────────────────
 
@@ -248,6 +254,7 @@ export const PrevizUsdMixin = {
         const model = part && S.itemById(scene, part.model);
         if (!model) return false;
         if (part.kind === "skeleton") return this.previzDeleteSkeleton(model.id);
+        if (part.kind === "atlasview") return this.previzAtlasSetViewsHidden(model, [part.rel], true);
         if (part.kind === "bone") {
             notice("info", "A single bone cannot be deleted", "Select the Skeleton row to delete the whole skeleton.");
             return false;
@@ -374,6 +381,8 @@ export const PrevizUsdMixin = {
      */
     _previzContentsRows(model, depth, doc, scene, list, needle = "") {
         if (U.isUnloaded(model)) return;
+        // An Atlas world's views (its cameras) come first (imageViewer_previzAtlasViews.js).
+        if (this._previzAtlasViewRows) this._previzAtlasViewRows(model, depth, doc, scene, list, needle);
         const usd = U.isUsdSrc(model.src) && !!model.src.path;
         const open = this._previzContentsOpen || (this._previzContentsOpen = new Set());
         const closed = this._previzContentsClosed || (this._previzContentsClosed = new Set());
@@ -450,9 +459,14 @@ export const PrevizUsdMixin = {
                 row.querySelector(".previz-name").title += `\nTaken out as the object "${taken.name}"`;
             } else if (deleted) {
                 row.title = "Deleted inside the model (right-click: Restore)";
+            } else if (!usd && atlasViewOf(p)) {
+                // An Atlas world's mesh is a piece per view (view_003 ...): the piece leads to its view's row.
+                const vid = atlasViewOf(p);
+                row.title = `The surface made from Atlas view ${vid}'s depth. Double-click to pick that view`;
+                row.ondblclick = (e) => { e.stopPropagation(); this.previzAtlasPickView(model, vid); };
             } else {
-                row.title = why || "Double-click to make it an object of its own";
-                row.ondblclick = (e) => { e.stopPropagation(); if (!why) this.previzUsdTakeOut(model.id, p.rel); };
+                row.title = why || (usd ? "Double-click to make it an object of its own" : "");
+                if (usd) row.ondblclick = (e) => { e.stopPropagation(); if (!why) this.previzUsdTakeOut(model.id, p.rel); };
             }
             row.oncontextmenu = (e) => {
                 e.preventDefault();
@@ -465,7 +479,11 @@ export const PrevizUsdMixin = {
                       run: () => this.previzRestoreInside(model.id, { rels: [p.rel] }) },
                     { label: `Select ${model.name}`, run: () => this.previzSelect(model.id) },
                 ] : [
-                    { label: "Make it an object", disabled: !!why, title: why || "Selectable, movable and shadeable on its own; the model hides it",
+                    ...(!usd && atlasViewOf(p) ? [{ label: `Pick Atlas view ${atlasViewOf(p)}`,
+                                                    run: () => this.previzAtlasPickView(model, atlasViewOf(p)) },
+                                                  { label: `Look through Atlas view ${atlasViewOf(p)}`,
+                                                    run: () => this.previzAtlasLookThroughView(model, atlasViewOf(p)) }] : []),
+                    { label: "Make it an object", disabled: !!why || !usd, title: why || "Selectable, movable and shadeable on its own; the model hides it",
                       run: () => this.previzUsdTakeOut(model.id, p.rel) },
                     { label: "Delete", title: "Delete it inside the model (Delete); an override in the scene, the file is not changed",
                       run: () => this.previzDeletePart({ model: model.id, kind: "prim", rel: p.rel }) },

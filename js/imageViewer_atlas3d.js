@@ -14,6 +14,7 @@
 // Clean-room: written from how the Viewfinder looks, no code of World Labs'.
 
 const VIEW_COLOR = 0xffa040;
+const VIEW_PICKED = 0xffffff;       // the view picked in the Outliner
 const MAX_TEX_SIDE = 1024;          // the picture read back for the point colours
 
 const noRaycast = () => {};
@@ -37,6 +38,24 @@ export const Atlas3DMixin = {
         return { count: st.group.children.length, shown: st.group.visible, ids: st.group.children.map((c) => c.userData.atlasViewId) };
     },
 
+    /** The view picked in the Outliner (its frustum drawn white), or none. */
+    atlasPickView(itemId, viewId) {
+        this._atlasPicked = itemId && viewId != null ? { item: itemId, id: String(viewId) } : null;
+        if (this._atlasViewsShown) for (const [id, st] of this._atlasViewsShown) this._atlasTint(id, st);
+        this.requestRender();
+    },
+
+    _atlasTint(itemId, st) {
+        if (!st || !st.group) return;
+        const p = this._atlasPicked;
+        for (const one of st.group.children) {
+            const on = !!p && p.item === itemId && p.id === String(one.userData.atlasViewId);
+            for (const o of one.children) {
+                if (o.isLineSegments && o.material && o.material.color) o.material.color.setHex(on ? VIEW_PICKED : VIEW_COLOR);
+            }
+        }
+    },
+
     /** Called at the end of every applyFrame: views and points follow the items' settings. */
     _atlasSync() {
         const { THREE } = this.libs || {};
@@ -47,7 +66,9 @@ export const Atlas3DMixin = {
             if (!item || item.kind !== "model") continue;
             this._atlasSyncPoints(entry, item.atlasPoints === true);
             const data = this._atlasViewData && this._atlasViewData.get(id);
-            this._atlasSyncViews(entry, data && item.atlasViews !== false && entry.object ? data : null);
+            const hidden = new Set(item.atlasHiddenViews || []);
+            const shown = data && hidden.size ? data.filter((v) => !hidden.has(String(v.id))) : data;
+            this._atlasSyncViews(entry, shown && item.atlasViews !== false && entry.object ? shown : null);
         }
         for (const [id, st] of this._atlasViewsShown) {
             if (!this._entries.has(id)) { this._atlasDropViews(st); this._atlasViewsShown.delete(id); }
@@ -101,6 +122,7 @@ export const Atlas3DMixin = {
         st.object = entry.object;
         st.group = this._atlasBuildViews(entry, views);
         this._bodyOf(entry).add(st.group);
+        this._atlasTint(entry.item.id, st);
     },
 
     _atlasBuildViews(entry, views) {
