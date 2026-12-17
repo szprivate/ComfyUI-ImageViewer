@@ -62,6 +62,25 @@ class CurveKeyAxesTests(base.CurveMultiSelectTests):
         self.assertEqual(len(st3["dots"]), 7)
         self.assertEqual(undo[2].get("skip"), None, "one undo step brings Y back")
 
+    def test_a_flat_handle_on_one_curve_then_another_type_keeps_the_view_going(self):
+        """Sebastian 2026-12-17: switching tangent types blacked the viewer out and changed nothing
+        (a flat handle on X alone left holes in the key's handles, and reading it recursed without end)."""
+        pg = self._page()
+        try:
+            for m in ["flat", "auto", "linear", "smooth"]:
+                st = pg.evaluate(STATE)
+                a = self._dot(st, 0, 10)
+                pg.mouse.click(a["x"], a["y"])
+                pg.locator(f".curves-tan[data-tangent='{m}']").first.click()
+                pg.wait_for_timeout(100)
+            mid = pg.evaluate(STATE)["keys"][1]
+            pos = pg.evaluate("() => { const P = window.__panel; P.setFrame(5); return P.previzSelectedItem() && 1; }")
+        finally:
+            pg.close()
+        self.assertEqual(self.errors, [])
+        self.assertIsNone(mid.get("axEase"), "Smooth on X matches the key's own ease again")
+        self.assertEqual(pos, 1)
+
     def test_the_parameter_curves_panel_has_the_tangent_buttons_too(self):
         pg = self._page()
         try:

@@ -76,3 +76,15 @@ test("a scene keeps keys holding part of their axes", () => {
     assert.deepEqual(keys[0].axEase, [null, "hold", null]);
     near(S.valueAt(back.items.find((i) => i.id === it.id), "rotation", 5), [0, 0, 0]);
 });
+
+test("a flat handle on one curve of a key is read without recursing (the view went black)", () => {
+    const it = { id: "a", kind: "box", tracks: { position: [
+        { f: 0, v: [0, 0, 0], ease: "smooth" }, { f: 10, v: [1, 2, -1], ease: "smooth" }, { f: 20, v: [3, 1, 0], ease: "smooth" }] } };
+    S.setTangent(it, "position", 10, 0, 0, { side: "out" });
+    S.setTrack(it, "position", S.setKeyAxesEase(S.track(it, "position"), 10, [1], "auto", "position"));
+    for (let f = 0; f <= 20; f += 2.5) {
+        const v = S.valueAt(it, "position", f);
+        assert.ok(v.every(Number.isFinite), `finite at ${f}`);
+    }
+    assert.deepEqual(S.valueAt(it, "position", 10), [1, 2, -1]);
+});

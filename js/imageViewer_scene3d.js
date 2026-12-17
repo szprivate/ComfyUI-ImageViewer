@@ -847,7 +847,12 @@ export function axisKeys(keys, axis) {
         delete c.axEase;
         c.ease = keyAxisEase(k, axis);
         for (const side of ["ti", "to"]) {
-            if (Array.isArray(k[side]) && (k[side][axis] === null || k[side][axis] === undefined)) delete c[side];
+            if (!Array.isArray(k[side])) continue;
+            const t = k[side][axis];
+            // This axis's handle only, on every place: a hole left for another axis made the copy
+            // look split again, and reading it recursed without end (the view went black).
+            if (t === null || t === undefined) delete c[side];
+            else c[side] = k[side].map(() => t);
         }
         out.push(c);
     }
