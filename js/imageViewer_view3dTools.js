@@ -20,6 +20,7 @@
 
 // Layer per kind. 0 is everything else (the grid, the gizmo, the lights).
 import { isPickable } from "./imageViewer_sceneLayers.js";
+import * as MD from "./imageViewer_meshData.js";
 
 export const DISPLAY_KINDS = [
     { key: "polygons",    label: "Polygons",     layer: 1 },
@@ -347,7 +348,39 @@ export const View3DToolsMixin = {
             box.expandByObject(entry.root);
             if (box.equals(before)) box.expandByPoint(entry.root.getWorldPosition(v));
         }
-        if (box.isEmpty()) return false;
+        return this.frameBox(box);
+    },
+
+    /**
+     * F while a mesh is edited: frame the selected vertices / edges / faces,
+     * or the whole mesh being edited when none are selected. False when no
+     * mesh is being edited (the caller frames the selection instead).
+     */
+    frameMeshSelection() {
+        const me = this._me;
+        if (!me || !this.libs) return false;
+        const { THREE } = this.libs;
+        const host = this._meHost ? this._meHost() : null;
+        const verts = host && me.work && me.sel.size ? MD.selVertices(me.work, me.mode, [...me.sel]) : null;
+        if (!verts || !verts.size) return this.frameItems([me.id]);
+        host.updateMatrixWorld(true);
+        const box = new THREE.Box3();
+        const v = new THREE.Vector3();
+        for (const i of verts) box.expandByPoint(v.set(...me.work.v[i]).applyMatrix4(host.matrixWorld));
+        // A single vertex (or a tiny face) still gets a little room round it.
+        const size = box.getSize(new THREE.Vector3()).length();
+        if (size < 1e-6) {
+            const whole = new THREE.Box3().setFromObject(host);
+            const pad = Math.max(whole.isEmpty() ? 0.1 : whole.getSize(new THREE.Vector3()).length() * 0.05, 1e-3);
+            box.expandByScalar(pad);
+        }
+        return this.frameBox(box);
+    },
+
+    /** Frame a world-space box in the active pane, keeping the view direction. */
+    frameBox(box) {
+        if (!this.libs || !this.controls || !box || box.isEmpty()) return false;
+        const { THREE } = this.libs;
         if (this._paneOrthoActive()) return this._paneFrameOrtho(box);
         const center = box.getCenter(new THREE.Vector3());
         const sphere = box.getBoundingSphere(new THREE.Sphere());
