@@ -17,6 +17,7 @@ import {
     referenceSettings, walkSettings, worldInfo, inClearArea, lightSettings, studioLightsOn,
 } from "./imageViewer_worldData.js";
 import { FLY_SPEED, flyDelta, flyWheel, flyStatus } from "./imageViewer_atlasRender.js";
+import { defaultViewCamera } from "./imageViewer_scene3d.js";
 import { decodePaint, paintAt, paintedSpots } from "./imageViewer_scatterPaint.js";
 import { decodeSculpt, decodeLayerPaint, layerAt, mixLayers } from "./imageViewer_terrainSculpt.js";
 import { CLAY_FILL } from "./imageViewer_clayMatcap.js";
@@ -1499,21 +1500,29 @@ export const WorldViewMixin = {
         this.doc.removeEventListener("pointerlockchange", W.onLock);
         if (this.doc.pointerLockElement) { try { this.doc.exitPointerLock(); } catch (e) {} }
         this._walk = null;
-        // Leave the orbit camera where the walk ended, looking where you looked.
+        // The view stays where the walk (or the flight) ended, looking where you looked (Sebastian 2026-12-17:
+        // leaving the walk used to put the perspective view back where it was). The perspective view draws
+        // through its default camera, so that camera is moved there; a shot camera looked through before
+        // the walk is left as it was and no longer looked through.
         const { THREE } = this.libs;
         const cam = this.camera;
+        cam.updateMatrixWorld(true);
         const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
-        if (this.controls) {
-            this.controls.target.copy(cam.position).addScaledVector(fwd, 10);
-            this.controls.enabled = true;
-            this.controls.update();
+        const target = cam.position.clone().addScaledVector(fwd, 10);
+        if (this.scene3d) {
+            const def = defaultViewCamera(this.scene3d, "persp");
+            this.scene3d.activeCamera = def && W.prev.active === def.id ? def.id : null;
         }
-        // Walking gives the lens and the shot camera back. Flying keeps both: the free camera stays where
-        // it flew to, with the lens it started with, so "Render with Atlas" paints what is on screen.
+        this._walkKeepPose(cam, target);
         if (!W.fly) {
             cam.fov = 35;
             cam.updateProjectionMatrix();
-            if (this.scene3d && W.prev.active) this.scene3d.activeCamera = W.prev.active;
+        }
+        if (this.controls) {
+            this.controls.enabled = true;
+            const through = this._perspCameraObject();
+            if (through !== cam && this._bindControls) this._bindControls(through, target);
+            else { this.controls.target.copy(target); this.controls.update(); }
         }
         if (this.gizmo) this.gizmo.enabled = true;
         this.root && this.root.classList.remove("walking");
@@ -1522,6 +1531,29 @@ export const WorldViewMixin = {
         this._syncSelection && this._syncSelection();
         if (this.hooks.onWalkChange) this.hooks.onWalkChange(false);
         this.requestRender();
+    },
+
+    /**
+     * Put the scene camera the perspective view draws through (its default camera) where the free camera
+     * ended the walk, and tell the scene. Nothing to do when the view draws through the free camera.
+     */
+    _walkKeepPose(cam, target) {
+        const id = this._mainThroughId ? this._mainThroughId() : null;
+        const entry = id ? this._entries.get(id) : null;
+        const obj = entry && entry.camera;
+        if (!obj || obj === cam) return;
+        const { THREE } = this.libs;
+        const m = cam.matrixWorld.clone();
+        if (obj.parent) {
+            obj.parent.updateMatrixWorld(true);
+            m.premultiply(obj.parent.matrixWorld.clone().invert());
+        }
+        m.decompose(obj.position, obj.quaternion, new THREE.Vector3());
+        obj.updateMatrixWorld(true);
+        if (!this.hooks.onCameraMoved) return;
+        const t = this.readTransform(cam, entry.item);
+        if (entry.aimTarget) t.aimTarget = target.toArray();
+        this.hooks.onCameraMoved(id, t);
     },
 
     walkToggle() {

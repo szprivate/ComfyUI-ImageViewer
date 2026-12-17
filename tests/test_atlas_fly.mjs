@@ -120,13 +120,18 @@ test("Esc leaves the free camera where it flew to, with the same lens; the shot 
     assert.equal(win.on.size, 0, "listeners are gone");
 });
 
-test("walking a viewer world still gives the lens and the shot camera back on exit", () => {
-    const { view, free } = makeView();
+// Sebastian 2026-12-17: leaving the walk put the view back where it was; it stays where the walk ended now.
+test("walking a viewer world gives the lens back on exit but stays where the walk ended", () => {
+    const { view, free, win } = makeView();
     view.groundAt = () => null;
     view.walkEnter();
     assert.equal(free.fov, 60);
+    win.on.get("keydown")(key("keydown", "w"));
+    view._walkStep(1);
+    const at = free.position.clone();
     view.walkExit();
-    assert.equal(view.scene3d.activeCamera, "cam1");
+    assert.equal(view.scene3d.activeCamera, null, "the shot camera is not looked through again");
+    assert.ok(free.position.equals(at), "no snap back");
     assert.equal(free.fov, 35);
 });
 
