@@ -52,7 +52,7 @@ const _clone = (v) => (Array.isArray(v) ? v.slice() : v);
 
 function _scaleTangent(t, k) {
     if (t === undefined) return undefined;
-    return Array.isArray(t) ? t.map((x) => x / k) : t / k;
+    return Array.isArray(t) ? t.map((x) => (x === null || x === undefined ? x : x / k)) : t / k;
 }
 
 /**

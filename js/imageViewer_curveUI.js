@@ -10,6 +10,49 @@
 // mixins sharing method names on one prototype would silently overwrite each
 // other (see CLAUDE.md).
 
+/** The tangent types of the Curve Editor's buttons: [mode, name, what it does]. */
+export const TANGENT_TYPES = [
+    ["smooth", "Smooth", "eases in and out of the key"],
+    ["auto", "Auto", "runs smoothly through the keys on either side and follows them when they move"],
+    ["linear", "Linear", "straight lines between the keys"],
+    ["hold", "Stepped", "holds the value until the next key"],
+    ["flat", "Flat", "level handles on the selected curves"],
+];
+
+const _ICON = (body) => "<svg viewBox='0 0 16 16' width='14' height='14' fill='none' stroke='currentColor' " +
+    "stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>" + body + "</svg>";
+const _DOTS = (...pts) => pts.map(([x, y]) => `<circle cx='${x}' cy='${y}' r='1.4' fill='currentColor' stroke='none'/>`).join("");
+export const TANGENT_ICONS = {
+    smooth: _ICON("<path d='M2 13 C7 13 9 3 14 3'/>" + _DOTS([2, 13], [14, 3])),
+    auto: _ICON("<path d='M2 12 C4 12 5 5 8 5 S12 12 14 12'/>" + _DOTS([2, 12], [8, 5], [14, 12])),
+    linear: _ICON("<path d='M2 13 L8 4 L14 10'/>" + _DOTS([2, 13], [8, 4], [14, 10])),
+    hold: _ICON("<path d='M2 12 H8 V4 H14'/>" + _DOTS([2, 12], [8, 4])),
+    flat: _ICON("<path d='M2 12 C5 12 5 5 8 5 C11 5 11 12 14 12' opacity='0.45'/><path d='M4.5 5 H11.5'/>" + _DOTS([8, 5], [4.5, 5], [11.5, 5])),
+};
+
+/**
+ * The tangent types as a row of icon buttons (`.curves-tans`): `modes` the ones to offer,
+ * `pick(mode)` on a click. Returns {el, buttons: {mode: button}}.
+ */
+export function tangentButtons(doc, modes, pick) {
+    const el = doc.createElement("span");
+    el.className = "curves-tans";
+    const buttons = {};
+    for (const [mode, name, tip] of TANGENT_TYPES) {
+        if (modes && !modes.includes(mode)) continue;
+        const b = doc.createElement("button");
+        b.className = "previz-btn curves-tool curves-tan";
+        b.dataset.tangent = mode;
+        b.title = `${name}: ${tip}`;
+        b.setAttribute("aria-label", name);
+        b.innerHTML = TANGENT_ICONS[mode];
+        b.onclick = (e) => { e.stopPropagation(); pick(mode); };
+        el.append(b);
+        buttons[mode] = b;
+    }
+    return { el, buttons };
+}
+
 /**
  * Build the body of a curve panel under the dock's title bar.
  *

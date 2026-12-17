@@ -13,7 +13,7 @@
 // classes alone (buildCurvePanel), so an instance never repeats the markup's ids.
 import { app } from "../../scripts/app.js";
 import * as A from "./imageViewer_paramAnimData.js";
-import { buildCurvePanel, svgLine, tangentArm } from "./imageViewer_curveUI.js";
+import { buildCurvePanel, svgLine, tangentArm, tangentButtons } from "./imageViewer_curveUI.js";
 
 const GRAPH = { top: 10, bottom: 90 };
 const HANDLE_SPAN = 0.06;
@@ -430,20 +430,11 @@ export function createParamCurvesInstance(v, host, st, saved) {
 
     // The chosen key's tangent: the same words as the 3D space's Curve Editor (Auto = smooth through the
     // keys on either side, following them when they move; paramAnimData bakes it for the renderer).
-    const tanSel = doc.createElement("select");
-    tanSel.className = "curves-tan-sel";
-    tanSel.title = "The chosen key's tangent. Auto runs the curve smoothly through the keys on either side " +
-                   "and follows them when they move";
-    for (const [val, label] of [["", "Tangent\u2026"], ["smooth", "Smooth"], ["auto", "Auto"],
-                                ["linear", "Linear"], ["hold", "Stepped"]]) {
-        tanSel.append(Object.assign(doc.createElement("option"), { value: val, textContent: label }));
-    }
-    tanSel.onchange = () => {
-        const ease = tanSel.value;
-        tanSel.value = "";
-        if (ease) setChosenEase(ease);
-    };
-    ui.sub.after(tanSel);
+    // As buttons (Sebastian 2026-12-17, issue #371), the 3D space's row without Flat.
+    const tans = tangentButtons(doc, ["smooth", "auto", "linear", "hold"], (ease) => setChosenEase(ease));
+    tans.el.classList.add("curves-tan-row");
+    for (const b of Object.values(tans.buttons)) b.disabled = true;      // until a key is chosen
+    ui.sub.after(tans.el);
 
     /** Give the chosen key an ease; its hand-set handles go. */
     function setChosenEase(ease) {
@@ -515,7 +506,12 @@ export function createParamCurvesInstance(v, host, st, saved) {
             : `${node.title || node.type} · no keys yet — ◇ beside a parameter keys it`;
         drawCurves(node, lines);
         const sel = st._paramCurveKey;
-        tanSel.disabled = !(sel && sel.node === String(node.id));
+        const chosen = sel && sel.node === String(node.id)
+            ? (tracks[sel.name] || []).find((k) => k.f === sel.f) : null;
+        for (const [mode, b] of Object.entries(tans.buttons)) {
+            b.disabled = !chosen;
+            b.classList.toggle("on", !!chosen && (chosen.ease || "smooth") === mode);
+        }
     }
 
     /** The node's curves: the animated parameters, or the ones picked in the list. */

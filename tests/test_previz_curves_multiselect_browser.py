@@ -148,7 +148,8 @@ class CurveMultiSelectTests(unittest.TestCase):
             pg.mouse.click(b["x"], b["y"])
             pg.keyboard.up("Shift")
 
-            # Drag one of them up and to the right: both move by the same value, the key retimes.
+            # Drag one of them up and to the right: both move by the same value, and only the
+            # selected curves retime (issue #371): x and y become a key of their own, z stays at 10.
             st = pg.evaluate(STATE)
             a = self._dot(st, 0, 10)
             pg.mouse.move(a["x"], a["y"])
@@ -158,15 +159,17 @@ class CurveMultiSelectTests(unittest.TestCase):
             pg.mouse.up()
             st = pg.evaluate(STATE)
             frames = [k["f"] for k in st["keys"]]
-            self.assertEqual(len(frames), 3)
-            self.assertEqual(frames[0], 0)
-            self.assertEqual(frames[2], 20)
-            self.assertGreater(frames[1], 10, "the key moved later")
-            mid = st["keys"][1]["v"]
+            self.assertEqual(len(frames), 4)
+            self.assertEqual(frames[:2], [0, 10])
+            self.assertEqual(frames[3], 20)
+            self.assertGreater(frames[2], 10, "x and y moved later")
+            self.assertEqual(st["keys"][1].get("skip"), [0, 1], "z alone stays at frame 10")
+            self.assertEqual(st["keys"][1]["v"][2], -1, "z was not selected and kept its value")
+            self.assertEqual(st["keys"][2].get("skip"), [2], "the moved key holds x and y")
+            mid = st["keys"][2]["v"]
             dx, dy = mid[0] - 1, mid[1] - 2
             self.assertGreater(dx, 0)
             self.assertAlmostEqual(dx, dy, places=6, msg="x and y went up by the same amount")
-            self.assertEqual(mid[2], -1, "z was not selected and kept its value")
             self.assertEqual(st["sel"], 2, "the selection followed the keys")
             self.assertEqual(self.errors, [])
         finally:
@@ -233,15 +236,12 @@ class CurveMultiSelectTests(unittest.TestCase):
             pg.close()
 
     def test_auto_tangents_run_through_the_neighbours_and_follow_a_moved_key(self):
-        """Tangents > Auto (Sebastian 2026-12-04): a key's slope from the keys on either side."""
+        """The Auto tangent (Sebastian 2026-12-04): a key's slope from the keys on either side."""
         pg = self._page()
         try:
             pg.evaluate("() => window.__panel.previzCurveSelectAll()")
-            b = pg.evaluate("""() => { const h = window.__panel.curvesPanel;
-                const b = [...h.querySelectorAll('button')].find((n) => n.textContent.startsWith('Tangents'));
-                const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }""")
-            pg.mouse.click(b["x"], b["y"])
-            pg.locator(".previz-menu-item", has_text="Auto").first.click()
+            # The Auto button of the tangent row (issue #371; a menu before).
+            pg.locator(".curves-tan[data-tangent='auto']").first.click()
             got = pg.evaluate("""async () => {
                 const S = await import('/extensions/viewer/imageViewer_scene3d.js');
                 const P = window.__panel, it = P.previzSelectedItem();

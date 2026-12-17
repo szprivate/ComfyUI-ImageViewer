@@ -13,7 +13,7 @@
 import * as S3 from "./imageViewer_scene3d.js";
 import { eulerFilter as eulerFilterKeys } from "./imageViewer_eulerFilter.js";
 import { notice } from "./imageViewer_exportUI.js";
-import { buildCurvePanel, svgLine, tangentArm } from "./imageViewer_curveUI.js";
+import { buildCurvePanel, svgLine, tangentArm, tangentButtons } from "./imageViewer_curveUI.js";
 import * as A from "./imageViewer_animTools.js";
 
 const INFINITY_LABELS = [["constant", "Constant"], ["linear", "Linear"], ["cycle", "Cycle"],
@@ -60,6 +60,9 @@ const MAX_HANDLE_KEYS = 2000;
  */
 export function createCurvesInstance(v, host, st, saved, opts = {}) {
     const S = opts.keys || S3;
+    // A key's curves edited one at a time (issue #371): the 3D space's keys only, whose
+    // evaluation reads keys that hold part of their axes; the Comp's keys move whole.
+    const byAxis = opts.keyAxes !== false;
     const nameOf = (it) => (opts.nameOf ? opts.nameOf(it) : it.name);
     if (saved) {
         const view = saved.view;
@@ -90,7 +93,11 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
     ui.wrap.addEventListener("contextmenu", (e) => { if (e.altKey) e.preventDefault(); });
     // Focusable, so Del / Ctrl+A / Esc / F reach keyDown.
     ui.body.tabIndex = -1;
-    ui.body.addEventListener("mousedown", () => { try { ui.body.focus({ preventScroll: true }); } catch (_) {} }, true);
+    ui.body.addEventListener("mousedown", (e) => {
+        // A press anywhere but on a key ends a double-click in the making (see dotDown).
+        if (!(e.target && e.target.closest && e.target.closest(".kf-dot"))) st._previzCurveLastPress = null;
+        try { ui.body.focus({ preventScroll: true }); } catch (_) {}
+    }, true);
     st._previzCurveWrap = ui.wrap;
     st._previzCurveSvg = ui.svg;
     st._previzCurveUI = ui;
@@ -199,10 +206,12 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         if (opts.euler !== false) btn("Euler", EULER_TIP, () => eulerFilter());
         ui.fitBtn = btn("Fit", "Show the whole timeline and every curve again (F). Wheel zooms, " +
             "middle or Alt+drag pans, Alt+right drag zooms", () => fit());
-        btn("Tangents \u25be", "Give every selected key this tangent. Auto runs the curve smoothly through " +
-            "the keys on either side and follows them when they move",
-            (b) => menuAt(b, [["smooth", "Smooth"], ["auto", "Auto"], ["linear", "Linear"], ["hold", "Stepped"], ["flat", "Flat"]]
-                .map(([mode, name]) => ({ label: name, run: () => setTangents(mode) }))));
+        // The tangent types as a row of buttons (Sebastian 2026-12-17, issue #371), each on the
+        // selected keys - only the selected curves of a key. Lit: the type every selected key has.
+        const tans = tangentButtons(doc, null, (mode) => setTangents(mode));
+        ui.tanBtns = tans.buttons;
+        const group = tans.el;
+        bar.append(group);
         ui.sub.parentNode.insertBefore(bar, ui.sub);
         ui.tools = bar;
     }
@@ -680,6 +689,8 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         for (const ch of g.lines) {
             const item = ch.item;
             for (const k of S.track(item, ch.prop)) {
+                // A key holding none of this axis (issue #371) has no dot on its curve.
+                if (byAxis && !S.keyHasAxis(k, ch.axis)) continue;
                 const val = S.componentOf(k.v, ch.axis);
                 const dot = doc.createElement("div");
                 const me = { id: item.id, prop: ch.prop, axis: ch.axis, f: k.f };
@@ -697,13 +708,6 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
                 dot.dataset.prop = ch.prop;
                 dot.dataset.axis = String(ch.axis);
                 dot.dataset.f = String(k.f);
-                dot.ondblclick = (e) => {
-                    e.preventDefault(); e.stopPropagation();
-                    v.previzSnapshot("delete key");
-                    S.removeKeyframe(item, k.f, ch.prop);
-                    setSel(selList().filter((s) => !(s.id === item.id && s.prop === ch.prop && s.f === k.f)));
-                    v.previzChanged();
-                };
                 wrap.append(dot);
 
                 if (chosen && (allHandles || (p && selId(p) === selId(me)))) layoutTangents(item, ch, k, g);
@@ -712,6 +716,31 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         // What is selected but no longer on screen (another object picked, a
         // channel hidden, a key deleted) is let go: a drag moves only what you see.
         if (!st._previzCurveDragging) setSel(drawn, { keepPrimary: true });
+        syncTangentButtons();
+    }
+
+    /** Only this curve's key goes: X of a rotate key leaves its Y and Z (issue #371). One undo step. */
+    function deleteDotKey({ id, prop, axis, f }) {
+        const item = S.itemById(v.previzScene(), id);
+        if (!item) return;
+        v.previzSnapshot("delete key");
+        if (byAxis) S.setTrack(item, prop, S.dropKeyAxes(S.track(item, prop), f, [axis], prop));
+        else S.removeKeyframe(item, f, prop);
+        setSel(selList().filter((s) => !(s.id === id && s.prop === prop && s.f === f && s.axis === axis)));
+        v.previzChanged();
+    }
+
+    /** Light the tangent button every selected key's curve shares (none when they differ). */
+    function syncTangentButtons() {
+        if (!ui.tanBtns) return;
+        const scene = v.previzScene();
+        const seen = new Set();
+        for (const s of selList()) {
+            const k = S.track(S.itemById(scene, s.id), s.prop).find((x) => x.f === s.f);
+            if (k) seen.add(S.keyAxisEase(k, s.axis));
+        }
+        const one = seen.size === 1 ? [...seen][0] : null;
+        for (const [mode, b] of Object.entries(ui.tanBtns)) b.classList.toggle("on", mode === one);
     }
 
     // ── Selection ────────────────────────────────────────────────────────────
@@ -793,12 +822,52 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         return out;
     }
 
-    /** Del: the selected keys go (the whole key: every axis of its property). One undo step. */
+    /**
+     * The selection per track: {item, prop, frames: Map(frame -> Set(axes))}, one per
+     * object + property.
+     */
+    function selTracks() {
+        const scene = v.previzScene();
+        const out = new Map();
+        for (const s of selList()) {
+            const tk = `${s.id}|${s.prop}`;
+            let t = out.get(tk);
+            if (!t) {
+                const it = S.itemById(scene, s.id);
+                if (!it) continue;
+                t = { item: it, prop: s.prop, frames: new Map() };
+                out.set(tk, t);
+            }
+            if (!t.frames.has(s.f)) t.frames.set(s.f, new Set());
+            t.frames.get(s.f).add(s.axis);
+        }
+        return [...out.values()];
+    }
+
+    /**
+     * Del: the selected keys go - only the selected curves' (Sebastian 2026-12-17, issue #371:
+     * X of a rotate key alone leaves its Y and Z); a key goes whole when every axis it holds is
+     * selected. One undo step.
+     */
     function deleteSelected() {
-        const keys = selKeys();
-        if (!keys.length) return 0;
+        if (!byAxis) {
+            const keys = selKeys();
+            if (!keys.length) return 0;
+            v.previzSnapshot("delete keys");
+            const n = A.deleteKeys(v.previzScene().items, keys);
+            setSel([]);
+            v.previzChanged();
+            return n;
+        }
+        const tracks = selTracks();
+        if (!tracks.length) return 0;
         v.previzSnapshot("delete keys");
-        const n = A.deleteKeys(v.previzScene().items, keys);
+        let n = 0;
+        for (const t of tracks) {
+            let list = S.track(t.item, t.prop);
+            for (const [f, axes] of t.frames) { list = S.dropKeyAxes(list, f, [...axes], t.prop); n++; }
+            S.setTrack(t.item, t.prop, list);
+        }
         setSel([]);
         v.previzChanged();
         return n;
@@ -816,9 +885,17 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         let n = 0;
         if (m === "flat") {
             for (const s of sel) if (S.setTangent(S.itemById(scene, s.id), s.prop, s.f, s.axis, 0, { side: "out" })) n++;
-        } else {
+        } else if (!byAxis) {
             n = A.setKeysEase(scene.items, selKeys(), m);
+        } else {
+            // Only the selected curves' ease: X of a key alone keeps Y and Z as they were (issue #371).
+            for (const t of selTracks()) {
+                let list = S.track(t.item, t.prop);
+                for (const [f, axes] of t.frames) { list = S.setKeyAxesEase(list, f, [...axes], m, t.prop); n++; }
+                S.setTrack(t.item, t.prop, list);
+            }
         }
+        st._previzCurveTangent = m;
         v.previzChanged();
         return n;
     }
@@ -952,6 +1029,16 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         e.preventDefault();
         e.stopPropagation();
         const me = { id: item.id, prop: ch.prop, axis: ch.axis, f: frame };
+        // A double-click deletes the key. Counted here: each press draws the dots again,
+        // so the second press lands on a new dot and the browser sends no dblclick.
+        const now = Date.now(), last = st._previzCurveLastPress;
+        st._previzCurveLastPress = { id: selId(me), t: now, x: e.clientX, y: e.clientY };
+        if (last && last.id === selId(me) && now - last.t < 400 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 5
+            && !(e.shiftKey || e.ctrlKey || e.metaKey)) {
+            st._previzCurveLastPress = null;
+            deleteDotKey(me);
+            return;
+        }
         const m = mode(e);
         const was = isSel(me);
         if (m === "remove" || (m === "toggle" && was)) {
@@ -993,7 +1080,10 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         st._previzCurveDragging = true;
         v.previzBeginDrag(sel.length > 1 ? "move keys" : "move key");
 
-        const build = (df, dv) => {
+        // Only the selected curves move: X of a rotate key dragged alone in time becomes a key
+        // of its own, its Y and Z stay (Sebastian 2026-12-17, issue #371). A key whose every
+        // held axis is selected moves whole, as before.
+        const buildWhole = (df, dv) => {
             const out = [];
             for (const t of tracks.values()) {
                 const still = new Set(t.orig.filter((k) => !t.axes.has(k.f)).map((k) => k.f));
@@ -1011,6 +1101,16 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
                     }
                     list.push(nk);
                 }
+                out.push([t, list]);
+            }
+            return out;
+        };
+        const build = (df, dv) => {
+            if (!byAxis) return buildWhole(df, dv);
+            const out = [];
+            for (const t of tracks.values()) {
+                const list = S.shiftKeyAxes(t.orig, t.axes, df, dv, t.prop);
+                if (!list) return null;                      // would land on a key holding that curve
                 out.push([t, list]);
             }
             return out;
@@ -1041,6 +1141,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
             off();
             st._previzCurveDragging = false;
             v.previzEndDrag();
+            if (moved) st._previzCurveLastPress = null;     // a drag is no half of a double-click
             // A plain click on one of several selected keys picks that one alone.
             if (!moved && m === "replace" && was && sel.length > 1) setSel([me]);
             if (!moved) v.previzSnapshot("select key");   // keeps undo honest

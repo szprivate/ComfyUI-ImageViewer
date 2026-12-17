@@ -2733,6 +2733,14 @@ audio.src-media { width: 90%; }
 .ds-body:focus-visible { box-shadow: inset 0 0 0 1px #444; }
 .ds-bar, .curves-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 0 0 auto; }
 .ds-btn, .curves-tool { font-size: 11px; padding: 1px 7px; height: 22px; }
+.curves-tans { display: inline-flex; gap: 0; margin-left: 4px; }
+.curves-tans .curves-tan { padding: 1px 4px; border-radius: 0; display: inline-flex; align-items: center; justify-content: center; }
+.curves-tans .curves-tan:first-child { border-radius: 3px 0 0 3px; }
+.curves-tans .curves-tan:last-child { border-radius: 0 3px 3px 0; }
+.curves-tans .curves-tan + .curves-tan { margin-left: -1px; }
+.curves-tans .curves-tan.on { color: #f60; }
+.curves-tan-row { align-self: flex-start; margin: 2px 0; }
+.curves-tans .curves-tan:disabled { opacity: 0.45; }
 .ds-info { margin-left: auto; color: #888; font-size: 11px; white-space: nowrap; }
 .ds-wrap { position: relative; flex: 1 1 auto; min-height: 0; border: 1px solid #2c2c2c;
     border-radius: 3px; background: #141414; overflow: hidden; }
