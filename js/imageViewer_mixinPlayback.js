@@ -3,6 +3,7 @@
 import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import { isAudioFrame, AUDIO_TILE } from "./imageViewer_audio.js";
+import { makeFpsMeter, fpsLabel } from "./imageViewer_fpsMeter.js";
 
 // Videos stream straight from the ComfyUI server. An earlier build read whole
 // clips into memory and played them from a blob: URL, which did make scrubbing
@@ -156,8 +157,12 @@ export const PlaybackMixin = {
         if (!this.showOverlays) { this.shapeOverlay.style.display = "none"; return; }
 
         if (this._modelMode) {
+            // On a 3D tab this is the "3D info" overlay (Sebastian 2026-12-17, issue #379): the scene's
+            // numbers and, with a timeline, the frame rate playback really reaches (Maya's HUD).
+            if (this.isOverlayShown && !this.isOverlayShown("info3d")) { this.shapeOverlay.style.display = "none"; return; }
             // Matchmove's panels are up: the scene's stats would sit over the plate and the guide
-            const info = this._mmShown && this._mmShown() ? "" : this._modelInfoText();
+            let info = this._mmShown && this._mmShown() ? "" : this._modelInfoText();
+            if (info && this.getImgCount() > 1) info += "\n" + fpsLabel(this.effectiveFps(), this.fps);
             this.shapeOverlay.style.display = info ? "block" : "none";
             this.shapeOverlay.innerText = info;
             return;
@@ -1093,6 +1098,7 @@ export const PlaybackMixin = {
             if (this.currentFrame < min || this.currentFrame > max) this.setFrame(min);
         }
 
+        if (this._fpsMeter) this._fpsMeter.reset();
         this.playbackInterval = setInterval(() => {
             let next = this.currentFrame + this.direction;
             if (this.loopMode === "ping-pong") {
@@ -1108,11 +1114,28 @@ export const PlaybackMixin = {
                 }
             }
             this.setFrame(next);
+            this._fpsTick();
         }, 1000 / this.fps);
     },
 
+    /** One frame shown by playback: the meter of the 3D info overlay, redrawn a few times a second. */
+    _fpsTick() {
+        const now = performance.now();
+        if (!this._fpsMeter) this._fpsMeter = makeFpsMeter();
+        this._fpsMeter.tick(now);
+        if (this._modelMode && now - (this._fpsShownAt || 0) > 250) { this._fpsShownAt = now; this.updateShapeInfo(); }
+    },
+
+    /** The frame rate playback reaches now (frames shown a second), null while not playing. */
+    effectiveFps() {
+        if (!this.isPlaying || !this._fpsMeter) return null;
+        return this._fpsMeter.fps(performance.now());
+    },
+
     stop() {
+        const was = this.isPlaying;
         this.isPlaying = false;
+        if (was && this._modelMode) this.updateShapeInfo();
         this._setIcon(this.playBtn, 'icon-play');
         if (this.playbackInterval) clearInterval(this.playbackInterval);
         if (this._videoMode && this.videoBase) { try { this.videoBase.pause(); } catch (e) {} }
