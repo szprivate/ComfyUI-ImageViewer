@@ -258,6 +258,7 @@ export const ParamAnimMixin = {
             const tick = doc.createElement("div");
             tick.className = "kf-tick" + (f === cur ? " cur" : "");
             tick.style.left = `${((f - bounds.min) / span) * 100}%`;
+            tick.dataset.frame = String(f);
             tick.title = `Keyframe ${f} — click to go there, double-click to delete`;
             tick.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); this.setFrame(f); };
             tick.ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); this.paramAnimDeleteKeys(f); };

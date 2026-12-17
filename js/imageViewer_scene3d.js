@@ -890,6 +890,13 @@ export function keyframeFrames(item) {
     return [...out].sort((a, b) => a - b);
 }
 
+/** Every frame any of `items` has a key on (on the layer being edited), sorted, without duplicates. */
+export function keyframesOfItems(items) {
+    const out = new Set();
+    for (const item of items || []) if (item) for (const f of keyframeFrames(item)) out.add(f);
+    return [...out].sort((a, b) => a - b);
+}
+
 /** Every frame this item has a key on, on ANY layer (the base, every layer). */
 export function allKeyframeFrames(item) {
     const out = new Set();

@@ -123,6 +123,7 @@ import { FullscreenMixin } from "./imageViewer_fullscreen.js";
 import { ViewerAudioMixin } from "./imageViewer_viewerAudio.js";
 import { FrameMasksMixin } from "./imageViewer_frameMasks.js";
 import { SelectMenuMixin } from "./imageViewer_selectMenu.js";
+import { KeyJumpMixin } from "./imageViewer_keyJump.js";
 import { SendFromNodeMixin, registerSendToViewerMenu, sendSelectionToViewer } from "./imageViewer_sendFromNode.js";
 import {
     registerSendNode, registerToolNode, senderTabInfo, isViewerSourceNode, IMAGE_VIEWER_SCENE_NODE,
@@ -239,6 +240,8 @@ const ICON_MAP = {
     's-end':             'icon-skip-end',
     's-prev':            'icon-prev',
     's-next':            'icon-next',
+    'k-prev':            'icon-key-prev',
+    'k-next':            'icon-key-next',
     'fit-btn':           'icon-fit',
     'overlays-btn':      'icon-overlays',
     'rotate-btn':        'icon-rotate-slider',
@@ -1220,6 +1223,10 @@ class ViewerPanel extends HTMLElement {
         sr.getElementById('s-end').onclick    = () => this.setFrame(this.getTimelineBounds().max);
         sr.getElementById('s-prev').onclick   = () => this.step(-1);
         sr.getElementById('s-next').onclick   = () => this.step(1);
+        // Older cached markup has no key buttons.
+        const kPrev = sr.getElementById('k-prev'), kNext = sr.getElementById('k-next');
+        if (kPrev) kPrev.onclick = () => this.jumpToKey(-1);
+        if (kNext) kNext.onclick = () => this.jumpToKey(1);
         sr.getElementById('fit-btn').onclick  = () => this.fitView();
         sr.getElementById('loop-sel').onchange = (e) => { this.loopMode = e.target.value; };
         this.refreshBtn.onclick   = () => { this.refreshBtn.classList.add('running'); app.queuePrompt(0); };
@@ -1791,6 +1798,7 @@ Object.assign(
     ViewerAudioMixin,
     FrameMasksMixin,
     SelectMenuMixin,
+    KeyJumpMixin,
     PrevizWorldMixin,
     PrevizTerrainMixin,
     PrevizTerrainErodeMixin,
