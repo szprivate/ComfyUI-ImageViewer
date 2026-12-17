@@ -511,7 +511,7 @@ export const View3DToolsMixin = {
                 drawn.push(o);
             };
             entry.root.traverse(take);
-            if (entry.helper && entry.helper.visible) take(entry.helper);
+            if (entry.helper && entry.helper.visible) entry.helper.traverse(take);
             if (!drawn.length) continue;
             candidates.push([id, drawn]);
         }

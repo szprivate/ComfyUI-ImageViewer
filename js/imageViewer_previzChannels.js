@@ -26,6 +26,7 @@ import { constraintOf, parseWeightProp, weightRange } from "./imageViewer_constr
 import * as L from "./imageViewer_cameraLens.js";
 import { controlScales } from "./imageViewer_rigData.js";
 import { FRAME_MASKS } from "./imageViewer_frameMasks.js";
+import { cameraDisplayOf, setCameraDisplay } from "./imageViewer_cameraGlyph.js";
 import { AIM_LABELS, AIM_PROPS, ROLL_PROP, aimOn, aimSettings, defaultAimTarget, isAimProp } from "./imageViewer_cameraAim.js";
 
 // id → [prop, component, label, step]; component is null for a lone number.
@@ -51,7 +52,7 @@ const FOV = ["fov", "fov", null, "Field Of View", 1];
 // Numbers of a camera's shape that are not channels of their own: the focal length and the horizontal field of
 // view are the keyed `fov` read another way (LENS_PROPS), the rest are kept as they are (STATIC_PROPS).
 const LENS_PROPS = new Set(["focal", "hfov"]);
-const STATIC_PROPS = new Set(["resolution", "filmback", "clip", "shift", "maskOpacity"]);
+const STATIC_PROPS = new Set(["resolution", "filmback", "clip", "shift", "maskOpacity", "iconSize", "frustumSize"]);
 
 // The sizes a camera is most often asked to be.
 const RESOLUTION_PRESETS = [
@@ -392,6 +393,16 @@ export const PrevizChannelsMixin = {
                 }
                 numberRow("maskOpacity", "maskOpacity", null, "Mask Opacity", 0.05, t);
             }
+            // How the camera is drawn in the view (imageViewer_cameraGlyph.js; Sebastian 2026-12-17).
+            numberRow("iconSize", "iconSize", null, "Icon Size", 0.05, t);
+            selectRow("frustum", "Frustum", [["on", "on"], ["off", "off"]], (v) => this.previzSetCameraDisplay("frustum", v === "on"),
+                      "Draw the camera's frustum lines in the view");
+            numberRow("frustumSize", "frustumSize", null, "Frustum Size", 0.05, t);
+            for (const [id, text] of [["iconSize", "The camera icon's size in the view (1 = standard). Not rendered."],
+                                      ["frustumSize", "How far the frustum lines reach in the view (1 = standard). Not rendered."]]) {
+                const lab = t.querySelector(`.cb-row[data-ch="${id}"] .cb-label`);
+                if (lab) lab.title = text;
+            }
             // Look At: off by default; on, the camera faces its target and the
             // target's numbers are channels (imageViewer_cameraAim.js).
             {
@@ -663,6 +674,8 @@ export const PrevizChannelsMixin = {
                 // A default view camera with no mask of its own is off, not the viewer's (Sebastian 2026-11-25).
                 if (focused !== r.input) r.input.value = !m ? (item.view ? "off" : "viewer")
                     : m.inherit ? "viewer" : !m.on ? "off" : m.key;
+            } else if (r.kind === "frustum") {
+                if (focused !== r.input) r.input.value = cameraDisplayOf(item).frustum ? "on" : "off";
             } else if (r.kind === "maskRatio") {
                 if (focused !== r.input) r.input.value = (item.frameMask && item.frameMask.custom) || "";
             } else if (r.kind === "visible") {
@@ -714,6 +727,8 @@ export const PrevizChannelsMixin = {
         if (prop === "clip") return L.clipOf(item)[comp];
         if (prop === "shift") return L.shiftOf(item)[comp];
         if (prop === "maskOpacity") return item.frameMask ? item.frameMask.opacity : 0.75;
+        if (prop === "iconSize") return cameraDisplayOf(item).icon;
+        if (prop === "frustumSize") return cameraDisplayOf(item).frustumSize;
         if (LENS_PROPS.has(prop)) {
             const fov = S.currentValue(this.previzScene(), item, "fov", Math.round(this.currentFrame || 0));
             const a = this._cbAspect(item);
@@ -779,6 +794,11 @@ export const PrevizChannelsMixin = {
                 const sh = L.shiftOf(item);
                 sh[comp] = Math.min(2, Math.max(-2, Math.round(v * 1e4) / 1e4));
                 if (sh[0] || sh[1]) item.shift = sh; else delete item.shift;
+                continue;
+            }
+            if (prop === "iconSize" || prop === "frustumSize") {
+                if (item.kind !== "camera") continue;
+                setCameraDisplay(item, prop, Math.max(0.05, v));
                 continue;
             }
             if (prop === "maskOpacity") {
@@ -1019,6 +1039,15 @@ export const PrevizChannelsMixin = {
             }
         }
         this.previzChanged({ reload: true });
+    },
+
+    /** How the selected cameras are drawn in the view: `field` iconSize | frustum | frustumSize. One undo step. */
+    previzSetCameraDisplay(field, value) {
+        const cams = this._cbItems().filter((it) => it.kind === "camera");
+        if (!cams.length) return;
+        this.previzSnapshot(field === "frustum" ? "show frustum" : `set ${field === "iconSize" ? "icon" : "frustum"} size`);
+        for (const cam of cams) setCameraDisplay(cam, field, value);
+        this.previzChanged();
     },
 
     /**

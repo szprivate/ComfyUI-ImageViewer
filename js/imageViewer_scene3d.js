@@ -83,6 +83,7 @@ import { readAim, readAimStatic, writeAimStatic } from "./imageViewer_cameraAim.
 import { readUsdFields } from "./imageViewer_usdData.js";
 import { cleanShade, SHADED_KINDS } from "./imageViewer_shadeData.js";
 import { readCameraMask, readLensFields } from "./imageViewer_cameraLens.js";
+import { readCameraDisplay } from "./imageViewer_cameraGlyph.js";
 import { cleanMesh, meshFromPrimitive } from "./imageViewer_meshData.js";
 import { segmentSlopes } from "./imageViewer_autoTangent.js";
 import { cleanSubdiv, cleanUv } from "./imageViewer_meshModel.js";
@@ -1525,6 +1526,8 @@ export function parseScene(raw) {
             if (aim) item.aim = aim;
             // Its film back, film fit and clipping (imageViewer_cameraLens.js), and its own framing mask.
             Object.assign(item, readLensFields(raw));
+            // How it is drawn in the view: icon size, frustum on / off and its length (imageViewer_cameraGlyph.js).
+            Object.assign(item, readCameraDisplay(raw));
             const mask = readCameraMask(raw.frameMask);
             if (mask) item.frameMask = mask;
             // Made from an Atlas world's view (imageViewer_previzAtlasViews.js): that view's row in the Outliner is it.

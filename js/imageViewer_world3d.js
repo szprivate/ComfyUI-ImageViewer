@@ -1409,7 +1409,7 @@ export const WorldViewMixin = {
         W.onKey = (ev) => {
             if (!this._walk) return;
             const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
-            const mine = ["w", "a", "s", "d", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Shift", "Escape"];
+            const mine = ["w", "a", "s", "d", "r", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Shift", "Escape"];
             if (fly) mine.push("e", "q", "c", " ");
             else mine.push("f");
             if (!mine.includes(k)) return;
@@ -1421,6 +1421,8 @@ export const WorldViewMixin = {
             if (ev.type === "keydown") {
                 if (k === "Escape") { this.walkExit(); return; }
                 if (k === "f" && !ev.repeat) { this._walkNote(); return; }
+                // R records the walk onto a camera (imageViewer_previzWalkRecord.js).
+                if (k === "r") { if (!ev.repeat && this.hooks.onWalkRecord) this.hooks.onWalkRecord(); return; }
                 W.keys.add(k);
             } else {
                 W.keys.delete(k);
@@ -1449,12 +1451,17 @@ export const WorldViewMixin = {
             W.drag = null;
             if (this.doc.pointerLockElement) { try { this.doc.exitPointerLock(); } catch (e) {} }
         };
-        const hint = () => fly ? flyStatus(W.speed)
-            : "Walking — hold the left mouse button to look · W A S D to move · Shift run · F note · Esc stop";
+        const hint = () => {
+            const rec = this.hooks.onWalkRecord ? " · R record a camera" : "";
+            const base = fly ? flyStatus(W.speed) + rec
+                : `Walking — hold the left mouse button to look · W A S D to move · Shift run · F note${rec} · Esc stop`;
+            return W.rec ? `● REC ${W.rec}` : (W.said ? `${W.said} · ${base}` : base);
+        };
+        W.hint = hint;
         W.onLock = () => {
             // Esc releases the pointer first; that alone doesn't end the walk,
-            // so the notes prompt (which also releases it) can come back.
-            this._setStatus(this.doc.pointerLockElement === this.canvas ? "" : hint());
+            // so the notes prompt (which also releases it) can come back. A take being recorded stays said.
+            this._setStatus(this.doc.pointerLockElement === this.canvas && !W.rec ? "" : hint());
         };
         W.onWheel = (ev) => {
             if (!fly) return;
@@ -1483,6 +1490,35 @@ export const WorldViewMixin = {
         return true;
     },
 
+    /**
+     * The walk's eye as `item`'s transform (its parent taken out), or in the world for `item` null:
+     * what a take records (imageViewer_previzWalkRecord.js).
+     */
+    walkPose(item) {
+        const cam = this.camera;
+        cam.updateMatrixWorld(true);
+        return this.readTransform(cam, item || null);
+    },
+
+    /**
+     * Say what the take is doing on the keys line: `rec` {id, name, fov?, frame?, end?} while recording
+     * (a `fov` is looked through from then on, so the take frames what the camera shows), null when it
+     * ended (`said` says what was recorded). The camera recorded is not drawn while it is.
+     */
+    walkRecordShow(rec, said = "") {
+        const W = this._walk;
+        this._walkRecId = rec ? rec.id : null;
+        if (!W) return;
+        if (rec && Number.isFinite(rec.fov)) {
+            this.camera.fov = rec.fov;
+            this.camera.updateProjectionMatrix();
+        }
+        W.rec = rec ? `${rec.name}${Number.isFinite(rec.frame) ? ` · frame ${rec.frame} of ${rec.end}` : ""} · R or Esc stops` : "";
+        W.said = rec ? "" : said;
+        this._setStatus(W.hint());
+        this.requestRender();
+    },
+
     /** Fly the free camera through an Atlas world (see walkEnter). */
     flyEnter() { return this.walkEnter({ fly: true }); },
 
@@ -1500,6 +1536,7 @@ export const WorldViewMixin = {
         this.doc.removeEventListener("pointerlockchange", W.onLock);
         if (this.doc.pointerLockElement) { try { this.doc.exitPointerLock(); } catch (e) {} }
         this._walk = null;
+        this._walkRecId = null;
         // The view stays where the walk (or the flight) ended, looking where you looked (Sebastian 2026-12-17:
         // leaving the walk used to put the perspective view back where it was). The perspective view draws
         // through its default camera, so that camera is moved there; a shot camera looked through before

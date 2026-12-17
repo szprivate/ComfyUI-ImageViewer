@@ -54,6 +54,7 @@ import { View3DMeshEditMixin } from "./imageViewer_view3dMeshEdit.js";
 import { View3DMeshToolsMixin } from "./imageViewer_view3dMeshTools.js";
 import { View3DAltDupMixin } from "./imageViewer_view3dAltDup.js";
 import { View3DShadeMixin } from "./imageViewer_view3dShade.js";
+import { makeCameraGlyph } from "./imageViewer_view3dCameraGlyph.js";
 // A selection box stands this share of the object's size outside it (imageViewer_model3d.js _refreshAlsoBoxes).
 const BOX_PAD = 0.03;
 
@@ -1789,9 +1790,11 @@ export class Model3DView {
 
         if (item.kind === "camera") {
             entry.camera = root;
-            // Every camera but the one being looked through is drawn as its own
-            // frustum, so a shot can be lined up from outside it — and clicked.
-            entry.helper = new THREE.CameraHelper(root);
+            // Every camera but the one being looked through is drawn as a camera icon with its frustum, so
+            // a shot can be lined up from outside it — and clicked (imageViewer_view3dCameraGlyph.js; the
+            // sizes and the frustum's visibility are the camera's own, Sebastian 2026-12-17).
+            entry.helper = makeCameraGlyph(THREE, root, () => entry.item,
+                                           () => (this.gridOptions && this.gridOptions().auto ? (this._gridAutoScale || 1) : 1));
             entry.helper.userData.imageViewerItemId = item.id;
             this.scene.add(entry.helper);
             return entry;
@@ -2151,7 +2154,8 @@ export class Model3DView {
                 const active = item.id === activeId;
                 if (entry.helper) {
                     // Split panes show it in every pane but the one looking through it (_paneRenderAll).
-                    entry.helperShown = item.visible !== false && shownByLayer;
+                    // The camera being recorded by the walk is where the eye is: its icon would fill the view.
+                    entry.helperShown = item.visible !== false && shownByLayer && this._walkRecId !== item.id;
                     entry.helper.visible = !active && entry.helperShown;
                     entry.helper.update();
                 }
@@ -2254,6 +2258,12 @@ export class Model3DView {
         const item = entry.item;
         const f = fov || 35;
         const active = this._mainThroughId() === item.id;
+        // The picture's own lens, for the frustum lines (the view's may be overscanned around the gate).
+        {
+            const [rw, rh] = cameraResolution(item);
+            cam.userData.itemFov = f;
+            cam.userData.itemAspect = rw / rh;
+        }
         let share = [1, 1];
         if (cam.isOrthographicCamera) {
             // An orthographic camera's `ortho` is the width of its picture in world

@@ -175,13 +175,12 @@ test("a splat scene can be flown (previzCanMove / previzWalkToggle)", async () =
         assert.equal(p.previzWalkToggle(), true);
         assert.deepEqual(p.calls, ["fly"]);
     }
-    // A .ply is a splat only once the view has seen its header.
-    assert.equal(mk([model("/x/a.ply")]).previzCanMove(), false);
-    const ply = mk([model("/x/a.ply")], [["m1", { stats: { splats: 5 } }]]);
-    assert.equal(ply.previzCanMove(), true);
-    // Meshes: unchanged.
-    assert.equal(mk([model("/x/a.glb")]).previzCanMove(), false);
-    assert.equal(mk([model("/x/a.glb")], [["m1", { stats: { splats: 0 } }]]).previzCanMove(), false);
+    // Any scene can be flown now (Sebastian 2026-12-17: a camera is animated with the walk tool):
+    // a mesh scene too, flown since it has no viewer world to walk on.
+    const glb = mk([model("/x/a.glb")]);
+    assert.equal(glb.previzCanMove(), true);
+    assert.equal(glb.previzWalkToggle(), true);
+    assert.deepEqual(glb.calls, ["fly"]);
     const w = mk([{ id: "e", kind: "environment" }]);
     assert.equal(w.previzWalkToggle(), true);
     assert.deepEqual(w.calls, ["walk"]);
