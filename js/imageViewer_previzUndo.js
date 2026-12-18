@@ -63,7 +63,7 @@ export const PrevizUndoMixin = {
         state[to].push({ label: step.label, json: S.serializeScene(scene),
                          selection: this._previzSelection });
         const restored = S.parseScene(step.json);
-        this._setScene(this.activeTab, restored);
+        this._setScene(this.activeTab, restored, true);
         // An item that was deleted and is back again needs its old selection; one
         // that is gone for good leaves the selection on whatever is first.
         this._previzSelection = S.itemById(restored, step.selection)

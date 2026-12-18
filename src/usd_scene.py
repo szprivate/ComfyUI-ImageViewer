@@ -195,6 +195,14 @@ def _stamp(path, notes):
     stage.GetRootLayer().Save()
 
 
+def is_viewer_scene(path):
+    """Only replace layers stamped by the viewer, never an imported asset."""
+    from pxr import Sdf
+    layer = Sdf.Layer.OpenAsAnonymous(path)
+    root = layer.GetPrimAtPath("/previz")
+    return bool(root and root.customData.get("imageViewer", {}).get("format") == FORMAT)
+
+
 def load(path):
     """A saved scene back as the scene dict it was (usd_io.import_scene reads
     our own stages item by item)."""

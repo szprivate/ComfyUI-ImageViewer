@@ -309,6 +309,8 @@ const ACTION_DEFS = [
       enabled: _previz, run: (p) => p.previzLoadSceneFile() },
     { key: "PrevizSaveScene", label: "Previz: Save Scene as…",
       enabled: _previz, run: (p) => p.previzSaveSceneFile() },
+    { key: "PrevizSaveSceneVersion", label: "Previz: Save Scene as new version…",
+      enabled: _previz, run: (p) => p.previzSaveScene(true) },
     { key: "PrevizSaveSceneNow", label: "Previz: Save Scene",
       enabled: _previz, run: (p) => p.previzSaveScene() },
     { key: "PrevizRender",    label: "Previz: Render…",

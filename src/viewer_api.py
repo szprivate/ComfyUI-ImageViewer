@@ -3340,7 +3340,9 @@ try:
                                              status=501)
                 try:
                     scene = await _off_loop(usd_scene.load, path) if is_usd else previz.load_scene_at(path)
-                    return web.json_response({"name": os.path.basename(path), "path": path, "scene": scene})
+                    editable = not is_usd or await _off_loop(usd_scene.is_viewer_scene, path)
+                    return web.json_response({"name": os.path.basename(path), "path": path,
+                                              "scene": scene, "editable": editable})
                 except Exception as e:
                     return web.json_response({"error": str(e)}, status=400)
             name = request.query.get("name", "")
@@ -3384,6 +3386,9 @@ try:
                 return web.json_response({"error": str(e)}, status=400)
             return web.json_response({**found, "name": os.path.basename(found["path"]), "scene": scene})
 
+        # Allocate versions and publish files together, including while USD runs off-loop.
+        scene_save_lock = asyncio.Lock()
+
         async def _imageviewer_scene_save(request):
             if previz is None:
                 return web.json_response({"error": "unavailable"}, status=500)
@@ -3393,43 +3398,59 @@ try:
                 data = None
             if not isinstance(data, dict) or not isinstance(data.get("scene"), dict):
                 return web.json_response({"error": "bad request"}, status=400)
+            async with scene_save_lock:
+                return await _save_scene_data(data)
+
+        async def _save_scene_data(data):
             name = data.get("name") or "scene"
             fmt = str(data.get("format") or "json").lower()
-            if fmt in ("usda", "usdc"):
-                # The scene as USD: meshes referenced from assets/ beside it (usd_scene).
-                if usd_scene is None or not usd_io.available():
-                    return web.json_response({"error": "this install has no USD (pip install usd-core)"},
-                                             status=501)
+            current = data.get("current")
+            if current is not None:
+                if not isinstance(current, str) or not previz.is_scene_file(current) or not os.path.isabs(current):
+                    return web.json_response({"error": "invalid scene path"}, status=400)
+                fmt = os.path.splitext(current)[1][1:].lower()
+            usd = "." + fmt in previz.SCENE_USD_EXTS
+            if usd and (usd_scene is None or not usd_io.available()):
+                return web.json_response({"error": "this install has no USD (pip install usd-core)"}, status=501)
+            if usd or current or data.get("rule"):
                 from . import export_rules
                 try:
-                    where = export_rules.target("scene", name, fmt,
-                                                folder_paths.get_output_directory(), data.get("context"))
-                    os.makedirs(os.path.dirname(where["path"]), exist_ok=True)
-                    geo = data.get("geometry") if isinstance(data.get("geometry"), dict) else None
-                    baked = data.get("baked") if isinstance(data.get("baked"), dict) else None
-                    out = await _off_loop(usd_scene.save, data["scene"], where["path"], baked, geo)
+                    if current:
+                        if not path_access.is_allowed(current) or os.path.islink(current):
+                            return web.json_response({"error": "invalid scene location"}, status=403)
+                        if usd:
+                            if not await _off_loop(usd_scene.is_viewer_scene, current):
+                                raise ValueError("use Save scene as for an imported stage")
+                        else:
+                            previz.load_scene_at(current)
+                        where = previz.scene_target(current, data.get("newVersion"))
+                    else:
+                        where = export_rules.target("scene", name, fmt if usd else "json",
+                                                    folder_paths.get_output_directory(), data.get("context"))
+                    path = where["path"]
+                    if current and not path_access.is_allowed(path):
+                        return web.json_response({"error": path_access.refusal(path)}, status=403)
+                    if path != current and os.path.lexists(path):
+                        raise ValueError("scene version already exists")
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    extra = {}
+                    if usd:
+                        geo = data.get("geometry") if isinstance(data.get("geometry"), dict) else None
+                        baked = data.get("baked") if isinstance(data.get("baked"), dict) else None
+
+                        def write_usd(temp):
+                            return usd_scene.save(data["scene"], temp, baked, geo)
+
+                        out = await _off_loop(previz.write_scene, path, write_usd)
+                        extra = {"assets": out["assets"], "notes": out["notes"]}
+                    else:
+                        previz.write_scene(path, previz.save_scene_at, data["scene"])
                 except ValueError as e:
                     return web.json_response({"error": str(e)}, status=400)
-                except OSError as e:
-                    return web.json_response({"error": str(e)}, status=500)
                 except Exception as e:
-                    return web.json_response({"error": f"could not write the stage: {e}"}, status=500)
-                return web.json_response({"ok": True, "name": os.path.basename(out["path"]), "path": out["path"],
-                                          "relative": where["relative"], "version": where["version"],
-                                          "assets": out["assets"], "notes": out["notes"]})
-            if data.get("rule"):
-                # Saved where every export goes, as the next version (export_rules).
-                from . import export_rules
-                try:
-                    where = export_rules.target("scene", name, "json",
-                                                folder_paths.get_output_directory(), data.get("context"))
-                    path = previz.save_scene_at(where["path"], data["scene"])
-                except ValueError as e:
-                    return web.json_response({"error": str(e)}, status=400)
-                except OSError as e:
-                    return web.json_response({"error": str(e)}, status=500)
+                    return web.json_response({"error": f"could not write the scene: {e}"}, status=500)
                 return web.json_response({"ok": True, "name": os.path.basename(path), "path": path,
-                                          "relative": where["relative"], "version": where["version"]})
+                                          "relative": where["relative"], "version": where["version"], **extra})
             try:
                 path = previz.save_scene(name, data["scene"])
             except OSError as e:

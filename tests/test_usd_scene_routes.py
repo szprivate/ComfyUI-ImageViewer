@@ -109,6 +109,48 @@ class UsdSceneRoutes(unittest.TestCase):
              "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "tracks": {}},
         ]}
 
+    def test_failed_write_preserves_current_scene(self):
+        from pathlib import Path
+        previz = sys.modules[self.pkg + ".previz"]
+        path = Path(self.dirs["output"]) / "original.json"
+        path.write_text("original")
+
+        def fail(temp):
+            Path(temp).write_text("partial")
+            raise OSError("disk full")
+
+        with self.assertRaises(OSError):
+            previz.write_scene(str(path), fail)
+        self.assertEqual(path.read_text(), "original")
+
+    def test_save_updates_selected_version_and_version_up_preserves_it(self):
+        async def go(client):
+            for fmt in ("usda", "usdc", "json"):
+                body = {"name": "save_" + fmt, "format": fmt, "scene": self.scene(), "rule": True,
+                        "context": {"shot": "SH01"} if fmt == "usdc" else {}}
+
+                async def save(**options):
+                    r = await client.post("/imageviewer/scene", json={**body, **options})
+                    result = await r.json()
+                    self.assertEqual(r.status, 200, result)
+                    return result["path"]
+
+                first = await save()
+                body["scene"]["length"] = 42
+                self.assertEqual(await save(current=first), first)
+                body["scene"]["length"] = 96
+                second = await save(current=first, newVersion=True)
+                self.assertIn("_v002", second)
+                for path, length in [(first, 42), (second, 96)]:
+                    r = await client.get("/imageviewer/scene", params={"path": path})
+                    data = await r.json()
+                    self.assertTrue(data.get("editable"), data)
+                    self.assertEqual(data["scene"]["length"], length)
+                self.assertIn("_v003", await save(current=first, newVersion=True))
+            r = await client.post("/imageviewer/scene", json={**body, "current": self.asset})
+            self.assertEqual(r.status, 400)
+        self.run_async(go)
+
     def test_a_scene_saved_as_usda_opens_again(self):
         tri = {"name": "Ground", "color": "#557733",
                "positions": _b64([[0, 0, 0], [1, 0, 0], [0, 0, 1]], np.float32)}

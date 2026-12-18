@@ -80,7 +80,9 @@ export const PrevizMixin = {
         return scene ? Math.max(1, scene.length) : 0;
     },
 
-    _setScene(key, scene) {
+    _setScene(key, scene, keepFile = false) {
+        this._sceneFiles ??= new Map();
+        if (!keepFile) this._sceneFiles.delete(key);
         if (!this._scenes) this._scenes = {};
         if (scene) this._scenes[key] = scene;
         else delete this._scenes[key];
@@ -1712,6 +1714,7 @@ export const PrevizMixin = {
         const a = anchor.getBoundingClientRect();
         this._previzOpenMenu([
             { label: "Save scene", run: () => this.previzSaveScene() },
+            { label: "Save scene as new version…", run: () => this.previzSaveScene(true) },
             { label: "Save scene as\u2026", run: () => this.previzSaveSceneFile() },
             "-",
             { label: "Render\u2026", run: () => this.previzRenderDialog() },
@@ -2161,32 +2164,35 @@ export const PrevizMixin = {
     },
 
     /**
-     * Write the scene out as `name` in `format` (usda / usdc / json), a new version where
+     * Write the scene out as `name` in `format`, using the current path or the rules for where
      * every export goes. Answers { ok, message, notes } as the export dialog's onExport wants.
      */
-    async _previzSaveSceneWrite(scene, name, format, context) {
-        const usd = format === "usda" || format === "usdc";
+    async _previzSaveSceneWrite(scene, name, format, context, current, newVersion = false) {
+        const key = this.activeTab;
+        const usd = ["usd", "usda", "usdc"].includes(format);
         const extra = usd ? this._previzUsdBody(scene) : { body: { scene }, skipped: [] };
         const res = await fetch(api.apiURL("/imageviewer/scene"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...extra.body, name, format, rule: true, context }),
+            body: JSON.stringify({ ...extra.body, name, format, rule: true, context, current, newVersion }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return { ok: false, message: `Could not save: ${data.error || res.status}` };
+        if (this.previzScene(key) === scene && data.path) {
+            this._sceneFiles ??= new Map();
+            this._sceneFiles.set(key, data.path);
+        }
         const notes = [...(data.notes || []), ...extra.skipped.map((n) => `${n}: too big to send, kept as a path only`)];
         return { ok: true, where: shownWhere(data.relative || data.name), notes };
     },
 
-    /**
-     * Save the scene as it is: no dialog, the scene's own name and the format last saved in
-     * (USD until one is chosen). The file is a new version, as every save is.
-     */
-    async previzSaveScene() {
+    // A first save allocates a version. Later saves follow this tab's file.
+    async previzSaveScene(newVersion = false) {
         const scene = this.previzScene();
         if (!scene) return;
-        const format = (this._previzSaveFormat && this._previzSaveFormat.format) || "usda";
-        const done = await this._previzSaveSceneWrite(scene, this.previzRenderName(), format, canvasContext());
+        const current = this._sceneFiles?.get(this.activeTab);
+        const format = current ? current.split(".").pop().toLowerCase() : this._previzSaveFormat?.format || "usda";
+        const done = await this._previzSaveSceneWrite(scene, this.previzRenderName(), format, canvasContext(), current, newVersion);
         if (!done.ok) { notice("error", "Scene not saved", done.message); return; }
         notice("success", "Scene saved", done.where);
         if (done.notes.length) notice("info", "Saved, with notes", done.notes.join("\n"));
@@ -2209,7 +2215,7 @@ export const PrevizMixin = {
                     { value: "json", label: "Older JSON scene (.json, no meshes)" }],
             values: this._previzSaveFormat,
             go: "Save",
-            note: "Each save is a new version, so an earlier one is never written over. "
+            note: "Save as creates a new version. Save scene then updates that file. "
                 + "Meshes are referenced from the scene, never written into it: one that is not USD is converted "
                 + "once into assets/ beside it. Open scene\u2026 reads any of them back.",
             onExport: async (v) => {
@@ -2250,6 +2256,7 @@ export const PrevizMixin = {
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) return { ok: false, message: `Could not open ${file.name}: ${data.error || res.status}` };
                 this._previzOpenScene(data.scene);
+                if (data.editable) this._sceneFiles.set(this.activeTab, data.path);
                 this.previzChanged({ reload: true });
                 notice("info", "Scene opened", file.name);
                 return { ok: true };

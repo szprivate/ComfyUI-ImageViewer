@@ -19,6 +19,7 @@ Both folders sit inside ComfyUI's output directory on purpose: nothing here
 writes anywhere the viewer's other routes wouldn't (see path_access.py).
 """
 
+import uuid
 import json
 import os
 import re
@@ -155,6 +156,37 @@ def scene_versions(path):
         if found:
             return sorted(found)
     return [(None, path)] if os.path.isfile(path) else []
+
+
+def scene_target(path, new_version):
+    """Continue the opened file's numbering, even after changing canvas or shot."""
+    folder, base = os.path.split(path)
+    shot = _SHOT_V.match(base) if _VDIR.match(os.path.basename(folder)) else None
+    match = shot or _PLAIN_V.match(base)
+    version = int(match["v"]) if match else None
+    if new_version:
+        stem, ext = os.path.splitext(base)
+        series = path if match else os.path.join(folder, f"{stem}_v001{ext}")
+        version = max((v or 0 for v, _ in scene_versions(series)), default=0) + 1
+        if shot:
+            folder = os.path.join(os.path.dirname(folder), f"v{version:03d}")
+            base = f"{shot['shot']}_v{version:03d}_{shot['name']}{ext}"
+        else:
+            base = f"{match['name'] if match else stem}_v{version:03d}{ext}"
+        path = os.path.join(folder, base)
+    return {"path": path, "version": version, "relative": path}
+
+
+def write_scene(path, writer, *args):
+    """Build beside the destination so relative payloads resolve and failures leave it intact."""
+    temp = os.path.join(os.path.dirname(path), f".{uuid.uuid4().hex}{os.path.splitext(path)[1]}")
+    try:
+        result = writer(temp, *args)
+        os.replace(temp, path)
+        return result
+    finally:
+        if os.path.exists(temp):
+            os.remove(temp)
 
 
 def resolve_reference(path, follow="latest"):
