@@ -358,7 +358,13 @@ def _inside(item, prop, keys, frame):
             m0 = _component(a["to"], axis)
         if b.get("ti") is not None:
             m1 = _component(b["ti"], axis)
-        return _hermite(p0, p1, m0, m1, t, span)
+        at = _auto_tangent()
+        w0, w1 = at.handle_length(a.get("wo"), axis), at.handle_length(b.get("wi"), axis)
+        if w0 is None and w1 is None:
+            return _hermite(p0, p1, m0, m1, t, span)
+        # Handles with lengths of their own (Sebastian 2026-12-18).
+        return at.weighted_segment(p0, p1, m0, m1, span / 3 if w0 is None else w0,
+                                   span / 3 if w1 is None else w1, frame - a["f"], span)
 
     if isinstance(a["v"], (list, tuple)):
         return [each(k) for k in range(len(a["v"]))]

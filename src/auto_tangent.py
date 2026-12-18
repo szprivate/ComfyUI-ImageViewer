@@ -46,3 +46,50 @@ def segment_slopes(keys, i, value_of, fallback, diff=_minus):
     m0 = auto_key_slope(keys, i, value_of, diff) if a.get("ease") == AUTO else plain
     m1 = auto_key_slope(keys, i + 1, value_of, diff) if b.get("ease") == AUTO else plain
     return m0, m1
+
+
+MIN_LENGTH_SHARE = 0.01
+
+
+def handle_length(w, axis):
+    """One component of a key's handle length (`wi` / `wo`, frames), or None when it has none."""
+    if w is None:
+        return None
+    x = w[axis] if isinstance(w, (list, tuple)) else w
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None
+    return x if x == x and abs(x) != float("inf") else None
+
+
+def weighted_segment(p0, p1, m0, m1, w0, w1, local, span):
+    """One component of a segment whose handles have lengths of their own (the
+    page's weightedSegment in js/imageViewer_scene3d.js): a cubic Bezier in time and
+    value through (0, p0), (w0, p0 + m0 w0), (span - w1, p1 - m1 w1), (span, p1),
+    read `local` frames into the segment. A third of the span on both sides is
+    the plain cubic Hermite."""
+    if not span > 0:
+        return p0
+    w0 = max(span * MIN_LENGTH_SHARE, min(span, abs(w0)))
+    w1 = max(span * MIN_LENGTH_SHARE, min(span, abs(w1)))
+    x1, x2 = w0, span - w1
+
+    def x_at(u):
+        v = 1 - u
+        return 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u * span
+
+    x = max(0.0, min(float(span), float(local)))
+    lo, hi, u = 0.0, 1.0, x / span
+    for _ in range(60):
+        at = x_at(u)
+        if abs(at - x) < 1e-9 * span:
+            break
+        if at < x:
+            lo = u
+        else:
+            hi = u
+        u = (lo + hi) / 2
+    v = 1 - u
+    y1, y2 = p0 + m0 * w0, p1 - m1 * w1
+    return v * v * v * p0 + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u * p1

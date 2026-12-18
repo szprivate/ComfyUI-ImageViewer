@@ -2048,7 +2048,7 @@ export const PrevizMixin = {
             key.v = value.slice();
             // A hand-set tangent was shaped for the old numbers; the ease
             // speaks for the key again.
-            delete key.ti; delete key.to;
+            delete key.ti; delete key.to; delete key.wi; delete key.wo;
         }
     },
 
