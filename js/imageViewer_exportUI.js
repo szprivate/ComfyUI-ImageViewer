@@ -82,10 +82,12 @@ export async function exportTarget(kind, name, ext, context, version, sequence) 
     } catch (_) { return null; }
 }
 
-// ── where it is saved: the usual place, or a folder picked ───────────────────
+// ── where it is saved: the shot context, or a folder picked ───────────────────
+const SHOT_CONTEXT = "Shot context";
+const SHOT_HINT = "Save the next version in the shot folder from AYON or agentY. Without a shot, use the viewer’s folder.";
 
 /** The folder picked for exports of `group` (an export dialog's kind, or "previz" for
- *  the 3D space's renders), or "" when they go to the usual place (export_rules). */
+ *  the 3D space's renders), or "" when they go to the shot context (export_rules). */
 export function chosenFolder(group) {
     try {
         if (localStorage.getItem("imageviewer.saveIn." + group) !== "folder") return "";
@@ -102,7 +104,7 @@ export function exportContext(group, base = canvasContext()) {
 
 /**
  * A "Save in" row for a form that is not the export dialog (the render settings, the
- * playblast): the usual place, or a folder picked with the shared folder picker. What
+ * playblast): the shot context, or a folder picked with the shared folder picker. What
  * is chosen is kept per `group` and read back by exportContext(group).
  */
 export function saveInRow(host, { group, kind, label = "Save in" } = {}) {
@@ -115,7 +117,7 @@ export function saveInRow(host, { group, kind, label = "Save in" } = {}) {
     };
     const r = el("div", "rd-row export-savein-row");
     const sel = el("select", "rd-in export-savein");
-    for (const [v, t] of [["rule", "The usual place (next version)"], ["folder", "A folder I pick\u2026"]]) {
+    for (const [v, t] of [["rule", SHOT_CONTEXT], ["folder", "Select folder"]]) {
         sel.append(Object.assign(el("option"), { value: v, textContent: t }));
     }
     const shown = el("span", "rd-hint export-savein-path");
@@ -123,6 +125,7 @@ export function saveInRow(host, { group, kind, label = "Save in" } = {}) {
     change.type = "button";
     const sync = () => {
         const f = chosenFolder(group);
+        sel.title = f ? f : SHOT_HINT;
         sel.value = f ? "folder" : "rule";
         shown.textContent = f || "";
         shown.title = f ? "Saved here as the next version: nothing is written over" : "";
@@ -263,7 +266,7 @@ export async function openExportDialog(host, spec) {
 
     // Where it is saved: the same folder browser as Save as, at the top of the dialog
     // (Sebastian 2026-12-04: "export dialogues should use the same general save
-    // dialogue"). What it shows is where the file goes; "The usual place" (export_rules:
+    // dialogue"). What it shows is where the file goes; "Shot context" (export_rules:
     // the shot's folder, else the viewer's, the next version) is ticked until another
     // folder is opened in it. Inside what the viewer may open, as every dialog's browser.
     const canPick = !spec.plain && spec.where !== false && spec.folderChoice !== false;
@@ -275,9 +278,8 @@ export async function openExportDialog(host, spec) {
     usualBox.type = "checkbox";
     usualBox.checked = usual;
     const usualRow = el("label", "rd-check export-usual-row");
-    usualRow.title = "Ticked: where exports of this kind go by the rules - the shot's folder when the canvas names one, "
-        + "else the viewer's own folder - as the next version. Open another folder above to save there instead.";
-    usualRow.append(usualBox, doc.createTextNode(" The usual place (the shot's folder, else the viewer's), as the next version"));
+    usualRow.title = SHOT_HINT + " Open another folder above to save there instead.";
+    usualRow.append(usualBox, doc.createTextNode(" " + SHOT_CONTEXT));
     const fbMessage = el("div", "rd-message export-fbsay");
     let fb = null;
     let driving = 0;                     // the dialog itself is moving the browser: not a choice of folder
@@ -398,7 +400,7 @@ export async function openExportDialog(host, spec) {
     go.onclick = async () => {
         if (busy) return;
         if (canPick && !usualBox.checked && !picked_folder()) {
-            message.textContent = "Pick a folder to save in, or tick the usual place.";
+            message.textContent = "Choose a folder or enable Shot context.";
             message.classList.add("error");
             return;
         }

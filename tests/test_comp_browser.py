@@ -477,13 +477,13 @@ class CompBrowserTests(unittest.TestCase):
         # Sebastian 2026-12-04: an export IS a Save as - the folder browser on top, always there.
         pg.wait_for_function(f"() => !!{d} && !!{d}.querySelector('.export-usual') && !!{d}.querySelector('.pick-path').value", timeout=5000)
         self.assertTrue(pg.evaluate(f"() => !!{d}.querySelector('.pick-newdir') && !!{d}.querySelector('.pick-jump')"))
-        # The usual place first: ticked, the rule's folder.
+        self.assertEqual(pg.evaluate(f"() => {d}.querySelector('.export-usual-row').textContent.trim()"), "Shot context")
         self.assertTrue(pg.evaluate(f"() => {d}.querySelector('.export-usual').checked"))
         pg.wait_for_function(f"() => /imageviewer\\/images\\/still_v001\\.png$/.test({d}.querySelector('.export-where').textContent)", timeout=5000)
         folder = os.path.join(self.dirs["output"], "deliveries")
         browse_to(pg, "export-dlg", folder)                     # made with the dialog's New folder
         self.assertTrue(os.path.isdir(folder))
-        # Opening another folder in it is choosing it: the usual place is no longer ticked.
+        # Opening another folder in it is choosing it: Shot context is no longer ticked.
         self.assertFalse(pg.evaluate(f"() => {d}.querySelector('.export-usual').checked"))
         want = os.path.join(folder, "still_v001.png")
         pg.wait_for_function(f"(w) => {d}.querySelector('.export-where').textContent.endsWith('deliveries/still_v001.png')", arg=want, timeout=5000)

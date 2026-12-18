@@ -1945,7 +1945,7 @@ textarea.param-input {
 .export-browse { margin: 2px 0 8px; }
 .export-browse .pick-list { height: 200px; }
 .saveas-dlg .rd-row { margin-top: 6px; }
-/* An export is a Save as (Sebastian 2026-12-04): the browser on top, "The usual place" under it. */
+/* An export is a Save as (Sebastian 2026-12-04): the browser on top, "Shot context" under it. */
 .export-saveas .pick-list { height: 200px; }
 .export-usual-row { display: block; margin: 6px 0 4px; }
 .export-saveas .export-name { flex: 1; min-width: 120px; }

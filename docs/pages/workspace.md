@@ -42,7 +42,7 @@ Accessible folders are ComfyUI's input, output and temp folders plus those added
 Every dialog that opens, saves or exports a file has the same folder browser at the top: **Go to…** (where files of that kind are kept, and every folder the viewer may open), the folder above, the path (type or paste one and press Enter) and, when saving, **New folder**.
 
 - **Save as…** (a comp, a picture in layers, a cut) saves into the folder shown. Files already there are listed dimmed; a click takes the name. A name that is taken asks before it overwrites.
-- **Export** dialogs, 3D renders and playblasts have a **Save in** row: *The usual place* (the shot's folder when the canvas names one, else the viewer's own, always the next version) or *A folder I pick…*. A picked folder still gets the next version, so nothing is written over, and it is remembered for the next export of that kind.
+- In 3D renders and playblasts, **Save in** offers **Shot context** and **Select folder**. **Shot context** uses the AYON or agentY shot folder, falling back to the viewer’s folder when no shot is set. In export dialogs, opening another folder clears **Shot context**. The viewer remembers your choice for that export type and saves the next version in either location.
 - **Open** and **Add** dialogs that take pictures, films or sound also have **From this computer…**: the system's own file dialog. The files are copied into ComfyUI's input folder (`input/edits`) and used from there.
 
 Folders can only be picked inside ComfyUI's input, output and temp folders and the folders added under **Settings ▸ ComfyUI Image Viewer ▸ Folders**.
