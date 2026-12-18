@@ -5,7 +5,7 @@
 //
 // It is the render (imageViewer_previzRender.js, previzRender) with its own
 // few choices and a frame filter that writes the display over each frame, so
-// it lands where every export lands - output/previz/<name>_playblast as the
+// it lands where every export lands - <name>_playblast as the
 // next version - and in the History, without a loader node on the graph and
 // without touching the shot's own render settings.
 import * as S from "./imageViewer_scene3d.js";
@@ -141,7 +141,7 @@ export const PrevizPlayblastMixin = {
         box.append(head, row("Camera", camera), row("Frames", rangeWrap), row("Size", scale), row("Format", format),
                    row("Shading", shading), row("HUD", hudWrap), row("Note", note),
                    saveInRow(host, { group: "previz", kind: "video" }),
-                   el("div", "rd-summary", "Lands in the History, as the next version: output/previz/…_playblast, or the folder picked."),
+                   el("div", "rd-summary", "Frames and the versioned playblast go to the selected destination. The movie appears in History."),
                    progress, message, foot);
         shade.append(box);
         host.append(shade);

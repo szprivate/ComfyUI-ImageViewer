@@ -3457,11 +3457,20 @@ try:
                 return web.json_response({"error": str(e)}, status=500)
             return web.json_response({"ok": True, "name": previz._safe_name(name), "path": path})
 
-        async def _imageviewer_previz_frame(request):
-            """One rendered frame of a shot, straight from the viewer's canvas.
+        # Keep destinations server-side. Abandoned takes retain their files on disk.
+        render_takes = {}
 
-            Like every other upload here the PNG is decoded and re-encoded, so
-            what lands in ./output/previz is an image and nothing else."""
+        def _render_take(data, name, fmt):
+            token = data.get("take")
+            take = render_takes.get(token) if isinstance(token, str) else None
+            if take is None or take.name != name or take.fmt != fmt:
+                raise ValueError("unknown render take")
+            if not path_access.is_allowed(take.target["folder"]):
+                raise ValueError("render folder is no longer available")
+            return take
+
+        async def _imageviewer_previz_frame(request):
+            """Decode and re-encode one canvas frame in its export destination."""
             if previz is None:
                 return web.json_response({"error": "unavailable"}, status=500)
             try:
@@ -3477,24 +3486,44 @@ try:
                 return web.json_response({"error": "bad frame index"}, status=400)
             if index < 0 or index > 99999:
                 return web.json_response({"error": "frame index out of range"}, status=400)
-            if data.get("first"):
-                previz.clear_render(name)          # a new take replaces the old one
+            take = None
             try:
                 raw, _ext = _decode_image_upload(data.get("dataurl"), force_png=True)
+                if data.get("rule") or data.get("take"):
+                    fmt = str(data.get("format") or "mp4").lower()
+                    if data.get("first"):
+                        take = previz.RenderTake(name, fmt, data.get("context"), index)
+                        folder = take.target["folder"]
+                        if not path_access.is_allowed(folder):
+                            raise ValueError(path_access.refusal(folder))
+                        os.makedirs(folder, exist_ok=True)
+                    else:
+                        take = _render_take(data, name, fmt)
+                    if index != take.next_index:
+                        raise ValueError("unexpected render frame number")
+                    path = take.frame(index)
+                else:
+                    if data.get("first"):
+                        previz.clear_render(name)
+                    previz.renders_dir(name, create=True)
+                    path = previz.frame_path(name, index)
+                with open(path, "xb" if take else "wb") as fh:
+                    fh.write(raw)
+                if take:
+                    take.next_index += 1
+                    render_takes.pop(take.token, None)
+                    render_takes[take.token] = take
+                    if len(render_takes) > 256:
+                        render_takes.pop(next(iter(render_takes)))
             except ValueError as e:
                 return web.json_response({"error": str(e)}, status=400)
-            previz.renders_dir(name, create=True)
-            path = previz.frame_path(name, index)
-            try:
-                with open(path, "wb") as fh:
-                    fh.write(raw)
             except OSError as e:
                 return web.json_response({"error": str(e)}, status=500)
-            return web.json_response({"ok": True, "path": path,
-                                      "dir": os.path.dirname(path)})
+            return web.json_response({"ok": True, "path": path, "dir": os.path.dirname(path),
+                                      "take": take.token if take else None})
 
         async def _imageviewer_previz_encode(request):
-            """Encode a finished take into output/previz/<name>.<format>."""
+            """Encode the uploaded frames beside the final movie."""
             if previz is None:
                 return web.json_response({"error": "unavailable"}, status=500)
             try:
@@ -3520,15 +3549,20 @@ try:
             codec = export_rules.video_settings(fmt, data.get("codec"), quality)["codec"] \
                 if data.get("codec") else None
             where = None
-            if data.get("rule"):
-                try:
+            try:
+                take = _render_take(data, name, fmt) if data.get("take") else None
+                if take:
+                    where = take.target
+                    if os.path.lexists(where["path"]):
+                        raise ValueError("the render destination already exists")
+                elif data.get("rule"):
                     where = export_rules.target("video", name, fmt, folder_paths.get_output_directory(),
                                                 data.get("context"))
-                except ValueError as e:
-                    return web.json_response({"error": str(e)}, status=400)
-            try:
                 path = previz.encode_render(name, fps, fmt, quality, codec,
-                                            out=where["path"] if where else None)
+                                            out=where["path"] if where else None,
+                                            paths=take.paths() if take else None)
+                if take:
+                    del render_takes[take.token]
             except ValueError as e:
                 return web.json_response({"error": str(e)}, status=400)
             except Exception as e:
@@ -3552,9 +3586,15 @@ try:
             name = data.get("name") or "shot"
             from . import export_rules
             try:
-                seq = export_rules.sequence_target("frame", name, "png",
-                                                   folder_paths.get_output_directory(), data.get("context"))
-                paths = previz.publish_frames(name, seq)
+                if data.get("take"):
+                    take = _render_take(data, name, "png")
+                    seq, paths = take.target, take.paths()
+                    previz.note_render(name, folder=seq["folder"], stem=seq["stem"])
+                    del render_takes[take.token]
+                else:
+                    seq = export_rules.sequence_target("frame", name, "png",
+                                                       folder_paths.get_output_directory(), data.get("context"))
+                    paths = previz.publish_frames(name, seq)
             except ValueError as e:
                 return web.json_response({"error": str(e)}, status=400)
             except OSError as e:

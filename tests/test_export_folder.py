@@ -91,6 +91,63 @@ class ExportFolder(unittest.TestCase):
     def _post(self, route, body, headers=None):
         return self._posts([(route, body, headers)])[0]
 
+    def test_render_frames_follow_the_export_from_first_upload(self):
+        import base64
+        import io
+        from pathlib import Path
+        from PIL import Image
+
+        def image(width=64):
+            buf = io.BytesIO()
+            Image.new("RGB", (width, 32), "red").save(buf, "PNG")
+            return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+        async def go():
+            async with TestClient(TestServer(self.app)) as client:
+                async def post(route, status=200, **kw):
+                    r = await client.post("/imageviewer/previz_" + route,
+                                          json={"name": "shot", "rule": True, **kw})
+                    data = await r.json()
+                    self.assertEqual(r.status, status, data)
+                    return data
+
+                async def start(context, fmt="mp4", status=200):
+                    return await post("frame", status, format=fmt, first=True, index=5,
+                                      dataurl=image(), context=context)
+
+                folder = Path(self.dirs["input"]) / "picked"
+                ctx = {"folder": str(folder)}
+                await start({"folder": self.outside}, status=400)
+                one, two = await start(ctx), await start(ctx)
+                self.assertEqual(Path(one["path"]).parent, folder)
+                self.assertTrue(Path(two["path"]).is_file())
+                unrelated = folder / "frame_0005.png"
+                unrelated.write_bytes(b"keep")
+                self.assertFalse((Path(self.dirs["output"]) / "previz").exists())
+                await post("frame", index=6, dataurl=image(), take=one["take"])
+                movie = await post("encode", take=one["take"], context={"shot": "changed"})
+                self.assertEqual(Path(movie["path"]), folder / "shot_v001.mp4")
+                self.assertTrue(Path(movie["path"]).is_file())
+                self.assertFalse(Path(one["path"]).exists())
+                self.assertEqual(unrelated.read_bytes(), b"keep")
+                await post("frame", index=6, dataurl=image(80), take=two["take"])
+                error = await post("encode", 400, take=two["take"])
+                self.assertIn(str(folder), error["error"])
+                self.assertTrue(Path(two["path"]).is_file())
+                self.assertFalse(list(folder.glob("*.part.*")))
+                for context in (ctx, {"sequence": "seq", "shot": "sh010"}, {}):
+                    for fmt in ("png", "mp4"):
+                        first = await start(context, fmt)
+                        final = await post("publish" if fmt == "png" else "encode",
+                                           format=fmt, take=first["take"])
+                        self.assertEqual(Path(first["path"]).parent, Path(final["path"]).parent)
+                        self.assertTrue(Path(final["path"]).is_file())
+                        if fmt == "png":
+                            self.assertEqual(first["path"], final["path"])
+                        if context.get("shot"):
+                            self.assertIn("sh010", Path(final["path"]).parts)
+        asyncio.run(go())
+
     def test_a_picked_folder_takes_the_file_as_the_next_version(self):
         folder = os.path.join(self.dirs["input"], "plates")
         os.makedirs(folder)

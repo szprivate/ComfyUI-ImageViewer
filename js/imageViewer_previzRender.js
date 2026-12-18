@@ -7,8 +7,8 @@
 // on — starts from the same choices.
 //
 // Frames go up one at a time, because a canvas hands over one picture at a
-// time. A video format then has the server encode them into
-// output/previz/<name>.<format> and drop the stills; PNG keeps the stills,
+// time. They land beside the export. Video encoding removes its own frames
+// after success. PNG keeps the stills,
 // numbered by their frame in the shot. The Image Viewer 3D Scene node reads back
 // whichever is there.
 import { app } from "../../scripts/app.js";
@@ -385,6 +385,8 @@ export const PrevizRenderMixin = {
         const { start, end, count } = this._renderRange({ ...st, end: Number.isFinite(st.end) ? st.end : null }, scene);
         const isVideo = st.format !== "png";
         const fps = Number(st.fps) || scene.fps || 24;
+        const context = exportContext("previz");
+        let take;
         const wasFrame = Math.round(this.currentFrame || 0);
         this._previzRendering = true;
         this._previzRenderStop = false;
@@ -416,39 +418,37 @@ export const PrevizRenderMixin = {
                 const res = await fetch(api.apiURL("/imageviewer/previz_frame"), {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ name, index: f, dataurl, first: f === start }),
+                    body: JSON.stringify({ name, index: f, dataurl, first: f === start, take, context, format: st.format, rule: true }),
                 });
                 const info = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(info.error || `the server answered ${res.status}`);
-                if (f === start) { firstPath = info.path || null; framesDir = info.dir || null; }
+                if (f === start) { take = info.take; firstPath = info.path || null; framesDir = info.dir || null; }
                 done++;
                 view._setStatus(`Rendering ${name}: frame ${done} of ${count}…`);
             }
             view.endRender();
             result.frames = done;
             if (result.stopped) {
-                result.message = `Stopped after ${done} of ${count} frames. They are in output/previz/${name}/`
-                    + (isVideo ? " — not encoded." : ".");
+                result.message = `Stopped after ${done} of ${count} frames.`
+                    + (framesDir ? ` Frames kept in ${framesDir}.` : "");
                 view._setStatus(result.message);
             } else if (!isVideo) {
-                // The stills leave the working folder for where every export
-                // goes, as the next version; an older server keeps them where
-                // they were uploaded.
-                let kept = `output/previz/${name}/`;
+                let kept = framesDir || firstPath;
                 try {
                     const pub = await fetch(api.apiURL("/imageviewer/previz_publish"), {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ name, context: exportContext("previz") }),
+                        body: JSON.stringify({ name, context, take }),
                     });
                     const info = await pub.json().catch(() => ({}));
+                    if (!pub.ok && take) throw new Error(info.error || "Could not publish frames");
                     if (pub.ok && info.dir) {
                         firstPath = info.path || firstPath;
                         framesDir = info.dir;
                         result.landed = info.paths || [firstPath];
                         kept = /^([a-z]:)?\//i.test(info.relative || "") ? info.relative : "output/" + info.relative;
                     }
-                } catch (_) { /* they are still where they were uploaded */ }
+                } catch (e) { if (take) throw e; }
                 result.message = `Wrote ${done} PNG${done === 1 ? "" : "s"}: ${kept}`;
                 result.where = kept;
                 view._setStatus(result.message);
@@ -460,7 +460,7 @@ export const PrevizRenderMixin = {
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ name, fps, format: st.format, quality: st.quality,
                                            codec: st.format === "mov" ? (st.codec || "prores") : "",
-                                           rule: true, context: exportContext("previz") }),
+                                           rule: true, context, take }),
                 });
                 const encData = await enc.json().catch(() => ({}));
                 if (!enc.ok) throw new Error(encData.error || `the server answered ${enc.status}`);

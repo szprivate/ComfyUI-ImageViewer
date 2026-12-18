@@ -6,17 +6,10 @@ Image Viewer 3D Scene node. This module only deals with what has to live on disk
   • scene files. They are saved where every export goes (export_rules: the
     shot's folder, or `output/imageviewer/scenes`, versioned); `output/3d_scenes` is
     where they went before that and is still read.
-  • rendered shots. The viewer plays the shot back through a camera and posts
-    one PNG per frame into `output/previz/<name>/` - the take's working folder,
-    because that is all a browser canvas can hand over. A finished take is then
-    put where every export goes: encoded into a clip, or its frames moved, as a
-    new version. `output/previz/<name>.latest.json` says where that was, and it
-    is how the node finds the take by its name; a take from before the rule
-    (`output/previz/<name>.mp4`, or its frames left in the working folder) is
-    still read.
-
-Both folders sit inside ComfyUI's output directory on purpose: nothing here
-writes anywhere the viewer's other routes wouldn't (see path_access.py).
+  • rendered shots. The first upload fixes the export version and folder.
+    PNG sequences land directly in place. Video frames sit beside the clip
+    until encoding succeeds. Older clients still use output/previz/<name>.
+    The latest.json pointer lets the node find the finished take.
 """
 
 import uuid
@@ -295,6 +288,32 @@ def existing_video(name):
     return None
 
 
+class RenderTake:
+    """A version reserved by the first uploaded frame, scoped to one render."""
+
+    def __init__(self, name, fmt, context, first):
+        from . import export_rules
+        self.name, self.fmt = name, fmt
+        self.first = self.next_index = first
+        self.token = uuid.uuid4().hex
+        output = folder_paths.get_output_directory()
+        if fmt == "png":
+            self.target = export_rules.sequence_target("frame", name, fmt, output, context)
+            self.stem = self.target["stem"]
+        elif fmt in VIDEO_FORMATS:
+            self.target = export_rules.target("video", name, fmt, output, context)
+            # The versioned stem also reserves the number for concurrent exports.
+            self.stem = os.path.splitext(os.path.basename(self.target["path"]))[0] + ".frames-" + self.token
+        else:
+            raise ValueError("unknown render format")
+
+    def frame(self, index):
+        return os.path.join(self.target["folder"], f"{self.stem}.{index:04d}.png")
+
+    def paths(self):
+        return [self.frame(i) for i in range(self.first, self.next_index)]
+
+
 def frame_path(name, index):
     return os.path.join(renders_dir(name), f"frame_{int(index):04d}.png")
 
@@ -392,7 +411,7 @@ def publish_frames(name, seq):
     return moved
 
 
-def encode_render(name, fps=24.0, fmt="mp4", quality="high", codec=None, out=None):
+def encode_render(name, fps=24.0, fmt="mp4", quality="high", codec=None, out=None, paths=None):
     """Turn the uploaded frames of `name` into a clip: at `out` when the caller
     has decided where (the export rule), else output/previz/<name>.<fmt>.
 
@@ -403,7 +422,9 @@ def encode_render(name, fps=24.0, fmt="mp4", quality="high", codec=None, out=Non
     both behind would double the disk cost of every take. Raises with a readable
     message when this install has no encoder.
     """
-    paths = _working_frames(name)
+    legacy = paths is None
+    if legacy:
+        paths = _working_frames(name)
     if not paths:
         raise ValueError("there are no rendered frames to encode")
 
@@ -433,21 +454,25 @@ def encode_render(name, fps=24.0, fmt="mp4", quality="high", codec=None, out=Non
     except Exception as e:
         if writer is not None:
             writer.close(keep=False)
-        raise ValueError(f"could not encode the shot ({e}). Frames kept in {renders_dir(name)}.") from e
+        raise ValueError(f"could not encode the shot ({e}). Frames kept in {os.path.dirname(paths[0])}.") from e
 
-    # One take, one clip: a re-render into another container must not leave
-    # the old one behind for the node to read.
-    for other in VIDEO_FORMATS:
-        if other != fmt:
-            try:
-                os.remove(video_path(name, other))
-            except OSError:
-                pass
-    _clear_frames(name)
-    try:
-        os.rmdir(renders_dir(name))          # empty now; leave it tidy
-    except OSError:
-        pass
+    # Only remove files belonging to this take, never unrelated PNGs in the export folder.
+    for path in paths:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    if legacy:
+        for other in VIDEO_FORMATS:
+            if other != fmt:
+                try:
+                    os.remove(video_path(name, other))
+                except OSError:
+                    pass
+        try:
+            os.rmdir(renders_dir(name))
+        except OSError:
+            pass
     if placed:
         note_render(name, path=out)
     return out
