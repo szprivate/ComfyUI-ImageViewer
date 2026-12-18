@@ -30,6 +30,10 @@ export const TANGENT_ICONS = {
     flat: _ICON("<path d='M2 12 C5 12 5 5 8 5 C11 5 11 12 14 12' opacity='0.45'/><path d='M4.5 5 H11.5'/>" + _DOTS([8, 5], [4.5, 5], [11.5, 5])),
 };
 
+/** The Free tangent length button's icon: an open padlock beside a handle. */
+export const FREE_ICON = _ICON("<rect x='2' y='8' width='7' height='6' rx='1'/><path d='M4 8 V5.5 a2.5 2.5 0 0 1 5 -1'/>"
+    + "<path d='M11 6 L15 2' opacity='0.8'/>" + _DOTS([11, 6], [15, 2]));
+
 /**
  * The tangent types as a row of icon buttons (`.curves-tans`): `modes` the ones to offer,
  * `pick(mode)` on a click. Returns {el, buttons: {mode: button}}.

@@ -1119,6 +1119,8 @@ textarea.param-input {
 /* A tangent handle and the arm holding it. */
 .curves-body .kf-tan { width: 8px; height: 8px; margin: -4px 0 0 -4px; background: #111;
     border: 2px solid #888; border-radius: 50%; cursor: crosshair; z-index: 5; }
+/* An unlocked handle (its length is free): a square. */
+.curves-body .kf-tan.free { border-radius: 1px; }
 .kf-tan-line { position: absolute; height: 1px; transform-origin: 0 0; opacity: 0.55; z-index: 3;
     pointer-events: none; }
 
@@ -2741,6 +2743,8 @@ audio.src-media { width: 90%; }
 .curves-tans .curves-tan:last-child { border-radius: 0 3px 3px 0; }
 .curves-tans .curves-tan + .curves-tan { margin-left: -1px; }
 .curves-tans .curves-tan.on { color: #f60; }
+.curves-tan-free { padding: 1px 4px; margin-left: 4px; display: inline-flex; align-items: center; justify-content: center; }
+.curves-tan-free.on { color: #f60; }
 .curves-tan-row { align-self: flex-start; margin: 2px 0; }
 .curves-tans .curves-tan:disabled { opacity: 0.45; }
 .ds-info { margin-left: auto; color: #888; font-size: 11px; white-space: nowrap; }

@@ -276,8 +276,8 @@ class Comp:
         for k in track:
             if k["f"] == f:
                 k.update(v=copy.deepcopy(value), ease=ease)
-                k.pop("ti", None)
-                k.pop("to", None)
+                for f in ("ti", "to", "wi", "wo"):
+                    k.pop(f, None)
                 break
         else:
             track.append({"f": f, "v": copy.deepcopy(value), "ease": ease})

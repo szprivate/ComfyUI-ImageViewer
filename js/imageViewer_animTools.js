@@ -77,6 +77,8 @@ function _remapTrack(item, prop, frames, fn, stretch = 1) {
         if (stretch !== 1) {
             if (nk.ti !== undefined) nk.ti = _scaleTangent(nk.ti, stretch);
             if (nk.to !== undefined) nk.to = _scaleTangent(nk.to, stretch);
+            if (nk.wi !== undefined) nk.wi = _scaleTangent(nk.wi, 1 / stretch);
+            if (nk.wo !== undefined) nk.wo = _scaleTangent(nk.wo, 1 / stretch);
         }
         landed.set(nk.f, nk);                       // in time order: the later one wins
     }
@@ -165,6 +167,8 @@ export function setKeysEase(items, sel, ease) {
                 k.ease = ease;
                 delete k.ti;
                 delete k.to;
+                delete k.wi;
+                delete k.wo;
                 n++;
             }
         }
@@ -233,6 +237,8 @@ export function pasteKeys(items, clip, frame, targets = null, { canKey = null } 
         if (!k) return;
         if (c.key.ti !== undefined) k.ti = _clone(c.key.ti); else delete k.ti;
         if (c.key.to !== undefined) k.to = _clone(c.key.to); else delete k.to;
+        for (const w of ["wi", "wo"]) if (c.key[w] !== undefined) k[w] = _clone(c.key[w]); else delete k[w];
+        if (c.key.free) k.free = true; else delete k.free;
         out.push({ id: item.id, prop: c.prop, f });
     };
     const onto = targets && targets.length && ids.length === 1 ? targets : null;
@@ -279,6 +285,9 @@ export function retimeKeys(items, tracks, from, to, newTo, ripple = true) {
             if (inRange.has(x.f) || x.f === a) {
                 if (x.ti !== undefined) x.ti = _scaleTangent(x.ti, k);
                 if (x.to !== undefined) x.to = _scaleTangent(x.to, k);
+                // Handle lengths are frames: they stretch with the keys.
+                if (x.wi !== undefined) x.wi = _scaleTangent(x.wi, 1 / k);
+                if (x.wo !== undefined) x.wo = _scaleTangent(x.wo, 1 / k);
             }
         }
         const shift = target - b;

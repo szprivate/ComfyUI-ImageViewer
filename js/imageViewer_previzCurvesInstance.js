@@ -13,7 +13,7 @@
 import * as S3 from "./imageViewer_scene3d.js";
 import { eulerFilter as eulerFilterKeys } from "./imageViewer_eulerFilter.js";
 import { notice } from "./imageViewer_exportUI.js";
-import { buildCurvePanel, svgLine, tangentArm, tangentButtons } from "./imageViewer_curveUI.js";
+import { buildCurvePanel, svgLine, tangentArm, tangentButtons, FREE_ICON } from "./imageViewer_curveUI.js";
 import * as A from "./imageViewer_animTools.js";
 import { fitFrames, fitValues } from "./imageViewer_curveFit.js";
 
@@ -239,6 +239,15 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         ui.tanBtns = tans.buttons;
         const group = tans.el;
         bar.append(group);
+        // Unlock the handles' lengths (Sebastian 2026-12-18): a free key's handle drag
+        // changes how long the handle is as well as its angle. Lit when every selected key is free.
+        ui.freeBtn = btn("", "Free tangent length: unlock the selected keys' handles, so dragging one " +
+            "changes its length as well as its angle. Click again to lock them (the lengths they have stay). " +
+            "Double-click a handle for the key's ease again", () => toggleFreeTangents());
+        ui.freeBtn.classList.add("curves-tan-free");
+        ui.freeBtn.setAttribute("aria-label", "Free tangent length");
+        ui.freeBtn.innerHTML = FREE_ICON;
+        bar.append(ui.freeBtn);
         ui.sub.parentNode.insertBefore(bar, ui.sub);
         ui.tools = bar;
     }
@@ -874,6 +883,35 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         }
         const one = seen.size === 1 ? [...seen][0] : null;
         for (const [mode, b] of Object.entries(ui.tanBtns)) b.classList.toggle("on", mode === one);
+        if (ui.freeBtn) {
+            const keys = freeTargets();
+            ui.freeBtn.classList.toggle("on", keys.length > 0 && keys.every((k) => S.tangentsFree(k.item, k.prop, k.f)));
+        }
+    }
+
+    /** The selected keys whose handle lengths can be unlocked: {item, prop, f}, one per key (not a roto shape's). */
+    function freeTargets() {
+        const scene = v.previzScene();
+        const out = [];
+        for (const s of selKeys()) {
+            const item = S.itemById(scene, s.id);
+            if (!item || !S.tangentsFree) continue;
+            if (S.handleAt && S.handleAt(item, s.prop, s.f, 0, "out")) continue;   // has handles of its own
+            out.push({ item, prop: s.prop, f: s.f });
+        }
+        return out;
+    }
+
+    /** Unlock the selected keys' handle lengths, or lock them when every one is unlocked. */
+    function toggleFreeTangents(on) {
+        const keys = freeTargets();
+        if (!keys.length) { notice("info", "Free tangent length", "Select keys in the Curve Editor first."); return 0; }
+        const free = on === undefined ? !keys.every((k) => S.tangentsFree(k.item, k.prop, k.f)) : !!on;
+        v.previzSnapshot(free ? "free tangent length" : "lock tangent length");
+        let n = 0;
+        for (const k of keys) if (S.setTangentsFree(k.item, k.prop, k.f, free)) n++;
+        v.previzChanged();
+        return n;
     }
 
     // ── Selection ────────────────────────────────────────────────────────────
@@ -1118,29 +1156,28 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
             const dir = side === "in" ? -1 : 1;
             // A channel whose handles have a reach of their own (a Comp roto shape's ease) puts them there.
             const own = S.handleAt ? S.handleAt(item, ch.prop, key.f, ch.axis, side) : null;
-            const hx = own ? key.f + own.df : key.f + dir * reach;
-            const hy = own ? val + own.dv : val + dir * reach * slope;
+            // An unlocked key, or one given a length, shows its handle as long as it really is (in frames).
+            const free = !own && !!S.tangentsFree && S.tangentsFree(item, ch.prop, key.f);
+            const sized = !own && (free || (!!S.hasTangentLength && S.hasTangentLength(item, ch.prop, key.f, ch.axis, side)));
+            const len = sized ? S.tangentLengthAt(item, ch.prop, key.f, ch.axis, side) : reach;
+            const hx = own ? key.f + own.df : key.f + dir * len;
+            const hy = own ? val + own.dv : val + dir * len * slope;
 
             const x2 = g.X(hx), y2 = g.Y(hy);
             tangentArm(wrap, g.X(key.f), g.Y(val), x2, y2, ch.color);
 
             const h = doc.createElement("div");
-            h.className = "kf-tan";
+            h.className = free ? "kf-tan free" : "kf-tan";
             h.style.left = x2 + "%";
             h.style.top = y2 + "%";
             h.style.borderColor = ch.color;
             h.title = `${ch.label} · ${side === "in" ? "incoming" : "outgoing"} tangent ` +
-                      `(${Math.round(slope * 1000) / 1000} per frame)\n` +
-                      "drag to shape · Alt to break the pair · double-click for the key's ease again";
+                      `(${Math.round(slope * 1000) / 1000} per frame` +
+                      (sized ? `, ${Math.round(len * 100) / 100} frames long)` : ")") + "\n" +
+                      (free ? "drag to shape and size · " : "drag to shape · ") +
+                      "Alt to break the pair · double-click for the key's ease again";
             h.onmousedown = (e) => tangentDown(e, item, ch, key, side, g);
-            h.ondblclick = (e) => {
-                e.preventDefault(); e.stopPropagation();
-                v.previzSnapshot("reset tangents");
-                const scene = v.previzScene();
-                for (const s of selKeys()) S.clearTangents(S.itemById(scene, s.id), s.prop, s.f);
-                S.clearTangents(item, ch.prop, key.f);
-                v.previzChanged();
-            };
+            h.ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); resetTangents(item, ch, key); };
             wrap.append(h);
         }
     }
@@ -1294,14 +1331,35 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
      * the same angle on screen as the one dragged (every curve shares the
      * graph's scale), so a row of keys keeps their differences.
      */
+    /** A handle's double-click: the selected keys' handles follow their ease again (lengths too). */
+    function resetTangents(item, ch, key) {
+        v.previzSnapshot("reset tangents");
+        const scene = v.previzScene();
+        for (const s of selKeys()) S.clearTangents(S.itemById(scene, s.id), s.prop, s.f);
+        S.clearTangents(item, ch.prop, key.f);
+        v.previzChanged();
+    }
+
     function tangentDown(e, item, ch, key, side, g) {
         if (e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
+        // A double-click is counted here: the press draws the handles again, so the second
+        // press lands on a new handle and the browser sends no dblclick (as on the dots).
+        const hid = `${item.id}|${ch.prop}|${ch.axis}|${key.f}|${side}`;
+        const now = Date.now(), last = st._previzCurveLastTan;
+        st._previzCurveLastTan = { id: hid, t: now, x: e.clientX, y: e.clientY };
+        if (last && last.id === hid && now - last.t < 400 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 5) {
+            st._previzCurveLastTan = null;
+            resetTangents(item, ch, key);
+            return;
+        }
         const wrap = ui.wrap;
         const win = v._viewerWindow();
         const rect = wrap.getBoundingClientRect();
         const broken = e.altKey;
+        const free = !!S.tangentsFree && S.tangentsFree(item, ch.prop, key.f)
+            && !(S.handleAt && S.handleAt(item, ch.prop, key.f, ch.axis, side));
         // Screen pixels per value over pixels per frame: slope -> screen angle.
         const k = ((GRAPH.bottom - GRAPH.top) / 100 * rect.height / ((g.hi - g.lo) || 1))
                 / ((rect.width || 1) / (g.span || 1));
@@ -1332,6 +1390,8 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
             // Handles with a reach of their own follow the pointer where it is (across = reach, up = value).
             if (!(S.setHandle && S.setHandle(item, ch.prop, key.f, ch.axis, side, reach, dv, { broken }))) {
                 S.setTangent(item, ch.prop, key.f, ch.axis, slope, { side, broken });
+                // An unlocked key: the handle is as long as the pointer is far (in frames).
+                if (free) S.setTangentLength(item, ch.prop, key.f, ch.axis, reach, side);
             }
             const turn = angle(slope) - a0;
             for (const o of others) {
@@ -1361,6 +1421,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         selectAll,
         deleteSelected,
         setTangents,
+        freeTangents: toggleFreeTangents,
         eulerFilter,
         bufferSnap,
         bufferSwap,

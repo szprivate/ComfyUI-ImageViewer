@@ -27,6 +27,15 @@
 // scene into some other mode; it writes down the number the word was standing
 // in for.
 //
+// TANGENT LENGTHS
+// A key may also carry `wi` and `wo`: how long its incoming / outgoing handle
+// is, in frames, shaped like `v` (null on an axis = the usual length). The usual
+// length is a third of the segment, which is exactly the cubic above; a longer
+// handle pulls the curve further along before it turns (a weighted Bezier in
+// time and value). `free: true` on a key means its lengths are unlocked: the
+// curve editor's handle drag then changes the length as well as the angle
+// (Sebastian 2026-12-18). Locking again keeps the lengths it has.
+//
 // THE PIVOT
 // `pivot` is the point rotation and scale happen about, in the item's own
 // space. It is a channel like any other — keyable, and on the curve editor's
@@ -830,11 +839,14 @@ export function keyAxisEase(k, axis) {
     return KEY_EASES.includes(e) ? e : (k && k.ease) || "smooth";
 }
 
+/** A key's per-axis handle fields: slopes (`ti` / `to`) and lengths in frames (`wi` / `wo`). */
+const HANDLE_FIELDS = ["ti", "to", "wi", "wo"];
+
 const _holesIn = (t) => Array.isArray(t) && t.some((x) => x === null || x === undefined);
 
 /** Whether a key list needs reading axis by axis (any key holds part of its axes, or eases / handles by axis). */
 export function keysSplitByAxis(keys) {
-    return Array.isArray(keys) && keys.some((k) => k && (Array.isArray(k.skip) || Array.isArray(k.axEase) || _holesIn(k.ti) || _holesIn(k.to)));
+    return Array.isArray(keys) && keys.some((k) => k && (Array.isArray(k.skip) || Array.isArray(k.axEase) || _holesIn(k.ti) || _holesIn(k.to) || _holesIn(k.wi) || _holesIn(k.wo)));
 }
 
 /** One axis's own curve: the keys holding it, each with that axis's ease and handles, in the plain shape. */
@@ -846,7 +858,7 @@ export function axisKeys(keys, axis) {
         delete c.skip;
         delete c.axEase;
         c.ease = keyAxisEase(k, axis);
-        for (const side of ["ti", "to"]) {
+        for (const side of HANDLE_FIELDS) {
             if (!Array.isArray(k[side])) continue;
             const t = k[side][axis];
             // This axis's handle only, on every place: a hole left for another axis made the copy
@@ -862,7 +874,7 @@ export function axisKeys(keys, axis) {
 /** A key copied deep enough to edit (its arrays its own). */
 function _keyCopy(k) {
     const c = { ...k };
-    for (const f of ["v", "ti", "to", "skip", "axEase"]) if (Array.isArray(k[f])) c[f] = k[f].slice();
+    for (const f of ["v", ...HANDLE_FIELDS, "skip", "axEase"]) if (Array.isArray(k[f])) c[f] = k[f].slice();
     return c;
 }
 
@@ -878,7 +890,7 @@ function _tidyAxes(list, prop) {
             k.axEase = k.axEase.map((e, a) => (KEY_EASES.includes(e) && e !== k.ease && keyHasAxis(k, a) ? e : null));
             if (k.axEase.every((e) => e === null)) delete k.axEase;
         }
-        for (const side of ["ti", "to"]) {
+        for (const side of HANDLE_FIELDS) {
             if (Array.isArray(k[side]) && k[side].every((x) => x === null || x === undefined)) delete k[side];
         }
     }
@@ -911,7 +923,7 @@ export function dropKeyAxes(keys, frame, axes, prop) {
     const take = new Set(axes);
     if (!Array.isArray(k.v) || keyAxes(k).every((a) => take.has(a))) return _tidyAxes(list.filter((x) => x !== k), prop);
     k.skip = [...(k.skip || []), ...[...take].filter((a) => a < k.v.length)];
-    for (const side of ["ti", "to"]) if (Array.isArray(k[side])) for (const a of take) k[side][a] = null;
+    for (const side of HANDLE_FIELDS) if (Array.isArray(k[side])) for (const a of take) k[side][a] = null;
     return _tidyAxes(list, prop);
 }
 
@@ -941,7 +953,7 @@ export function shiftKeyAxes(keys, moves, df, dv = 0, prop) {
             piece = _keyCopy(k);
             piece.skip = [...(k.skip || []), ...held.filter((a) => !axes.has(a))];
             k.skip = [...(k.skip || []), ...moving];
-            for (const side of ["ti", "to"]) {
+            for (const side of HANDLE_FIELDS) {
                 if (Array.isArray(k[side])) for (const a of moving) k[side][a] = null;
                 if (Array.isArray(piece[side])) for (const a of piece.skip) piece[side][a] = null;
             }
@@ -961,7 +973,7 @@ export function shiftKeyAxes(keys, moves, df, dv = 0, prop) {
         for (const a of moving) {
             host.v[a] = piece.v[a];
             eases[a] = keyAxisEase(piece, a);
-            for (const side of ["ti", "to"]) {
+            for (const side of HANDLE_FIELDS) {
                 const t = Array.isArray(piece[side]) ? piece[side][a] : null;
                 if (t !== null && t !== undefined) {
                     if (!Array.isArray(host[side])) host[side] = host.v.map(() => null);
@@ -989,10 +1001,12 @@ export function setKeyAxesEase(keys, frame, axes, ease, prop) {
         delete k.axEase;
         delete k.ti;
         delete k.to;
+        delete k.wi;
+        delete k.wo;
         return _tidyAxes(list, prop);
     }
     k.axEase = k.v.map((_, a) => (take.has(a) ? ease : keyAxisEase(k, a)));
-    for (const side of ["ti", "to"]) if (Array.isArray(k[side])) for (const a of take) k[side][a] = null;
+    for (const side of HANDLE_FIELDS) if (Array.isArray(k[side])) for (const a of take) k[side][a] = null;
     return _tidyAxes(list, prop);
 }
 
@@ -1120,6 +1134,9 @@ export function setKeyframe(item, prop, frame, value, ease) {
     // tangent drag rewrites those.
     if (at >= 0 && list[at].ti !== undefined) key.ti = _clone(list[at].ti);
     if (at >= 0 && list[at].to !== undefined) key.to = _clone(list[at].to);
+    if (at >= 0 && list[at].wi !== undefined) key.wi = _clone(list[at].wi);
+    if (at >= 0 && list[at].wo !== undefined) key.wo = _clone(list[at].wo);
+    if (at >= 0 && list[at].free) key.free = true;
     if (at >= 0) list[at] = key;
     else list.push(key);
     list.sort((a, b) => a.f - b.f);
@@ -1155,7 +1172,81 @@ export function clearTangents(item, prop, frame) {
     if (!key) return null;
     delete key.ti;
     delete key.to;
+    delete key.wi;
+    delete key.wo;
     return key;
+}
+
+/**
+ * Set how long one side of a key's handle is, in frames (one component; the
+ * lengths of the two sides are their own even when the angles are unified).
+ * Held to the segment on that side, so the curve never runs back in time.
+ */
+export function setTangentLength(item, prop, frame, axis, frames, side = "out") {
+    if (editLocked(item)) return null;
+    const keys = track(item, prop);
+    const i = keys.findIndex((k) => k.f === Math.round(frame));
+    if (i < 0) return null;
+    const key = keys[i];
+    const other = side === "in" ? keys[i - 1] : keys[i + 1];
+    const span = other ? Math.abs(key.f - other.f) : 0;
+    if (!(span > 0)) return null;
+    const w = Math.max(span * MIN_LENGTH_SHARE, Math.min(span, Math.abs(Number(frames)) || 0));
+    const which = side === "in" ? "wi" : "wo";
+    if (Array.isArray(key.v)) {
+        const base = Array.isArray(key[which]) ? key[which].slice() : key.v.map(() => null);
+        base[axis] = w;
+        key[which] = base;
+    } else key[which] = w;
+    return key;
+}
+
+/**
+ * How long one side of a key's handle is, in frames: its own length, else the
+ * usual third of the segment on that side (0 where there is no segment).
+ */
+export function tangentLengthAt(item, prop, frame, axis, side = "out") {
+    let keys = track(item, prop);
+    if (keysSplitByAxis(keys)) keys = axisKeys(keys, axis);
+    const i = keys.findIndex((k) => k.f === Math.round(frame));
+    if (i < 0) return 0;
+    const other = side === "in" ? keys[i - 1] : keys[i + 1];
+    if (!other) return 0;
+    const span = Math.abs(keys[i].f - other.f);
+    const own = _lengthOf(keys[i][side === "in" ? "wi" : "wo"], axis);
+    return own === null ? span / 3 : Math.max(span * MIN_LENGTH_SHARE, Math.min(span, own));
+}
+
+/** Whether one side of a key has a handle length of its own. */
+export function hasTangentLength(item, prop, frame, axis, side = "out") {
+    const key = track(item, prop).find((k) => k.f === Math.round(frame));
+    return !!key && _lengthOf(key[side === "in" ? "wi" : "wo"], axis) !== null;
+}
+
+/** Whether a key's handle lengths are unlocked (a drag changes them). */
+export function tangentsFree(item, prop, frame) {
+    const key = track(item, prop).find((k) => k.f === Math.round(frame));
+    return !!(key && key.free);
+}
+
+/** Unlock (`free` true) or lock a key's handle lengths. Locking keeps the lengths it has. */
+export function setTangentsFree(item, prop, frame, free) {
+    if (editLocked(item)) return null;
+    const key = track(item, prop).find((k) => k.f === Math.round(frame));
+    if (!key) return null;
+    if (free) key.free = true;
+    else delete key.free;
+    return key;
+}
+
+/** The shortest handle, as a share of its segment. */
+const MIN_LENGTH_SHARE = 0.01;
+
+/** One component of a handle length, or null when it has none. */
+function _lengthOf(w, axis) {
+    if (w === undefined || w === null) return null;
+    const x = Array.isArray(w) ? w[axis] : w;
+    return x === null || x === undefined || !Number.isFinite(Number(x)) ? null : Number(x);
 }
 
 /**
@@ -1241,6 +1332,33 @@ function _hermite(p0, p1, m0, m1, t, span) {
          + (t3 - 2 * t2 + t) * span * m0
          + (-2 * t3 + 3 * t2) * p1
          + (t3 - t2) * span * m1;
+}
+
+/**
+ * One component of a segment whose handles have lengths of their own: a cubic
+ * Bezier in time and value, from (0, p0) over (w0, p0 + m0 w0) and
+ * (span - w1, p1 - m1 w1) to (span, p1), read at `local` frames into the
+ * segment. Each length is held to (0, span], which keeps time running forward;
+ * a third of the span on both sides is the plain cubic Hermite. Its twin is
+ * auto_tangent.weighted_segment.
+ */
+export function weightedSegment(p0, p1, m0, m1, w0, w1, local, span) {
+    if (!(span > 0)) return p0;
+    w0 = Math.max(span * MIN_LENGTH_SHARE, Math.min(span, Math.abs(w0)));
+    w1 = Math.max(span * MIN_LENGTH_SHARE, Math.min(span, Math.abs(w1)));
+    const x1 = w0, x2 = span - w1;
+    const xAt = (u) => { const v = 1 - u; return 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u * span; };
+    const x = Math.max(0, Math.min(span, local));
+    let lo = 0, hi = 1, u = x / span;
+    for (let n = 0; n < 60; n++) {
+        const at = xAt(u);
+        if (Math.abs(at - x) < 1e-9 * span) break;
+        if (at < x) lo = u; else hi = u;
+        u = (lo + hi) / 2;
+    }
+    const v = 1 - u;
+    const y1 = p0 + m0 * w0, y2 = p1 - m1 * w1;
+    return v * v * v * p0 + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u * p1;
 }
 
 // Rotations are kept in degrees, and two keys 350° apart really mean 10° the
@@ -1422,7 +1540,9 @@ export function keysValueAt(keys, prop, frame, stat) {
         }
         if (a.to !== undefined) m0 = componentOf(a.to, axis);
         if (b.ti !== undefined) m1 = componentOf(b.ti, axis);
-        return _hermite(p0, p1, m0, m1, t, span);
+        const w0 = _lengthOf(a.wo, axis), w1 = _lengthOf(b.wi, axis);
+        if (w0 === null && w1 === null) return _hermite(p0, p1, m0, m1, t, span);
+        return weightedSegment(p0, p1, m0, m1, w0 === null ? span / 3 : w0, w1 === null ? span / 3 : w1, frame - a.f, span);
     };
     return Array.isArray(a.v) ? a.v.map((_, axis) => each(axis)) : each(0);
 }
@@ -1858,7 +1978,7 @@ export function parseScene(raw) {
                     // Hand-set tangents, in the same shape as the value. Anything
                     // else is left off, and the ease speaks for the key again.
                     const zero = _isScalar(prop) ? 0 : [0, 0, 0];
-                    for (const side of ["ti", "to"]) {
+                    for (const side of HANDLE_FIELDS) {
                         if (k[side] === undefined) continue;
                         const t = _isScalar(prop) ? num(k[side], undefined) : vec(k[side], zero);
                         if (!(_isScalar(prop) ? Number.isFinite(t) : Array.isArray(t))) continue;
@@ -1875,6 +1995,8 @@ export function parseScene(raw) {
                     if (Array.isArray(v) && Array.isArray(k.axEase) && k.axEase.some((e) => KEY_EASES.includes(e))) {
                         key.axEase = v.map((_, a) => (KEY_EASES.includes(k.axEase[a]) ? k.axEase[a] : null));
                     }
+                    // Handle lengths unlocked (Sebastian 2026-12-18).
+                    if (k.free === true) key.free = true;
                     keys.push(key);
                 }
                 if (keys.length) {

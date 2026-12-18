@@ -954,7 +954,7 @@ def _interpolate(a, b, frame, keys=None, ki=0):
         return copy.deepcopy(a["v"])
     t = (frame - a["f"]) / span
     va, vb = a["v"], b["v"]
-    has_tan = "to" in a or "ti" in b
+    has_tan = "to" in a or "ti" in b or "wo" in a or "wi" in b
     bez = None if has_tan else _bezier_progress(a.get("ease"), t)
     if isinstance(va, list) and va and isinstance(va[0], list):
         # A cloud of points (a grid warp's destinations): every point travels from its a to
@@ -979,7 +979,12 @@ def _interpolate(a, b, frame, keys=None, ki=0):
                 m0 = _comp(a["to"], axis)
             if "ti" in b:
                 m1 = _comp(b["ti"], axis)
-            return _hermite(p0, p1, m0, m1, t, span)
+            w0, w1 = AT.handle_length(a.get("wo"), axis), AT.handle_length(b.get("wi"), axis)
+            if w0 is None and w1 is None:
+                return _hermite(p0, p1, m0, m1, t, span)
+            # Handles with lengths of their own (Sebastian 2026-12-18; scene3d.js weightedSegment).
+            return AT.weighted_segment(p0, p1, m0, m1, span / 3 if w0 is None else w0,
+                                       span / 3 if w1 is None else w1, frame - a["f"], span)
         if bez is not None:
             return p0 + (p1 - p0) * bez
         return p0 + (p1 - p0) * t
