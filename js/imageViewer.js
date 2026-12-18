@@ -125,6 +125,7 @@ import { ViewerAudioMixin } from "./imageViewer_viewerAudio.js";
 import { FrameMasksMixin } from "./imageViewer_frameMasks.js";
 import { SelectMenuMixin } from "./imageViewer_selectMenu.js";
 import { KeyJumpMixin } from "./imageViewer_keyJump.js";
+import { TimelineRangeMixin } from "./imageViewer_timelineRange.js";
 import { SendFromNodeMixin, registerSendToViewerMenu, sendSelectionToViewer } from "./imageViewer_sendFromNode.js";
 import {
     registerSendNode, registerToolNode, senderTabInfo, isViewerSourceNode, IMAGE_VIEWER_SCENE_NODE,
@@ -660,6 +661,8 @@ class ViewerPanel extends HTMLElement {
         this.container.addEventListener('pointermove', (e) => { this._hoverTarget = e.composedPath()[0]; }, true);
         // Dropdowns as the viewer's own lists, so they open in the viewer's window (imageViewer_selectMenu.js).
         this._selMenuInstall();
+        // On a Mac a Ctrl-click is the viewer's, not a right click (imageViewer_timelineRange.js).
+        this._ctrlClickInstall();
         // Capture phase: ComfyUI's global keybinding handler also sits on window,
         // in the bubble phase and registered earlier, so this is the only place a
         // hotkey the viewer claims can be stopped before ComfyUI acts on it too.
@@ -1807,6 +1810,7 @@ Object.assign(
     FrameMasksMixin,
     SelectMenuMixin,
     KeyJumpMixin,
+    TimelineRangeMixin,
     PrevizWorldMixin,
     PrevizTerrainMixin,
     PrevizTerrainErodeMixin,
