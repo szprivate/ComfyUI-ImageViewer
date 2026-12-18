@@ -92,6 +92,7 @@
 import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import * as D from "./imageViewer_editTimelineData.js";
+import { isLeftPress } from "./imageViewer_timelineRange.js";
 import { nodeMediaClips, selectedNodes } from "./imageViewer_sendFromNode.js";
 import { setEditIcon } from "./imageViewer_editIcons.js";
 import { SOURCE_BUTTONS, SOURCE_ID } from "./imageViewer_editSource.js";
@@ -668,7 +669,7 @@ export const EditTimelineMixin = {
 
         // The ruler is the film's own scrub bar.
         ruler.addEventListener("pointerdown", (e) => {
-            if (e.button !== 0) return;
+            if (!isLeftPress(e)) return;
             // Ctrl+drag draws the in..out, as Ctrl-drag on the transport's bar does (imageViewer_editTrim.js).
             if ((e.ctrlKey || e.metaKey) && this._editTlRangeDrag) { this._editTlRangeDrag(e); return; }
             this._editTlScrubDrag(e, ruler);

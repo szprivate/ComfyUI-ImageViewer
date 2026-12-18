@@ -5,6 +5,7 @@ import { app } from "../../scripts/app.js";
 import { isAudioFrame, AUDIO_TILE } from "./imageViewer_audio.js";
 import { makeFpsMeter, fpsLabel } from "./imageViewer_fpsMeter.js";
 import { SPEED_STORE, cleanSpeed, speedFactor, frameAfter } from "./imageViewer_playSpeed.js";
+import { isLeftPress } from "./imageViewer_timelineRange.js";
 
 // Videos stream straight from the ComfyUI server. An earlier build read whole
 // clips into memory and played them from a blob: URL, which did make scrubbing
@@ -418,8 +419,13 @@ export const PlaybackMixin = {
         const container = this.shadowRoot.getElementById('timeline-container');
         const rangeEl   = this.shadowRoot.getElementById('timeline-range');
 
+        // Right-click: set or clear the in and the out (imageViewer_timelineRange.js).
+        container.oncontextmenu = (e) => this._tlRangeMenu(e);
+
+        // Ctrl-drag (Cmd-drag on a Mac too) draws the range. A Mac's Ctrl-click is kept from
+        // opening the browser's menu by _ctrlClickInstall.
         container.onmousedown = (e) => {
-            if (!e.ctrlKey) return;
+            if (!(e.ctrlKey || e.metaKey) || !isLeftPress(e)) return;
             e.preventDefault();
             e.stopPropagation();
 
