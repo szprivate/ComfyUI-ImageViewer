@@ -6,7 +6,7 @@ An <img> cannot show a clip, so every video tile needs a PNG. It comes from, in 
    render writes one, and ComfyUI's video saver a companion PNG. It needs no decoder at all,
    which is the point: a Mac without imageio-ffmpeg or OpenCV used to get no tile for a Remotion
    render and the strip showed a broken image;
-2. a frame decoded by the caller (imageio, then OpenCV);
+2. a frame decoded by the caller (OpenCV, then PyAV);
 3. PyAV, which ComfyUI itself depends on, in this process: no program is started (a route may
    not start one - the ComfyUI registry's rule, and the viewer's).
 

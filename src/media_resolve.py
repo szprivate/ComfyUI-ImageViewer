@@ -793,25 +793,20 @@ def probe_video(path):
     """(fps, frame_count) for a video file — best effort, (0.0, 0) when unknown.
 
     The viewer falls back to the <video> element's own duration when either is
-    missing, so an install without imageio/cv2 still plays the clip; only the
+    missing, so an install without PyAV/cv2 still plays the clip; only the
     frame-accurate timeline needs these numbers.
     """
     fps, frames = 0.0, 0
     try:
-        import imageio
-        reader = imageio.get_reader(path)
-        try:
-            meta = reader.get_meta_data() or {}
-            fps = float(meta.get("fps") or 0)
-            count = meta.get("nframes")
-            if isinstance(count, (int, float)) and count == count and count not in (float("inf"),):
-                frames = int(count) if count > 0 else 0
-            if not frames:
-                duration = float(meta.get("duration") or 0)
-                if duration > 0 and fps > 0:
-                    frames = int(round(duration * fps))
-        finally:
-            reader.close()
+        import av
+        with av.open(path) as container:
+            stream = container.streams.video[0]
+            fps = float(stream.average_rate or stream.guessed_rate or 0)
+            frames = stream.frames or 0
+            if not frames and fps > 0:
+                duration = (stream.duration * stream.time_base if stream.duration
+                            else (container.duration or 0) / av.time_base)
+                frames = round(duration * fps)
     except Exception:
         pass
 
@@ -848,19 +843,9 @@ _EXTRACT_DIR = "extracted_frames"
 def _decode_video_frame(video_path, index):
     """Frame `index` of a video as an [H,W,3] uint8 array, or None.
 
-    imageio first — it is the decoder this extension already encodes with — then
-    OpenCV, which some installs have instead. Same order as probe_video.
+    Prefer OpenCV for indexed seeks, then decode in presentation order with PyAV.
     """
     import numpy as np
-    try:
-        import imageio
-        reader = imageio.get_reader(video_path)
-        try:
-            return np.asarray(reader.get_data(int(index)))[:, :, :3]
-        finally:
-            reader.close()
-    except Exception:
-        pass
     try:
         import cv2
         cap = cv2.VideoCapture(video_path)
@@ -871,6 +856,14 @@ def _decode_video_frame(video_path, index):
             cap.release()
         if ok and frame is not None:
             return np.asarray(frame)[:, :, ::-1]        # OpenCV hands back BGR
+    except Exception:
+        pass
+    try:
+        import av
+        with av.open(video_path) as container:
+            for i, frame in enumerate(container.decode(video=0)):
+                if i == index:
+                    return frame.to_ndarray(format="rgb24")
     except Exception:
         pass
     return None
@@ -953,8 +946,8 @@ def extract_frame(video_path, index, beside=True, folder=None):
     if arr is None:
         raise ValueError(
             f"could not decode frame {index} of {os.path.basename(video_path)} "
-            f"— this install has neither imageio-ffmpeg nor opencv-python, or "
-            f"the clip is shorter than that")
+            f"— check that PyAV or OpenCV can read the clip and "
+            f"that the frame exists")
 
     img = Image.fromarray(arr)
     last = None

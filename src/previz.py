@@ -31,8 +31,7 @@ RENDERS_DIRNAME = "previz"
 FRAME_RE = re.compile(r"^frame_(\d+)\.png$")
 # The containers a take can be encoded into, first one the default.
 VIDEO_FORMATS = ("mp4", "mov", "webm")
-# imageio's 0-10 quality scale, by the names the render dialog uses.
-VIDEO_QUALITY = {"high": 9, "medium": 7, "low": 5}
+VIDEO_QUALITY = ("high", "medium", "low")
 
 
 def _safe_name(name, fallback="scene"):
@@ -410,21 +409,32 @@ def encode_render(name, fps=24.0, fmt="mp4", quality="high", codec=None, out=Non
 
     import numpy as np
     from PIL import Image
-    from . import file_writer
-
-    frames, size = [], None
-    for p in paths:
-        with Image.open(p) as im:
-            im = im.convert("RGB")
-            if size is None:
-                size = im.size
-            elif im.size != size:
-                raise ValueError(
-                    f"the rendered frames are not all {size[0]}x{size[1]} — "
-                    f"render the shot again to replace them")
-            frames.append(np.asarray(im, dtype=np.float32) / 255.0)
+    from . import comp_io, export_rules
 
     fmt = fmt if fmt in VIDEO_FORMATS else "mp4"
+    placed = bool(out)
+    out = out or video_path(name, fmt)
+    # Legacy MOV requests without an explicit codec use H.264.
+    how = export_rules.video_settings(fmt, codec or "h264", quality)
+    writer = None
+    try:
+        for path in paths:
+            with Image.open(path) as im:
+                if writer is None:
+                    w, h = im.size
+                    writer = comp_io.VideoWriter(out, how, float(fps or 24), w + w % 2, h + h % 2)
+                elif im.size != (w, h):
+                    raise ValueError(f"the rendered frames are not all {w}x{h}")
+                rgb = np.asarray(im.convert("RGB"))
+                if w % 2 or h % 2:
+                    rgb = np.pad(rgb, ((0, h % 2), (0, w % 2), (0, 0)), mode="edge")
+                writer.add_rgb8(rgb)
+        writer.close()
+    except Exception as e:
+        if writer is not None:
+            writer.close(keep=False)
+        raise ValueError(f"could not encode the shot ({e}). Frames kept in {renders_dir(name)}.") from e
+
     # One take, one clip: a re-render into another container must not leave
     # the old one behind for the node to read.
     for other in VIDEO_FORMATS:
@@ -433,17 +443,6 @@ def encode_render(name, fps=24.0, fmt="mp4", quality="high", codec=None, out=Non
                 os.remove(video_path(name, other))
             except OSError:
                 pass
-    placed = bool(out)
-    out = out or video_path(name, fmt)
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    try:
-        file_writer._write_video(np.stack(frames), out, float(fps or 24.0), fmt,
-                                 quality=VIDEO_QUALITY.get(quality, VIDEO_QUALITY["high"]),
-                                 codec=codec)
-    except Exception as e:
-        raise ValueError(
-            f"could not encode the shot ({e}). Install imageio-ffmpeg, or read "
-            f"the frames in {renders_dir(name)} instead.")
     _clear_frames(name)
     try:
         os.rmdir(renders_dir(name))          # empty now; leave it tidy
@@ -463,15 +462,10 @@ def load_render_video(name):
     import numpy as np
     import torch
 
-    frames = []
     try:
-        import imageio
-        reader = imageio.get_reader(path)
-        try:
-            for frame in reader:
-                frames.append(np.asarray(frame)[:, :, :3])
-        finally:
-            reader.close()
+        import av
+        with av.open(path) as container:
+            frames = [frame.to_ndarray(format="rgb24") for frame in container.decode(video=0)]
     except Exception:
         frames = []
     if not frames:
@@ -490,7 +484,7 @@ def load_render_video(name):
             frames = []
     if not frames:
         raise ValueError(f"{os.path.basename(path)} is there but nothing on this "
-                         f"install could decode it (imageio-ffmpeg / opencv)")
+                         f"install could decode it (PyAV / OpenCV)")
     stacked = np.stack(frames).astype(np.float32) / 255.0
     return torch.from_numpy(stacked)
 

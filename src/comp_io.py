@@ -901,6 +901,10 @@ class VideoWriter:
         # A film has no alpha: the premultiplied picture is the picture over black.
         rgb = _encode(img[: self.h, : self.w, :3], self.enc)
         u8 = np.ascontiguousarray((rgb * 255 + 0.5).astype(np.uint8))
+        self.add_rgb8(u8)
+
+    def add_rgb8(self, u8):
+        """Write display-ready RGB pixels without a second colour transform."""
         frame = self.av.VideoFrame.from_ndarray(u8, format="rgb24")
         frame.pts = self.n
         for packet in self.vs.encode(frame):
