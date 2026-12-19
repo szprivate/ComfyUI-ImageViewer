@@ -26,6 +26,7 @@ import { DockMixin }     from "./imageViewer_mixinDock.js";
 import { PageDockMixin } from "./imageViewer_mixinPageDock.js";
 import { ReconnectMixin } from "./imageViewer_mixinReconnect.js";
 import { StateFileMixin, pickNewerState } from "./imageViewer_stateFile.js";
+import { installContextEditor } from "./imageViewer_contextEditor.js";
 import { contextStorageKey } from "./imageViewer_stateContext.js";
 import { ModelMixin }    from "./imageViewer_mixinModel.js";
 import { PrevizMixin }   from "./imageViewer_mixinPreviz.js";
@@ -376,7 +377,7 @@ class ViewerPanel extends HTMLElement {
     _getViewerStateStorageKey() {
         let path = 'default';
         try { path = (window?.location?.pathname || 'default'); } catch (e) {}
-        // Per context (an AYON / agentY context node): its own copy (imageViewer_stateContext.js).
+        // Per context (the viewer context): its own copy (imageViewer_stateContext.js).
         return contextStorageKey(`imageViewer:state:v1:${path}`, this._stateContext);
     }
 
@@ -453,7 +454,7 @@ class ViewerPanel extends HTMLElement {
                 scenes: pick(this._scenes || {}),
                 dock: this.serializeDock ? this.serializeDock() : null,
                 historyLimit: clampHistoryLimit(this.historyLimit),
-                // The AYON / agentY context this state belongs to (null: the shared state).
+                // The viewer context this state belongs to (null: the shared state).
                 context: this._stateContext ? { key: this._stateContext.key, label: this._stateContext.label } : null,
                 savedAt: Date.now(),
             };
@@ -616,7 +617,7 @@ class ViewerPanel extends HTMLElement {
     //  Async init 
     async init() {
         // The saved state in ComfyUI's user folder, read while the panel is built: the context's own
-        // when the workflow already names one (an AYON / agentY context node), else the shared one.
+        // when the workflow already names one (the viewer context), else the shared one.
         this._stateContext = this._stateContextNow();
         const stateFileRead = this._stateFileRead();
         const [css, html, icons] = await Promise.all([cssPromise, htmlPromise, iconsPromise]);
@@ -674,6 +675,7 @@ class ViewerPanel extends HTMLElement {
         this._initParamsPanel();
         this._initHistoryPanel();
         this._initToolbarButtons();
+        installContextEditor(this, app);
         // Guarded: the browser panel is a side feature, and nothing about it is
         // worth taking the whole viewer down for if a future edit throws here.
         try { this._initFileBrowser(); }   // needs the toolbar button it toggles from

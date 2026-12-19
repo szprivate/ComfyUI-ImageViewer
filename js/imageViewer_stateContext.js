@@ -1,16 +1,5 @@
-// imageViewer_stateContext.js
-// Which context the viewer's saved state belongs to (Sebastian 2026-12-10): with an AYON Context node or
-// an agentY context node in the workflow, the History, tabs and layout are kept per context, in their
-// own file beside the shared one in ComfyUI's user folder (src/viewer_state.py `names`). Without such a
-// node there is no context and the shared state is used, as before.
-//
-// Plain functions, so they run under node (tests/test_state_context.mjs). The nodes are only READ:
-// - AYON Context (the AYON add-on's node): the JSON in its widgets (`ayon_context_info`), the folder
-//   path on the active instance (else the first, else the context), the instance's task, a project
-//   name where the JSON carries one. The same reading as the export's (imageViewer_exportData.js).
-// - agentY context (`AgentYContext`, agentY-comfyuiConnect): its `sequence` and `shot` widgets.
-// The AYON node wins, as it does for agentY's output names. A muted or bypassed node names nothing
-// (bypassing the agentY node is how its rule is switched off).
+// History, tabs and layout follow the active AYON shot or manual workflow settings.
+// Keep the original agenty: keys and read old AgentYContext nodes as a fallback.
 
 import { ayonFolderPath } from "./imageViewer_exportData.js";
 
@@ -101,4 +90,16 @@ export function stateHasContent(state) {
     const h = state.history && typeof state.history === "object" ? state.history : {};
     const any = Object.values(h).some((stack) => Array.isArray(stack) && stack.length > 0);
     return any || Object.keys(state.allTabs || {}).length > 0;
+}
+
+// Keep manual settings on the workflow, including while AYON overrides the shot.
+export function viewerContext(graph) {
+    const manual = graph?.extra?.imageViewerContext || {};
+    const base = str(manual.base);
+    const ctx = stateContextFromNodes(canvasStateNodes(graph));
+    if (ctx && (ctx.parts.folder || !graph?.extra?.imageViewerContext)) return { ...ctx, parts: { ...ctx.parts, base } };
+    const sequence = str(manual.sequence), shot = str(manual.shot);
+    if (!shot) return null;
+    return made("Viewer", { sequence, shot, base }, `agenty:${sequence}|${shot}`,
+                [sequence, shot].filter(Boolean).join(" / "));
 }

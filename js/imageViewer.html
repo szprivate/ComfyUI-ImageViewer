@@ -3,9 +3,17 @@
     <div class="tab-bar" id="tab-bar">
         <div id="tabs-container" class="tabs-container"></div>
         <div class="tab-buttons">
+            <button id="context-button" aria-expanded="false" aria-controls="context-editor">Set context ▾</button>
             <button id="undock-btn" class="sprite-icon" title="Undock to separate window"></button>
         </div>
     </div>
+    <form hidden id="context-editor">
+        <strong>Shot context</strong>
+        <label>Base under output/<input name="base" placeholder="Optional folder"></label>
+        <label>Sequence<input name="sequence" placeholder="Optional"></label>
+        <label>Shot<input name="shot" placeholder="e.g. sh010"></label>
+        <div><button type="button">Cancel</button> <button type="submit">Apply</button></div>
+    </form>
     <div class="main-area">
         <!-- Panels live in one of the two rails; applyDockLayout is the only
              thing that moves them. They start outside both, hidden, and are

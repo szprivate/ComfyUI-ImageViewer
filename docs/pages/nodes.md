@@ -15,7 +15,7 @@ Its settings come in groups, in this order: **In the viewer** (group, label), **
 | `save_to_output` | Also write the result to ComfyUI's output folder |
 | `file_format` | png, exr, tiff, jpg, dpx, tga, webp, psd, ora, mp4, mov, webm; for 3D: glb, gltf, obj, ply, stl, usd |
 | `filename_prefix` | Where and under what name it saves, e.g. `shots/shotA`. With a shot context (below) the shot's path takes its place |
-| `save_in_context`, `path_key`, `version`, `suffix` | Only with an AYON or agentY context node in the workflow. See [Saving into the shot](#saving-into-the-shot) |
+| `save_in_context`, `path_key`, `version`, `suffix` | Only with a shot in the viewer. See [Saving into the shot](#saving-into-the-shot) |
 | `is_sequence` | Name still frames for a VFX pipeline: `shotA_v001.1001.png`. Each run is a new version, never overwritten |
 | `first_frame_number`, `padding` | With `is_sequence`: the first frame's number (1001) and its digits (4) |
 | `codec` | For films. MP4: H.264, H.265, AV1. MOV: ProRes 422 (Proxy, LT, 422, HQ), ProRes 4444 and 4444 XQ, H.264, H.265, DNxHR, PNG. WebM: VP9, AV1. `auto` is H.264 in an MP4, ProRes 422 in a MOV, VP9 in a WebM |
@@ -34,7 +34,9 @@ Workflows saved with the old `tab_name` field still load; its value is used as t
 
 ### Saving into the shot
 
-With an AYON context node or an agentY context node in the workflow (not muted or bypassed), and `save_to_output` on, the node offers the same choices as the studio's Get Path (AYON) node and saves into the shot instead of `filename_prefix`:
+Click **Set context** in the top bar. Enter a shot, an optional sequence and an optional base folder relative to ComfyUI's output directory. Apply saves these settings with the workflow. Clear both sequence and shot to return to shared history. An active AYON context supplies both fields while leaving the base editable. Muting or bypassing AYON restores the manual selection.
+
+With a shot and `save_to_output` enabled, Send offers these controls.
 
 | Input | What it does |
 |---|---|
@@ -43,9 +45,9 @@ With an AYON context node or an agentY context node in the workflow (not muted o
 | `version` | The `v###` in the folder and the file name |
 | `suffix` | Added to the file name |
 
-The path is `<sequence>/<shot>/images/v001/<shot>_v001_<suffix>` under ComfyUI's output folder. From AYON the sequence and shot are the last two parts of the active instance's folder path (`/03_sequences/spec/spec_0210` gives `spec/spec_0210`); from agentY its `sequence` and `shot`. AYON wins when both are there. The Save heading in the Parameters panel shows the path before you run. An image sequence drops the trailing `_` (`spec_0210_v001.1001.exr`) and, like any sequence, moves to the next version rather than write over one. The node only reads the context; it changes nothing in AYON or agentY.
+The path is `<base>/<sequence>/<shot>/images/v001/<shot>_v001_<suffix>` under ComfyUI's output folder. From AYON the sequence and shot are the last two parts of the active instance's folder path (`/03_sequences/spec/spec_0210` gives `spec/spec_0210`). The Save heading in the Parameters panel shows the path before you run. An image sequence drops the trailing `_` (`spec_0210_v001.1001.exr`) and, like any sequence, moves to the next version rather than write over one. The node only reads the context; it changes nothing in AYON or agentY.
 
-A cached run does not see a context change on its own: change any of the node's settings (or the picture) to save again into the new shot.
+API clients should pass the workflow in `extra_pnginfo.workflow` to include manual settings.
 
 ## Destutter
 

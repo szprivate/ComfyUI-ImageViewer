@@ -20,7 +20,7 @@
 // before drawing a single point.
 
 import { app } from "../../scripts/app.js";
-import { stateContextFromNodes, canvasStateNodes } from "./imageViewer_stateContext.js";
+import { viewerContext } from "./imageViewer_stateContext.js";
 import { displayOrder, toDisplayValues, toDefinitionValues, shotOf, contextPrefix } from "./imageViewer_sendGroups.js";
 
 export const IMAGE_VIEWER_SEND_NODE = "ImageViewerSend";
@@ -62,7 +62,7 @@ const CODEC_WIDGET = "codec";
 // Destutter's switch and the sensitivity it shows while on (any input, saving or not).
 export const DESTUTTER_TOGGLE = "destutter";
 export const DESTUTTER_WIDGETS = ["destutter_sensitivity"];
-// Saving into the shot an AYON / agentY context node names (2026-12-11): shown only while the
+// Saving into the shot the viewer context names (2026-12-11): shown only while the
 // workflow has such a node and saving is on; then they stand in for filename_prefix.
 export const CONTEXT_TOGGLE = "save_in_context";
 export const CONTEXT_WIDGETS = ["path_key", "version", "suffix"];
@@ -356,12 +356,12 @@ export function groupSendWidgets(node) {
     node.widgets.splice(0, node.widgets.length, ...sorted);
 }
 
-/** The shot the workflow names ({sequence, shot}) through an AYON / agentY context node, or null. */
+/** The shot the workflow names ({sequence, shot}) through the viewer context, or null. */
 function graphShot() {
-    try { return shotOf(stateContextFromNodes(canvasStateNodes(app.graph))); }
+    try { return shotOf(viewerContext(app.graph)); }
     catch (e) { return null; }
 }
-const shotKey = (shot) => (shot ? `${shot.sequence}/${shot.shot}` : "");
+const shotKey = (shot) => (shot ? JSON.stringify(shot) : "");
 
 // One watch for every Send node: a context node added, removed, muted or changed shows or hides the
 // save-in-context choices. Once a second, as the viewer's saved state follows the context.

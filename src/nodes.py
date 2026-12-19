@@ -601,14 +601,14 @@ def _destutter_input(input, sensitivity=0.5, max_run=8, method="auto", rebuild=T
 
 
 def _context_inputs():
-    """Saving into the shot an AYON / agentY context node names (2026-12-11), LAST of the
+    """Saving into the shot the viewer names (2026-12-11), LAST of the
     node's widgets (after destutter): widget values go by position. The page shows them only
-    while the workflow has such a node; then they stand in for filename_prefix."""
+    while the workflow has a shot; then they stand in for filename_prefix."""
     if save_context is None:
         return {}
     return {
         "save_in_context": ("BOOLEAN", {"default": True, "tooltip":
-                            "With an AYON or agentY context node in the workflow, save into that shot's "
+                            "With a shot in the viewer, save into that shot's "
                             "folders (path, version and suffix below) instead of filename_prefix."}),
         "path_key": (save_context.KEY_CHOICES, {"default": "auto", "tooltip":
                      "Which of the shot's folders: root, images, videos or mattes. auto: videos for a "
@@ -636,12 +636,12 @@ def _destutter_inputs():
     }
 
 
-def _context_prefix(filename_prefix, prompt, on, path_key, version, suffix, file_format, sequence):
+def _context_prefix(filename_prefix, prompt, on, path_key, version, suffix, file_format, sequence, extra_pnginfo=None):
     """filename_prefix, or the shot's path when the prompt names a context and saving into it
     is on (save_context.py)."""
     if save_context is None or not on:
         return filename_prefix
-    ctx = save_context.find(prompt)
+    ctx = save_context.find(prompt, extra_pnginfo)
     if not ctx:
         return filename_prefix
     film = str(file_format or "").lower() in _VIDEO_FORMATS
@@ -652,6 +652,12 @@ def _context_prefix(filename_prefix, prompt, on, path_key, version, suffix, file
 
 
 class ImageViewerSend:
+    @classmethod
+    def IS_CHANGED(cls, **kwargs):
+        # The queue handler supplies node["is_changed"] for contextual saves.
+        # Direct execution without a viewer context keeps normal caching.
+        return False
+
     def __init__(self):
         self.output_dir = folder_paths.get_temp_directory()
         self.type = "temp"
@@ -750,8 +756,8 @@ class ImageViewerSend:
                    "alpha": alpha}
         group = " ".join(str(group or tab_name or "").split())
         safe_label = group.replace(" ", "_") if group else "send"
-        filename_prefix = _context_prefix(filename_prefix, prompt, save_in_context, path_key,
-                                          version, suffix, file_format, is_sequence)
+        filename_prefix = _context_prefix(filename_prefix, prompt, save_to_output and save_in_context, path_key,
+                                          version, suffix, file_format, is_sequence, extra_pnginfo)
 
         # Destutter first, so what is shown, saved and passed on is the mended film.
         if destutter:

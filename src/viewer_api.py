@@ -406,6 +406,9 @@ try:
         if not ps or not getattr(ps, "app", None):
             raise RuntimeError("PromptServer.instance.app is not ready yet")
         router = ps.app.router
+        if hasattr(ps, "add_on_prompt_handler"):
+            from .save_context import fingerprint_context
+            ps.add_on_prompt_handler(fingerprint_context)
 
         def _add(method, path, handler):
             try:

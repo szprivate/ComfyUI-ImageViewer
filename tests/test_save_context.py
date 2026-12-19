@@ -146,6 +146,21 @@ class NodeSavesIntoTheShot(unittest.TestCase):
                                                  file_format="png", unique_id="3", **kw)
         return [os.path.join(i.get("subfolder", ""), i["filename"]) for i in out["ui"]["images"]]
 
+    def test_manual_snapshot_and_cache(self):
+        settings = dict(base="show", sequence="sq", shot="sh")
+        info = {"workflow": {"extra": {"imageViewerContext": settings}}}
+        node = {"class_type": "ImageViewerSend", "inputs": {"save_to_output": True}}
+        data = {"prompt": {"3": node}, "extra_data": {"extra_pnginfo": info}}
+        SC.fingerprint_context(data)
+        first = node["is_changed"]
+        settings["shot"] = "next"
+        SC.fingerprint_context(data)
+        self.assertNotEqual(first, node["is_changed"])
+        files = self.saved(prompt={}, extra_pnginfo=info)
+        self.assertTrue(files[0].replace(chr(92), "/").startswith("show/sq/next/images/v001/next_v001_"))
+        files = self.saved(prompt={}, extra_pnginfo=info, save_in_context=False, filename_prefix="mine/pic")
+        self.assertTrue(files[0].replace(chr(92), "/").startswith("mine/pic"))
+
     def test_a_context_puts_the_files_into_the_shot(self):
         files = self.saved(prompt=PROMPT_AYON, suffix="beauty")
         self.assertTrue(files and files[0].replace("\\", "/").startswith(
@@ -156,6 +171,18 @@ class NodeSavesIntoTheShot(unittest.TestCase):
         self.assertTrue(files[0].replace("\\", "/").startswith("mine/pic"), files)
         files = self.saved(prompt={}, filename_prefix="mine/pic")
         self.assertTrue(files[0].replace("\\", "/").startswith("mine/pic"), files)
+
+
+
+class ViewerSettings(unittest.TestCase):
+    def test_queued_context(self):
+        settings = dict(base="show/render", sequence="sq", shot="SH10")
+        info = {"workflow": {"extra": {"imageViewerContext": settings}}}
+        self.assertEqual(SC.prefix_for(SC.find({}, info)), "show/render/sq/SH10/images/v001/sh10_v001_")
+        self.assertEqual(SC.prefix_for(SC.find(PROMPT_AYON, info)), "show/render/spec/spec_0210/images/v001/spec_0210_v001_")
+        for settings["base"] in ("../escape", "/absolute", "C:/bad", "foo/.."):
+            with self.assertRaises(ValueError):
+                SC.find({}, info)
 
 
 if __name__ == "__main__":

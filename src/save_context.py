@@ -1,22 +1,4 @@
-"""Where Send to Image Viewer saves when the workflow names a shot (Sebastian 2026-12-11).
-
-With an AYON context node or an agentY context node in the workflow, the node saves into that
-shot's folders instead of its filename_prefix, with the same choices and the same paths as the
-studio's "Get Path (AYON)" node: a path key (root / images / videos / mattes), a version and a
-suffix, giving
-
-    ./<sequence>/<shot>/images/v###/<shot>_v###_<suffix>
-
-The context is only READ from the prompt; nothing of AYON or agentY is changed or called.
-
-- AYON: a node whose inputs hold the publish context as a JSON string - instances with a
-  camelCase ``folderPath`` (the active one first), or the AYON Context node's snake_case
-  ``folder_path`` under ``context``. A node whose class name mentions "ayon" or "context" wins
-  over a stray match elsewhere. The folder path's last two parts are sequence and shot.
-- agentY: the ``AgentYContext`` node's ``sequence`` and ``shot``.
-AYON wins, as it does for the viewer's saved state. A muted or bypassed node is not in the
-prompt, so it names nothing.
-"""
+"""Resolve the queued workflow's viewer settings and active AYON shot for Send."""
 import json
 
 PATH_KEYS = ["pathRoot", "pathImages", "pathVideo", "pathMatte"]
@@ -58,11 +40,12 @@ def split_folder_path(folder_path):
 
 
 def _ayon(prompt):
-    fallback = None
     for node in prompt.values():
         if not isinstance(node, dict) or not isinstance(node.get("inputs"), dict):
             continue
         kind = str(node.get("class_type", "")).lower()
+        if "ayon" not in kind:
+            continue
         for val in node["inputs"].values():
             if not isinstance(val, str) or "{" not in val:
                 continue
@@ -71,24 +54,15 @@ def _ayon(prompt):
             except (ValueError, TypeError):
                 continue
             folder = ayon_folder_path(parsed)
-            if not folder:
-                continue
-            if "ayon" in kind or "context" in kind:
+            if folder:
                 return folder
-            if fallback is None:
-                fallback = folder
-    return fallback
+    return None
 
 
-def find(prompt):
+def _legacy_context(prompt):
     """{source, sequence, shot, folder} for the context the prompt names, or None."""
     if not isinstance(prompt, dict):
         return None
-    folder = _ayon(prompt)
-    if folder:
-        seq, shot = split_folder_path(folder)
-        if shot:
-            return {"source": "ayon", "sequence": seq, "shot": shot, "folder": folder}
     for node in prompt.values():
         if not isinstance(node, dict) or node.get("class_type") != AGENTY_CONTEXT_TYPE:
             continue
@@ -99,6 +73,35 @@ def find(prompt):
         if shot:
             return {"source": "agenty", "sequence": seq, "shot": shot, "folder": f"{seq}/{shot}"}
     return None
+
+
+def find(prompt, extra_pnginfo=None):
+    """Use the queued snapshot, never another browser's current selection."""
+    settings = extra_pnginfo
+    for key in ("workflow", "extra", "imageViewerContext"):
+        settings = settings.get(key) if isinstance(settings, dict) else None
+    folder = _ayon(prompt) if isinstance(prompt, dict) else None
+    source = "ayon" if folder else "viewer"
+    if not isinstance(settings, dict):
+        settings = {} if folder else (_legacy_context(prompt) or {})
+        if settings:
+            source = "agenty"
+    base = settings.get("base", "")
+    if folder:
+        seq, shot = split_folder_path(folder)
+    else:
+        seq, shot = settings.get("sequence", ""), settings.get("shot", "")
+    if not all(isinstance(v, str) for v in (base, seq, shot)):
+        return None
+    base, seq, shot = base.strip().replace("\\", "/"), seq.strip(), shot.strip()
+    if not shot:
+        return None
+    parts = (base.split("/") if base else []) + ([seq] if seq else []) + [shot]
+    if any(not part.strip() or part.endswith((".", " ")) or
+           any(c in part for c in '/\\:<>"|?*\0') for part in parts):
+        raise ValueError("Invalid viewer context. Choose folders relative to output.")
+    return {"source": source, "sequence": seq, "shot": shot,
+            "folder": folder or f"{seq}/{shot}", "base": base}
 
 
 def build_paths(sequence, shot, version):
@@ -135,5 +138,25 @@ def prefix_for(ctx, path_key="auto", version=1, suffix="", film=False, sequence=
     out = out.lstrip("/")
     if sequence:
         out = out.rstrip("_") or out
-    return out
+    if any(c in str(suffix or "") for c in "/\\:\0"):
+        raise ValueError("Context suffix must be a filename fragment")
+    return f"{ctx['base']}/{out}" if ctx.get("base") else out
 
+
+def fingerprint_context(data):
+    """Comfy checks IS_CHANGED without hidden inputs. Snapshot the shot at queue time."""
+    prompt = data.get("prompt") or {}
+    info = (data.get("extra_data") or {}).get("extra_pnginfo")
+    fingerprint = None
+    for node in prompt.values():
+        if not isinstance(node, dict) or node.get("class_type") not in ("ImageViewerSend", "bEpicSendToViewer"):
+            continue
+        inputs = node.get("inputs") or {}
+        if inputs.get("save_to_output") and inputs.get("save_in_context", True):
+            if fingerprint is None:
+                try:
+                    fingerprint = json.dumps(find(prompt, info), sort_keys=True)
+                except ValueError:
+                    fingerprint = float("nan")  # let execution report invalid paths
+            node["is_changed"] = [fingerprint]
+    return data

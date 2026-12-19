@@ -292,7 +292,30 @@ class ViewerRestoreTests(unittest.TestCase):
         return fetch(path.includes('viewer_state') ? '/__state' + q : '/__state/other', opts);
     };"""
 
-    def test_a_context_node_gives_the_viewer_a_state_of_its_own(self):
+    def test_ayon_editor_keeps_manual_settings(self):
+        pg = self.new_page()
+        self.open_viewer(pg)
+        pg.evaluate("""async () => {
+            const { app } = await import('/scripts/app.js');
+            app.graph.extra = {imageViewerContext: {sequence:'manual', shot:'old'}};
+            app.graph._nodes = [{type:'AYON Context', widgets:[{name:'ayon_context_info',
+                value: JSON.stringify({context:{folder_path:'/show/sq/sh010'}})}]}];
+            window.__panel.refreshContext();
+        }""")
+        pg.locator("#context-button").click()
+        self.assertEqual(pg.locator("#context-editor input[name=shot]").input_value(), "sh010")
+        self.assertFalse(pg.locator("#context-editor input[name=sequence]").is_editable())
+        pg.locator("#context-editor input[name=base]").fill("show/render")
+        pg.locator("#context-editor button[type=submit]").click()
+        self.assertIn("show/render / sq / sh010", pg.locator("#context-button").inner_text())
+        pg.evaluate("""async () => {
+            const { app } = await import('/scripts/app.js');
+            app.graph._nodes[0].mode = 4;
+            window.__panel.refreshContext();
+        }""")
+        self.assertIn("show/render / manual / old", pg.locator("#context-button").inner_text())
+
+    def test_editor_switches_viewer_history(self):
         from urllib.parse import parse_qs, urlparse
         files = {"": json.dumps(SAVED)}
         pg = self.browser.new_page(viewport={"width": 1400, "height": 900})
@@ -318,8 +341,12 @@ class ViewerRestoreTests(unittest.TestCase):
         count = "() => (window.__panel.history.all || []).length"
         offer = "() => !!window.__panel.shadowRoot.querySelector('.iv-ctx-offer')"
         node = """async (on) => { const { app } = await import('/scripts/app.js');
-            app.graph._nodes = on ? [{ type: 'AgentYContext', mode: 0,
-                widgets: [{ name: 'sequence', value: 'spec' }, { name: 'shot', value: 'spec_0210' }] }] : []; }"""
+            const root = window.__panel.shadowRoot;
+            root.querySelector('#context-button').click();
+            const form = root.querySelector('#context-editor');
+            form.elements.sequence.value = on ? 'spec' : '';
+            form.elements.shot.value = on ? 'spec_0210' : '';
+            form.requestSubmit(); }"""
         key = "agenty:spec|spec_0210"
         pg.evaluate(node, True)
         pg.wait_for_function("() => window.__panel._stateContext && !window.__panel._stateCtxBusy", timeout=8000)

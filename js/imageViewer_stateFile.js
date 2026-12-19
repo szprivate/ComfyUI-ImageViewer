@@ -11,7 +11,7 @@
 // one request at a time, and on leaving the page. When the file could not be READ at start (server
 // error, timeout), this page never writes it: an empty start state must not replace a good file.
 //
-// Per context (Sebastian 2026-12-10): with an AYON Context or agentY context node in the workflow the
+// Per context (Sebastian 2026-12-10): with an active viewer context the
 // state is that context's own (imageViewer_stateContext.js names it; the route's `?context=`, the
 // localStorage key + `:ctx:<key>`). A watch reads the graph once a second; when the context it names
 // has held for STATE_CONTEXT_SETTLE readings, the state of the old one is written out first, the tabs
@@ -21,7 +21,7 @@
 import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import { HISTORY_KEY } from "./imageViewer_historyData.js";
-import { canvasStateNodes, contextQuery, stateContextFromNodes, stateHasContent } from "./imageViewer_stateContext.js";
+import { viewerContext, contextQuery, stateHasContent } from "./imageViewer_stateContext.js";
 
 export const STATE_FILE_ROUTE = "/imageviewer/viewer_state";
 export const STATE_FILE_DEBOUNCE_MS = 1000;
@@ -180,7 +180,7 @@ export const StateFileMixin = {
 
     /** The context the workflow names now (imageViewer_stateContext.js), or null. */
     _stateContextNow() {
-        try { return stateContextFromNodes(canvasStateNodes(app && app.graph)); }
+        try { return viewerContext(app.graph); }
         catch (_) { return null; }
     },
 
@@ -196,6 +196,7 @@ export const StateFileMixin = {
     },
 
     _stateContextTick() {
+        this.refreshContext?.();
         if (this._stateCtxBusy || !this._viewerStateRestored) return;
         const next = this._stateContextNow();
         const key = next ? next.key : "";

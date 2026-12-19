@@ -79,13 +79,14 @@ export const PATH_KEYS = ["pathRoot", "pathImages", "pathVideo", "pathMatte"];
 /** {sequence, shot} of a context made by imageViewer_stateContext.js, or null. */
 export function shotOf(ctx) {
     if (!ctx || !ctx.parts) return null;
+    const base = ctx.parts.base ? { base: ctx.parts.base } : {};
     if (ctx.parts.folder) {
         const segs = String(ctx.parts.folder).replace(/\\/g, "/").split("/").filter(Boolean);
         if (!segs.length) return null;
-        return { sequence: segs.length > 1 ? segs[segs.length - 2] : "", shot: segs[segs.length - 1] };
+        return { ...base, sequence: segs.length > 1 ? segs[segs.length - 2] : "", shot: segs[segs.length - 1] };
     }
     const shot = String(ctx.parts.shot || "").trim();
-    return shot ? { sequence: String(ctx.parts.sequence || "").trim(), shot } : null;
+    return shot ? { ...base, sequence: String(ctx.parts.sequence || "").trim(), shot } : null;
 }
 
 /** The filename prefix the node will save under for this shot, or "" without one. */
@@ -96,7 +97,7 @@ export function contextPrefix(shot, { key = "auto", version = 1, suffix = "", fi
     if (!Number.isFinite(n)) n = 1;
     n = Math.max(1, Math.min(999, n));
     const v = `v${String(n).padStart(3, "0")}`;
-    const root = `${shot.sequence}/${shot.shot}/`;
+    const root = [shot.base, shot.sequence, shot.shot].filter(Boolean).join("/") + "/";
     const pre = `${shot.shot.toLowerCase()}_${v}_`;
     const paths = { pathRoot: root, pathImages: `${root}images/${v}/${pre}`,
                     pathVideo: `${root}videos/${v}/${pre}`, pathMatte: `${root}mattes/${v}/${pre}` };
