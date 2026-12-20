@@ -33,6 +33,7 @@
 import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import { canvasContext, notice } from "./imageViewer_exportUI.js";
+import { droppedVideoTiming } from "./imageViewer_videoTiming.js";
 import { AUDIO_RE, isAudioFrame } from "./imageViewer_audio.js";
 
 // What went wrong, as a toast: a failed drop must not stop the page for it.
@@ -141,7 +142,7 @@ export const DnDMixin = {
             if (it.url) {
                 const f = { url: it.url, name: it.filename || "file",
                             filename: it.filename || null, external: true, dropped: true };
-                if (it.kind === "video") { f.kind = "video"; f.fps = this.fps || 24; }
+                if (it.kind === "video") { f.kind = "video"; f.fps = it.fps || this.fps || 24; f.frames = it.frames; }
                 if (it.kind === "audio") { f.kind = "audio"; f.fps = this.fps || 24; }
                 if (it.kind === "model") { f.kind = "model"; f.format = it.format || null; }
                 frames.push(f);
@@ -197,7 +198,7 @@ export const DnDMixin = {
         return frame;
     },
 
-    _addDroppedFiles(files) {
+    async _addDroppedFiles(files) {
         const images = [], videos = [], models = [], sounds = [];
         for (const f of files) {
             const isModel = _MODEL_RE.test(f.name);
@@ -217,8 +218,10 @@ export const DnDMixin = {
         // Into the one Viewer tab: each dropped image a snapshot of the
         // History (the first on top and shown), each video and model one too.
         const snaps = images.map((f) => [this._frameForDroppedFile(f, false)]);
-        for (const f of videos) {
+        const timings = await Promise.all(videos.map(droppedVideoTiming));
+        for (const [index, f] of videos.entries()) {
             const frame = this._frameForDroppedFile(f, true);
+            Object.assign(frame, timings[index]);
             snaps.push([frame]);
             // <img> can't render a video file — extract a poster frame for the strip.
             this._generateDroppedVideoPoster(frame);
@@ -334,6 +337,8 @@ export const DnDMixin = {
             kind:      this._frameIsModel(imgObj) ? "model"
                      : isAudioFrame(imgObj) ? "audio"
                      : imgObj.kind || (this._frameIsVideo(imgObj) ? "video" : "image"),
+            fps:       imgObj.fps,
+            frames:    imgObj.frames,
             format:    imgObj.format || null,
             thumb:     imgObj.thumb || null,
             isSequence: !!(seq && seq.dir),
@@ -409,6 +414,51 @@ export const DnDMixin = {
         win.addEventListener("keydown", (e) => { if (e.key === "Shift" && this._overTimeline) arm(true); });
         win.addEventListener("keyup",   (e) => { if (e.key === "Shift") arm(false); });
 
+        // WebKit can lose a native range-input drag before dragstart. In the
+        // graph window use pointer coordinates directly. Detached windows still
+        // need native drag-and-drop to cross the window boundary.
+        box.addEventListener("pointerdown", (e) => {
+            if (box.ownerDocument.defaultView !== window || !e.shiftKey || e.button !== 0 ||
+                e.ctrlKey || e.metaKey || this.dockSpace() !== "viewer" || this._gridOn) return;
+            const item = this._currentFrameDragItem();
+            if (!item || item.kind === "model" || item.kind === "audio") return;
+            e.preventDefault();
+            e.stopPropagation();
+            box.draggable = false;
+            const badge = win.document.createElement("div");
+            badge.textContent = "Frame " + (item.extractFrame ?? this.currentFrame);
+            badge.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;background:#222;color:white;padding:4px 8px;border-radius:4px";
+            const move = (ev) => {
+                badge.style.left = (ev.clientX + 12) + "px";
+                badge.style.top = (ev.clientY + 12) + "px";
+            };
+            move(e);
+            win.document.body.append(badge);
+            win.addEventListener("pointermove", move, true);
+            const escape = (ev) => { if (ev.key === "Escape") cancel(); };
+            const cancel = () => {
+                win.removeEventListener("keydown", escape, true);
+                badge.remove();
+                win.removeEventListener("pointermove", move, true);
+                win.removeEventListener("pointerup", up, true);
+                win.removeEventListener("pointercancel", cancel, true);
+                win.removeEventListener("blur", cancel);
+                arm(false);
+            };
+            const up = (ev) => {
+                if (ev.pointerId !== e.pointerId) return;
+                cancel();
+                const target = win.document.elementFromPoint(ev.clientX, ev.clientY);
+                if (this._isGraphDropTarget(target)) {
+                    this._dropHistoryOntoGraph([item], { target, clientX: ev.clientX, clientY: ev.clientY });
+                }
+            };
+            win.addEventListener("keydown", escape, true);
+            win.addEventListener("pointerup", up, true);
+            win.addEventListener("pointercancel", cancel, true);
+            win.addEventListener("blur", cancel);
+        }, true);
+
         box.addEventListener("dragstart", (e) => {
             const item = this._currentFrameDragItem();
             if (!item) { e.preventDefault(); return; }
@@ -459,7 +509,7 @@ export const DnDMixin = {
         const body  = { frame, rule: true, context: canvasContext() };
 
         if (p.dropped || (!p.path && !p.filename)) {
-            const dataurl = this._grabVideoFrameDataUrl();
+            const dataurl = await this._localFramePng(p, frame);
             if (!dataurl) {
                 say("ComfyUI Image Viewer – could not read this clip's frame out of the player.");
                 return null;
@@ -503,11 +553,37 @@ export const DnDMixin = {
         };
     },
 
+    // A drop can finish during a seek, after playback has advanced, or
+    // even on another tab. Decode the requested blob frame independently then.
+    async _localFramePng(p, frame) {
+        // WebKit can fire seeked one paint before drawImage sees the new frame.
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const base = this.videoBase;
+        if (!p.url || (base && base.src === p.url && base.readyState >= 2 && !base.seeking &&
+            this._videoFrameAtTime(base.currentTime) === frame)) return this._grabVideoFrameDataUrl(base);
+        const v = document.createElement("video");
+        v.muted = true;
+        v.preload = "metadata";
+        try {
+            return await new Promise((resolve) => {
+                const timer = setTimeout(() => resolve(null), 10000);
+                const finish = (result) => { clearTimeout(timer); resolve(result); };
+                v.onerror = () => finish(null);
+                v.onloadedmetadata = () => { v.currentTime = (frame + 0.5) / (p.fps || 24); };
+                v.onseeked = () => requestAnimationFrame(() => finish(this._grabVideoFrameDataUrl(v)));
+                v.src = p.url;
+            });
+        } finally {
+            v.onloadedmetadata = v.onseeked = v.onerror = null;
+            v.removeAttribute("src");
+            v.load();
+        }
+    },
+
     // The frame the <video> is showing, as a PNG data URL. Blob and same-origin
     // sources only — which is everything the viewer plays — since a tainted
     // canvas can't be read back.
-    _grabVideoFrameDataUrl() {
-        const v = this.videoBase;
+    _grabVideoFrameDataUrl(v) {
         if (!v || !v.videoWidth) return null;
         try {
             const c = document.createElement("canvas");
@@ -655,7 +731,7 @@ export const DnDMixin = {
 
             if (list.length === 1) {
                 const payload = list[0];
-                const target = this._nodeUnderEvent(e);
+                const target = e && this._nodeUnderEvent(e);
                 if (target) {
                     const isVideo = payload.kind === "video";
                     const widget = this._loaderWidgetFor(target, isVideo ? "video" : "image", payload);

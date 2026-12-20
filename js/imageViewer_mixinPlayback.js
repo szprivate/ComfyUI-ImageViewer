@@ -827,6 +827,7 @@ export const PlaybackMixin = {
         const url = this.buildImgUrl(imgObj);
 
         this._videoMode   = true;
+        this._pendingVideoFrame = null;
         this._videoKey    = key;
         this._videoFps    = (imgObj.fps && imgObj.fps > 0) ? imgObj.fps : (this.fps || 24);
         this._videoFrames = (imgObj.frames && imgObj.frames > 0) ? imgObj.frames : 0;
@@ -854,7 +855,10 @@ export const PlaybackMixin = {
         if (!this._videoHandlersBound) {
             v.addEventListener("timeupdate",     () => { this._videoOnTimeUpdate(); this._audioDraw?.(); });
             v.addEventListener("play",           () => this._audioTick?.());
-            v.addEventListener("seeked",         () => this._audioDraw?.());
+            v.addEventListener("seeked", () => {
+                this._flushVideoSeek();
+                this._audioDraw?.();
+            });
             v.addEventListener("loadedmetadata", () => this._videoOnMeta());
             v.addEventListener("ended",          () => this._videoOnEnded());
             // What the browser holds of the film: the timeline's green marks.
@@ -896,6 +900,7 @@ export const PlaybackMixin = {
     _exitVideoMode() {
         if (!this._videoMode) return;
         this._videoMode = false;
+        this._pendingVideoFrame = null;
         this._videoKey  = null;
         this._videoFrames = 0;
         this.editTlShow?.(null);
@@ -952,10 +957,22 @@ export const PlaybackMixin = {
         frame = this._videoFrames > 0 ? Math.max(0, Math.min(frame, this._videoFrames - 1))
                                       : Math.max(0, frame);
         this.currentFrame = frame;
-        try { this.videoBase.currentTime = this._videoTimeForFrame(frame); } catch (e) {}
+        this._pendingVideoFrame = frame;
+        this._flushVideoSeek();
         if (this.timeline) this.timeline.value = frame;
         const curEl = this.container && this.container.querySelector("#cur-f");
         if (curEl) curEl.innerText = frame;
+    },
+
+    // Keep only the latest request while metadata loads or the decoder is
+    // seeking. Repeated currentTime writes can continually abort a slow seek.
+    _flushVideoSeek() {
+        const v = this.videoBase;
+        if (!this._videoMode || this._editPlayOn || this._pendingVideoFrame == null ||
+            !v || !v.readyState || v.seeking) return;
+        const frame = this._pendingVideoFrame;
+        this._pendingVideoFrame = null;
+        v.currentTime = this._videoTimeForFrame(frame);
     },
 
     _videoOnMeta() {
@@ -966,6 +983,7 @@ export const PlaybackMixin = {
             this._videoFrames = Math.max(1, Math.round((v.duration || 0) * (this._videoFps || 24)));
         }
         this.applyTimelineBounds(this._videoFrames);
+        this._flushVideoSeek();
         this.fitView();
         this._applyVideoPlaybackRate();
         if (this.timeline) this.timeline.value = this.currentFrame || 0;
@@ -983,7 +1001,7 @@ export const PlaybackMixin = {
     },
 
     _videoOnTimeUpdate() {
-        if (this._editPlayOn) return;
+        if (this._editPlayOn || this._pendingVideoFrame != null) return;
         const v = this.videoBase;
         if (!this._videoMode || !v) return;
         const fps = this._videoFps || 24;

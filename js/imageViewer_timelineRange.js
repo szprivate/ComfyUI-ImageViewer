@@ -130,14 +130,19 @@ export const TimelineRangeMixin = {
         e.stopPropagation();
         const box = e.currentTarget;
         const t = this._tlRangeFrame();
-        if (!(t.max > t.min) && !t.range) return;
+        const item = this.dockSpace?.() === "viewer" && !this._gridOn && this._currentFrameDragItem?.();
+        const canSend = item && item.kind !== "model" && item.kind !== "audio";
+        if (!(t.max > t.min) && !t.range && !canSend) return;
         // The Edit cut counts its frames from 0 as the Timeline shows them: the same bar either way.
         const b = this.getTimelineBounds();
         const here = frameAtX(e.clientX, box.getBoundingClientRect(), b.min, b.max);
         const head = Math.round(this.currentFrame || 0);
         const r = t.range;
         const hasIn = !!(r && r.start > t.min), hasOut = !!(r && r.end < t.max);
+        const send = { label: `Add current frame (${head}) to canvas`, run: () => this._dropHistoryOntoGraph([item], null) };
+        if (!(t.max > t.min) && !r) return this._previzOpenMenu([send], e.clientX, e.clientY);
         this._previzOpenMenu([
+            ...(canSend ? [send, "-"] : []),
             { head: r ? `In ${r.start} – out ${r.end}` : "No in and out set" },
             { label: `Set in here (frame ${here})`, run: () => this.timelineSetMark("in", here) },
             { label: `Set out here (frame ${here})`, run: () => this.timelineSetMark("out", here) },
