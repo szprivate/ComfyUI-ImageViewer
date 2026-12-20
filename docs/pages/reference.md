@@ -69,3 +69,13 @@ Select an imported Y-up car and open **Rig → Car auto-rig…**. Choose its for
 Select the car or another object and choose **Rig → Motion path…** on the base animation layer. Enter one XYZ point per line in the parent’s coordinates. Green marks the start in the XZ preview. Choose a frame range and optionally a forward axis for yaw. **Bake path** writes editable keys at each frame, replacing position and, if enabled, rotation in that range. Undo restores the previous keys.
 
 Wheel roll follows signed travel between base position keys. Front steering estimates curvature from yaw keys. For best results use uniform scale and bake the path with the car’s forward axis. Motion inherited from a parent or constraint does not drive the wheels.
+
+### Follow an animated locator
+
+In **Rig → Car auto-rig…**, choose a **Follow target** under the same parent as the car, or create one from the car’s base position keys. **Apply rig** starts live follow. Use **Rig → Motion path…** on the locator or the live car to animate the target. The original car keys remain available by choosing **Car keys** again.
+
+- **Follow stiffness** controls how quickly the car closes the gap. Increase **Drift** to carry more sideways momentum through turns.
+- **Suspension stiffness** sets the overall response to height changes, cornering and acceleration. Expand **Steering and axle settings** to adjust steering response, front and rear stiffness and damping. Axle stiffness at 50% uses the overall setting.
+- **Record take** captures the simulation for the entire scene. The rig holds one take. Re-recording replaces it. **Apply rig** discards the take and returns to the selected live input. Both changes support undo.
+
+The solver uses the locator’s animated position in parent space. It derives heading from the path and uses locator Y as road height for all wheels. It does not sample terrain, collisions or post-animation constraints. Use uniform scale and leave room after the last target key for the car to settle.

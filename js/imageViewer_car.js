@@ -97,7 +97,15 @@ export function detectWheels(T, parts, body, forward) {
 }
 
 export function resetWheels(entry) {
+    if (entry.carBody) {
+        const { obj, rest, auto } = entry.carBody;
+        obj.matrix.copy(rest);
+        obj.matrixAutoUpdate = auto;
+        obj.matrixWorldNeedsUpdate = true;
+        delete entry.carBody;
+    }
     for (const w of entry.carWheels || []) {
+        if (!w) continue;
         w.obj.matrix.copy(w.rest);
         w.obj.matrixAutoUpdate = w.auto;
         w.obj.matrixWorldNeedsUpdate = true;
@@ -144,21 +152,160 @@ export function poseCar(T, entry, body, frame) {
             const center = box.getCenter(new T.Vector3());
             const local = body.matrixWorld.clone().invert().multiply(obj.parent.matrixWorld);
             const pivot = new T.Matrix4().makeTranslation(...center.toArray());
-            const toParent = local.invert().multiply(pivot);
-            return { obj, center, radius: box.getSize(new T.Vector3()).y/2, rest: obj.matrix.clone(),
+            const localToParent = local.invert();
+            const toParent = localToParent.clone().multiply(pivot);
+            return { obj, localToParent, pivot, center, radius: box.getSize(new T.Vector3()).y/2, rest: obj.matrix.clone(),
                 auto: obj.matrixAutoUpdate, toParent, fromParent: toParent.clone().invert().multiply(obj.matrix) };
         });
     }
     const wheels = entry.carWheels;
     if (wheels.some(w => !w?.radius)) return;
     const scale = Math.abs(at.scale[1]) || 1;
-    const { distance, steer } = drive(item,frame,at,scale*wheels[0].center.distanceTo(wheels[2].center));
+    const wheelbase = scale*wheels[0].center.distanceTo(wheels[2].center);
+    const sim = at.drive;
+    const { distance, steer } = sim
+        ? { distance:sim.distance, steer:clamp(Math.atan(sim.curvature*wheelbase),.75) }
+        : drive(item,frame,at,wheelbase);
     const angle = headings[rig.forward]*rad;
     const axle = new T.Vector3(Math.cos(angle),0,-Math.sin(angle));
+    // Tilt the chassis about the axle midpoint. Undo that transform in each
+    // wheel parent's space to keep tire contact independent of body motion.
+    let inverse;
+    if (sim) {
+        const center = wheels.reduce((p,w) => p.add(w.center),new T.Vector3()).multiplyScalar(.25);
+        const lift = clamp(sim.lift/scale, wheels[0].radius*.65);
+        const motion = new T.Matrix4().makeTranslation(center.x,center.y+lift,center.z)
+            .multiply(new T.Matrix4().makeRotationY(angle))
+            .multiply(new T.Matrix4().makeRotationX(clamp(Math.atan2(sim.pitch,wheelbase),.22)))
+            .multiply(new T.Matrix4().makeRotationZ(sim.roll))
+            .multiply(new T.Matrix4().makeRotationY(-angle))
+            .multiply(new T.Matrix4().makeTranslation(-center.x,-center.y,-center.z));
+        if (object.matrixAutoUpdate) object.updateMatrix();
+        entry.carBody = { obj:object, rest:object.matrix.clone(), auto:object.matrixAutoUpdate };
+        object.matrixAutoUpdate = false;
+        object.matrix.premultiply(motion);
+        object.matrixWorldNeedsUpdate = true;
+        inverse = motion.invert();
+    }
     wheels.forEach((w,i) => {
         w.obj.matrixAutoUpdate = false;
-        w.obj.matrix.copy(w.toParent).multiply(new T.Matrix4().makeRotationY(i < 2 ? steer : 0))
+        if (inverse) w.obj.matrix.copy(w.localToParent).multiply(inverse).multiply(w.pivot);
+        else w.obj.matrix.copy(w.toParent);
+        w.obj.matrix.multiply(new T.Matrix4().makeRotationY(i < 2 ? steer : 0))
             .multiply(new T.Matrix4().makeRotationAxis(axle,distance/(scale*w.radius))).multiply(w.fromParent);
         w.obj.matrixWorldNeedsUpdate = true;
     });
+}
+
+// Locator dynamics in parent space. Cache whole frames rather than integrating
+// from the last displayed pose: playback, random seeks and subframes agree.
+const simulations = new WeakMap();
+const clamp = (x, limit) => Math.max(-limit, Math.min(limit, x));
+export const driveDefaults = {
+    follow:65, drift:35, suspension:55, steering:60,
+    frontSpring:50, rearSpring:50, frontDamping:50, rearDamping:50,
+};
+
+export function readCarRig(raw) {
+    if (!validCar(raw)) return null;
+    const rig = { forward: raw.forward, nodes: raw.nodes.slice() };
+    if (typeof raw.target === "string" && raw.target) {
+        rig.target = raw.target;
+        if (Array.isArray(raw.take) && raw.take.length &&
+            raw.take.every(row => Array.isArray(row) && row.length === 9 && row.every(Number.isFinite)))
+            rig.take = raw.take;
+        for (const [k,v] of Object.entries(driveDefaults))
+            rig[k] = Number.isFinite(raw[k]) ? Math.min(100, Math.max(0,raw[k])) : v;
+    }
+    return rig;
+}
+
+function advance(prev, goal, dt, rig) {
+    const s = { ...prev };
+    const grip = 1 - rig.drift/100;
+    const follow = 3 + rig.follow * .26;
+    const spring = 5 + rig.suspension * .24;
+    const front = spring*(.5+(rig.frontSpring ?? 50)/100);
+    const rear = spring*(.5+(rig.rearSpring ?? 50)/100);
+    const frontD = front*(.2+(rig.frontDamping ?? 50)/50);
+    const rearD = rear*(.2+(rig.rearDamping ?? 50)/50);
+    const steering = 2+(rig.steering ?? 60)*.45;
+    const dx = goal[0]-prev.tx, dz = goal[2]-prev.tz;
+    const moving = Math.hypot(dx,dz) > 1e-7;
+    const aim = moving ? Math.atan2(dx,dz)/rad : prev.aim;
+    const steps = Math.max(1, Math.ceil(dt*120)), h = dt/steps;
+    for (let i = 1; i <= steps; i++) {
+        const t = i/steps;
+        // Less grip preserves sideways momentum through a change in heading.
+        const yaw = s.yaw*rad, sn = Math.sin(yaw), cs = Math.cos(yaw);
+        const slip = cs*s.vx-sn*s.vz;
+        const damping = 1.8*follow;
+        const ax = follow**2*(prev.tx+dx*t-s.x)-damping*s.vx + cs*slip*follow*(1-grip);
+        const az = follow**2*(prev.tz+dz*t-s.z)-damping*s.vz - sn*slip*follow*(1-grip);
+        s.vx += ax*h;
+        s.vz += az*h;
+        s.x += s.vx*h;
+        s.z += s.vz*h;
+        const speed = Math.hypot(s.vx,s.vz);
+        const travel = moving && speed > .001 ? Math.atan2(s.vx,s.vz)/rad : aim;
+        const heading = aim + grip*wrap(travel-aim);
+        s.yaw += wrap(heading-s.yaw)*(1-Math.exp(-h*steering));
+        s.distance += speed*h;
+        // Body springs respond to acceleration and road height. Angles in radians.
+        const road = prev.ty + (goal[1]-prev.ty)*t;
+        const load = clamp(sn*ax+cs*az,40)*.35;
+        s.vFront += h*(front**2*(road-s.front)-frontD*s.vFront+load);
+        s.vRear += h*(rear**2*(road-s.rear)-rearD*s.vRear-load);
+        s.front += h*s.vFront;
+        s.rear += h*s.vRear;
+        s.y = (s.front+s.rear)/2;
+        s.pitch = s.rear-s.front; // height difference, converted using the model's wheelbase
+        s.vRoll += h*(clamp(cs*ax-sn*az,40)*.35
+            - .5*(front**2+rear**2)*s.roll - .5*(frontD+rearD)*s.vRoll);
+        s.roll += h*s.vRoll;
+    }
+    const ds = s.distance-prev.distance;
+    s.curvature = (s.yaw-prev.yaw)*rad/Math.max(.05,ds);
+    return Object.assign(s,{ aim, tx:goal[0], ty:goal[1], tz:goal[2] });
+}
+
+export function followCar(scene,item,target,frame,at,sample) {
+    const rig = item.carRig, fps = Math.max(1,scene.fps || 24);
+    const signature = JSON.stringify([rig,item.rotation,target,fps,scene.animLayers,scene.sequencer]);
+    let cache = simulations.get(item);
+    if (cache?.signature !== signature) {
+        const [x,y,z] = sample(0);
+        const next = sample(1);
+        const yaw = Math.hypot(next[0]-x,next[2]-z) > 1e-7
+            ? Math.atan2(next[0]-x,next[2]-z)/rad : item.rotation[1]+headings[rig.forward];
+        const initial = { x,y,z, tx:x,ty:y,tz:z, yaw, aim:yaw, vx:0,vz:0,
+            front:y,rear:y,vFront:0,vRear:0,pitch:0,roll:0,vRoll:0,distance:0,curvature:0 };
+        cache = { signature, frames:[initial] };
+        simulations.set(item,cache);
+    }
+    const frames = cache.frames;
+    const f = Math.max(0, Math.min(scene.length-1,frame));
+    while (frames.length <= f) frames.push(advance(frames.at(-1),sample(frames.length),1/fps,rig));
+    const whole = Math.floor(f);
+    const s = f === whole ? frames[whole] : advance(frames[whole],sample(f),(f-whole)/fps,rig);
+    return carPose(s,rig,at);
+}
+
+function carPose(s,rig,at) {
+    return { ...at, position:[s.x,s.ty,s.z], rotation:[at.rotation[0],s.yaw-headings[rig.forward],at.rotation[2]],
+        drive:{ distance:s.distance, curvature:s.curvature, lift:s.y-s.ty,
+            roll:clamp(s.roll,.3), pitch:s.pitch } };
+}
+
+// A take stores the simulated channels only. Scale and model alignment remain editable.
+export function recordDrive(scene,item,target,sample) {
+    followCar(scene,item,target,scene.length-1,item,sample);
+    return simulations.get(item).frames.map(s => [s.x,s.ty,s.z,s.yaw,s.distance,s.curvature,s.y,s.roll,s.pitch]);
+}
+
+export function playDrive(rig,frame,at) {
+    const f = Math.max(0,Math.min(frame,rig.take.length-1));
+    const a = rig.take[Math.floor(f)], b = rig.take[Math.ceil(f)];
+    const [x,ty,z,yaw,distance,curvature,y,roll,pitch] = a.map((v,i) => v+(b[i]-v)*(f-Math.floor(f)));
+    return carPose({x,ty,z,yaw,distance,curvature,y,roll,pitch},rig,at);
 }

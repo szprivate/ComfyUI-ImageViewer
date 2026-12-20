@@ -1,9 +1,14 @@
 import * as S from "./imageViewer_scene3d.js";
-import { headings, carParts, detectWheels, validCar, pathKeys } from "./imageViewer_car.js";
+import { headings, carParts, detectWheels, validCar, pathKeys, recordDrive, driveDefaults } from "./imageViewer_car.js";
 import { notice } from "./imageViewer_exportUI.js";
 
 export function driveDialog(panel, item, car) {
     const scene = panel.previzScene(), view = panel._modelView();
+    if (!car && item.carRig?.target) {
+        const locator = S.itemById(scene,item.carRig.target);
+        if (item.carRig.take) return notice("info","Switch the car to live follow or select the locator to edit its path.");
+        if (S.isLocator(locator) && locator.parent === item.parent) item = locator;
+    }
     const entry = view._entries.get(item.id);
     if (car && !entry?.object) return notice("warn","Wait for the car model to load.");
     const doc = panel.container.ownerDocument;
@@ -26,9 +31,9 @@ export function driveDialog(panel, item, car) {
     };
     add("strong",(car ? "Car auto-rig" : "Motion path")+" · "+item.name);
     const axes = Object.keys(headings).map(k => [k,k]);
-    let apply, remove;
+    let apply, remove, record, recordButton;
     if (car) {
-        add("p","Choose four separate rigid wheels. Left and right are from the driver’s seat. Base position keys roll the wheels and yaw keys steer the front pair.");
+        add("p","Choose four separate rigid wheels. Left and right are from the driver’s seat. Use car keys or follow a locator under the same parent.");
         const forward = field("Car faces","select",item.carRig?.forward || "+Z",axes);
         const parts = carParts(entry.object);
         const choices = [["","Choose a part…"], ...Array.from(parts,([id,o]) => [id,(o.name || o.type)+" · "+id])];
@@ -39,12 +44,65 @@ export function driveDialog(panel, item, car) {
         }
         detect(item.carRig?.nodes);
         forward.onchange = () => detect();
-        apply = () => {
+        const locators = scene.items.filter(o => S.isLocator(o) && o.parent === item.parent);
+        const current = item.carRig;
+        const target = field("Follow target","select",current?.target || "",
+            [["","Car keys"],["new","Create locator from car keys"],...locators.map(o => [o.id,o.name])]);
+        const settings = add("div","");
+        const controls = {};
+        const advanced = add("details","");
+        add("summary","Steering and axle settings",advanced).style.cursor = "pointer";
+        const labels = { follow:"Follow stiffness", drift:"Drift", suspension:"Suspension stiffness",
+            steering:"Steering response", frontSpring:"Front stiffness", rearSpring:"Rear stiffness",
+            frontDamping:"Front damping", rearDamping:"Rear damping" };
+        for (const [k,v] of Object.entries(driveDefaults)) {
+            const label = labels[k];
+            const slider = field(label,"input",current?.[k] ?? v);
+            slider.type = "range";
+            slider.min = 0;
+            slider.max = 100;
+            const row = slider.parentElement;
+            row.style.gridTemplateColumns = "145px 1fr 38px";
+            (["follow","drift","suspension"].includes(k) ? settings : advanced).append(row);
+            const output = add("output","",row);
+            slider.oninput = () => output.value = slider.value+"%";
+            slider.oninput();
+            controls[k] = slider;
+        }
+        add("small","Softer follow increases lag. Drift carries momentum through turns. Softer suspension increases bounce and lean.",settings);
+        add("small","Axle stiffness adjusts the main spring setting. 50% is neutral. Higher damping settles bounce faster.",advanced);
+        settings.append(advanced);
+        const status = add("p","");
+        if (current?.take) status.textContent = "Playing recorded take. Apply rig to return to live motion.";
+        else if (current?.target && !target.value) status.textContent = "Target unavailable. Using car keys.";
+        target.onchange = () => {
+            settings.hidden = !target.value;
+            if (recordButton) recordButton.hidden = !target.value;
+        };
+        target.onchange();
+        apply = (capture = false) => {
             const rig = { forward: forward.value, nodes: fields.map(f => f.value) };
             if (!validCar(rig)) throw Error("Choose four distinct parts without overlapping groups.");
-            panel.previzSnapshot("Car auto-rig");
+            let locator = locators.find(o => o.id === target.value);
+            if (target.value === "new") {
+                locator = S.makeLocatorItem(S.uniqueName(scene,item.name+" target"));
+                locator.parent = item.parent;
+                locator.position = item.position.slice();
+                locator.tracks.position = structuredClone(item.tracks.position || []);
+            }
+            if (locator) {
+                rig.target = locator.id;
+                for (const [k,input] of Object.entries(controls)) rig[k] = input.valueAsNumber;
+            }
+            if (capture) {
+                if (!locator) throw Error("Choose a locator to record.");
+                rig.take = recordDrive(scene,{...item,carRig:rig},locator,f => S.evaluateIn(scene,locator,f).position);
+            }
+            panel.previzSnapshot(capture ? "Record car take" : "Car auto-rig");
+            if (target.value === "new") scene.items.push(locator);
             item.carRig = rig;
         };
+        record = () => apply(true);
         if (item.carRig) remove = () => { panel.previzSnapshot("Remove car rig"); delete item.carRig; };
     } else {
         const last = scene.length-1, first = Math.max(0,Math.min(last-1,Math.round(panel.currentFrame || 0)));
@@ -94,7 +152,7 @@ export function driveDialog(panel, item, car) {
     const error = add("div","");
     error.style.color = "#ffad91";
     const actions = add("div","");
-    actions.style.cssText = "display:flex;justify-content:flex-end;gap:8px;margin-top:12px";
+    actions.style.cssText = "display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:12px";
     function button(label,fn) {
         const btn = add("button",label,actions);
         btn.style.cssText = "padding:7px 12px;cursor:pointer;border:0;border-radius:5px;color:white;background:"+(fn===apply?"#326da5":"#464950");
@@ -105,9 +163,14 @@ export function driveDialog(panel, item, car) {
                 if (fn) panel.previzChanged({ reload:true });
             } catch (e) { error.textContent = e.message; }
         };
+        return btn;
     }
     if (remove) button("Remove rig",remove);
     button("Cancel");
+    if (record) {
+        recordButton = button("Record take",record);
+        recordButton.hidden = !item.carRig?.target;
+    }
     button(car ? "Apply rig" : "Bake path",apply);
     dialog.onclose = () => dialog.remove();
     dialog.onkeydown = e => e.stopPropagation();

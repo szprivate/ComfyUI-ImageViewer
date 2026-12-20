@@ -413,7 +413,39 @@ class RigBrowserTests(unittest.TestCase):
             self.assertEqual(result["end"], [5, 0, 10])
             self.assertNotEqual(result["turn"], result["rest"])
             self.assertEqual(result["turn"], result["again"])
-            pg.locator("dialog button", has_text="Remove rig").click(timeout=4000)
+            pg.locator("dialog[open] select").nth(5).select_option("new", timeout=4000)
+            pg.locator("dialog[open] button", has_text="Apply rig").click(timeout=4000)
+            live = pg.evaluate("""() => {
+                const p = window.__panel, v = p._modelView(), e = v._entries.get(window.__hero);
+                const frame = Math.floor(p.previzScene().length/2);
+                window.drivePose = () => {
+                    v.applyFrame(frame);
+                    const body = v._bodyOf(e), T = v.libs.THREE;
+                    body.updateWorldMatrix(true,true);
+                    const wheel = e.carWheels[0];
+                    const center = body.worldToLocal(wheel.obj.getWorldPosition(new T.Vector3()));
+                    return { gap:center.distanceTo(wheel.center), at:e.at.position, drive:e.at.drive,
+                             tilt:e.object.matrix.elements[1] };
+                };
+                const result = window.drivePose();
+                window.runRig('Car auto');
+                return result;
+            }""")
+            self.assertLess(live["gap"], 1e-6)
+            self.assertGreater(live["drive"]["distance"], 0)
+            self.assertNotEqual(live["tilt"], 0)
+            pg.locator("dialog[open] button", has_text="Record take").click(timeout=4000)
+            recorded = pg.evaluate("""() => {
+                const p = window.__panel, scene = p.previzScene();
+                const rig = scene.items.find(i => i.id === window.__hero).carRig;
+                if (rig.take.length !== scene.length) throw Error("Incomplete recording");
+                scene.items.find(i => i.id === rig.target).tracks.position = [];
+                window.runRig('Car auto');
+                return window.drivePose();
+            }""")
+            self.assertEqual(live["at"], recorded["at"])
+            self.assertEqual(live["drive"], recorded["drive"])
+            pg.locator("dialog[open] button", has_text="Remove rig").click(timeout=4000)
             self.assertEqual(pg.evaluate("window.wheel.matrix.toArray()"), result["rest"])
         finally:
             pg.close()

@@ -1,4 +1,4 @@
-import { validCar } from "./imageViewer_car.js";
+import { readCarRig, followCar, playDrive } from "./imageViewer_car.js";
 // imageViewer_scene3d.js
 // The previz scene: what a 3D tab holds when it is more than one model.
 //
@@ -1590,6 +1590,12 @@ export function evaluateIn(scene, item, frame) {
     let at = evaluate(item, frame);
     if (!scene) return at;
     for (const e of _SCENE_EVALUATORS) at = e.fn(scene, item, frame, at) || at;
+    if (item.carRig?.take) return playDrive(item.carRig,frame,at);
+    if (item.carRig?.target) {
+        const target = itemById(scene,item.carRig.target);
+        if (isLocator(target) && target.parent === item.parent)
+            return followCar(scene,item,target,frame,at,f => evaluateIn(scene,target,f).position);
+    }
     return at;
 }
 export function valueIn(scene, item, prop, frame) {
@@ -1740,7 +1746,7 @@ export function sceneKeyframes(scene) {
 }
 
 export function isAnimatedScene(scene) {
-    return sceneKeyframes(scene).length > 0;
+    return sceneKeyframes(scene).length > 0 || !!scene?.items?.some(it => it.carRig?.take?.length > 1);
 }
 
 // ── Serialization ────────────────────────────────────────────────────────────
@@ -1834,7 +1840,10 @@ export function parseScene(raw) {
             visible: raw.visible !== false,
             tracks: {},
         };
-        if (item.kind === "model" && validCar(raw.carRig)) item.carRig = { forward: raw.carRig.forward, nodes: raw.carRig.nodes.slice() };
+        if (item.kind === "model" && raw.carRig) {
+            const rig = readCarRig(raw.carRig);
+            if (rig) item.carRig = rig;
+        }
         // Brought in from another scene file (imageViewer_sceneLayers.js).
         const ref = readItemRef(raw.ref);
         if (ref) item.ref = ref;
