@@ -200,6 +200,24 @@ class UsdSceneTests(unittest.TestCase):
         hero = UsdGeom.Xformable(stage.GetPrimAtPath("/previz/Set/Hero"))
         self.assertTrue(len(hero.GetTimeSamples()) >= 10)
 
+    def test_camera_with_partial_keys_and_tangents(self):
+        keys = [
+            {"f": 0, "v": [0, 0, 0], "ease": "linear", "to": [2, None, None],
+             "axEase": [None, None, "hold"]},
+            {"f": 10, "v": [10, 99, 99], "skip": [1, 2], "ease": "linear"},
+            {"f": 20, "v": [20, 20, 20], "ease": "linear"},
+        ]
+        camera = {"id": "cam", "kind": "camera", "name": "Camera", "position": [0, 0, 0],
+                  "rotation": [0, 0, 0], "scale": [1, 1, 1], "tracks": {"position": keys}}
+        path = os.path.join(self.dirs["output"], "scenes", "partial.usda")
+        self.us.save({"fps": 24, "length": 21, "items": [camera]}, path)
+        stage = Usd.Stage.Open(path)
+        cam = next(p for p in stage.Traverse() if p.IsA(UsdGeom.Camera))
+        translate = cam.GetAttribute("xformOp:translate")
+        self.assertEqual(list(translate.Get(5)), [6.25, 5, 0])
+        self.assertEqual(list(translate.Get(10)), [10, 10, 0])
+        self.assertEqual(self.us.load(path)["items"][0]["tracks"]["position"], keys)
+
     def test_an_orthographic_camera_keeps_its_projection_and_width(self):
         scene = {"fps": 24, "length": 10, "items": [
             {"id": "oc", "kind": "camera", "name": "Top cam", "projection": "orthographic", "ortho": 12,

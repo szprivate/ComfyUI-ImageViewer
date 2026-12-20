@@ -312,6 +312,29 @@ def _beyond(item, prop, keys, frame):
     return _add(v, step, turns)
 
 
+_HANDLES = ("ti", "to", "wi", "wo")
+
+
+def _axis_keys(keys, axis):
+    """Mirror scene3d.axisKeys without changing the editable keys stored in the scene."""
+    out = []
+    for key in keys:
+        if axis in (key.get("skip") or []):
+            continue
+        eases = key.get("axEase") or []
+        ease = eases[axis] if axis < len(eases) else None
+        k = {"f": key["f"], "v": key["v"][axis], "ease": ease or key.get("ease", "smooth")}
+        for field in _HANDLES:
+            value = key.get(field)
+            if isinstance(value, (list, tuple)):
+                value = value[axis] if axis < len(value) else None
+            # A missing slope requests the automatic tangent, which need not be zero.
+            if value is not None:
+                k[field] = value
+        out.append(k)
+    return out
+
+
 def value_at(item, prop, frame):
     """What `prop` is at `frame` — the same answer the viewer draws.
 
@@ -319,7 +342,23 @@ def value_at(item, prop, frame):
     deliberately small and checked against it in the tests: baking has to agree
     with the viewport, or an exported stage would not match what was previewed.
     """
-    keys = ((item.get("tracks") or {}).get(prop)) or []
+    return _track_sampler(item, prop)(frame)
+
+
+def _track_sampler(item, prop):
+    """Split sparse channels once per track when baking a shot."""
+    keys = (item.get("tracks") or {}).get(prop) or []
+    if keys and isinstance(keys[0]["v"], (list, tuple)) and any(
+            k.get("skip") or k.get("axEase") or any(
+                isinstance(k.get(h), (list, tuple)) and (None in k[h] or len(k[h]) < len(k["v"]))
+                for h in _HANDLES) for k in keys):
+        axes = [_axis_keys(keys, axis) for axis in range(len(keys[0]["v"]))]
+        return lambda frame: [_track_value(item, prop, own, frame) if own
+                              else _component(item.get(prop), axis) for axis, own in enumerate(axes)]
+    return lambda frame: _track_value(item, prop, keys, frame)
+
+
+def _track_value(item, prop, keys, frame):
     if len(keys) > 1:
         out = _beyond(item, prop, keys, frame)
         if out is not None:
@@ -1007,12 +1046,14 @@ def export_scene(scene, path, bake=True, payloads=None, geometry=None, item_json
             first, last = span
             ortho = kind == "camera" and item.get("projection") == "orthographic"
             focal_attr = UsdGeom.Camera(prim).CreateFocalLengthAttr() if kind == "camera" else None
+            position, rotation, scale, pivot = (
+                _track_sampler(item, prop) for prop in ("position", "rotation", "scale", "pivot"))
             for frame in range(int(first), int(last) + 1):
-                rot = value_at(item, "rotation", frame)
-                scl = value_at(item, "scale", frame)
+                rot = rotation(frame)
+                scl = scale(frame)
                 _set_xform(UsdGeom.Xformable(prim),
-                           _with_pivot(value_at(item, "position", frame), rot, scl,
-                                       value_at(item, "pivot", frame)),
+                           _with_pivot(position(frame), rot, scl,
+                                       pivot(frame)),
                            rot, scl,
                            time=Usd.TimeCode(frame))
                 # An orthographic camera's width is its aperture: a keyed `ortho`
