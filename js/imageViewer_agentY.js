@@ -26,7 +26,7 @@
 // both are stamped onto each frame by ImageViewerSend, so they live as long as
 // the picture does in the history.
 
-import { app } from "../../scripts/app.js";
+import { notice } from "./imageViewer_notice.js";
 import { describeHistorySelection } from "./imageViewer_historySelection.js";
 import { agentTagKey, agentTagsOfSnapshot, normPath } from "./imageViewer_historyAgentTags.js";
 import { snapshotTab } from "./imageViewer_historyData.js";
@@ -431,11 +431,7 @@ export const AgentYMixin = {
     },
 
     _agentYNotify(msg, severity) {
-        try {
-            const t = app?.extensionManager?.toast;
-            if (t && t.add) { t.add({ severity, summary: "agentY", detail: msg, life: 5000 }); return; }
-        } catch (e) { /* fall through */ }
-        console.log("[ComfyUI Image Viewer / agentY]", msg);
+        notice(severity, "agentY", msg, 5000);
     },
 
     /** A small form over the panel: the tag's name, and what the picture is. */

@@ -85,6 +85,23 @@ class PopoutPageBrowserTests(unittest.TestCase):
         win.wait_for_load_state()
         return pg, win
 
+    def test_notifications_follow_the_viewer(self):
+        pg, win = self.undock("window")
+        pg.evaluate("""async () => {
+            const { app } = await import('/scripts/app.js');
+            window.messages = [];
+            app.extensionManager.toast.add = t => messages.push(t.summary);
+            const { notice } = await import('/extensions/viewer/imageViewer_exportUI.js');
+            notice('error', 'Export failed', '<missing>');
+            __panel._agentYNotify('Ready', 'success');
+        }""")
+        self.assertIn("<missing>", win.locator("#viewer-notices [role=alert]").inner_text(timeout=3000))
+        self.assertIn("Ready", win.locator("#viewer-notices [role=status]").inner_text(timeout=3000))
+        self.assertEqual(pg.evaluate("messages"), [])
+        pg.evaluate("() => { __panel.toggleUndock(); __panel._agentYNotify('Docked', 'info'); }")
+        self.assertEqual(pg.evaluate("messages"), ["agentY"])
+        self.assertEqual(self.errors, [])
+
     def test_the_viewer_moves_into_its_own_page_not_about_blank(self):
         pg, win = self.undock(None)
         self.assertTrue(win.url.endswith("/imageViewer_popout.html"), win.url)

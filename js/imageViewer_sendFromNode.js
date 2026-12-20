@@ -24,6 +24,7 @@
 // The two tool nodes are read one step upstream: what you want in front of you
 // when you send a Roto or a SAM3 Collector to the viewer is the picture it is
 // drawn over, not the matte or the prompts it hands on. See findMediaSource.
+import { notice } from "./imageViewer_notice.js";
 import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import { nodeToolKind, senderTabInfo } from "./imageViewer_nodeTools.js";
@@ -380,14 +381,12 @@ async function sendNodeToViewer(node, source, ctx) {
 // let the user carry on.
 // What went wrong, without stopping the page for it: these used to be alert()s,
 // which block the canvas until dismissed - for a node that simply holds nothing.
-function say(text) {
-    notify("error", "ComfyUI Image Viewer", String(text).replace(/^ComfyUI Image Viewer – /, ""));
+function notify(severity, summary, detail) {
+    notice(severity, summary, detail, 4000);
 }
 
-function notify(severity, summary, detail) {
-    const add = app.extensionManager?.toast?.add;
-    if (add) app.extensionManager.toast.add({ severity, summary, detail, life: 4000 });
-    else console.log(`[ImageViewer] ${summary}${detail ? ` -- ${detail}` : ""}`);
+function say(text) {
+    notify("error", "ComfyUI Image Viewer", String(text).replace(/^ComfyUI Image Viewer – /, ""));
 }
 
 /** The nodes the canvas has selected, falling back to the one under the cursor. */

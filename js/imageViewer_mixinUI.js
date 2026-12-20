@@ -7,6 +7,7 @@ import { resolveViewerAction, viewerHelpRows } from "./imageViewer_keymap.js";
 import { EDIT_KEYS } from "./imageViewer_editKeys.js";
 import { isViewerSourceNode, senderTabInfo } from "./imageViewer_nodeTools.js";
 import { POPOUT_NAME, _popoutFeatures } from "./imageViewer_mixinReconnect.js";
+import { setNoticeWindow } from "./imageViewer_notice.js";
 import { notice } from "./imageViewer_exportUI.js";
 import { PREF, setPref, OVERLAYS } from "./imageViewer_settings.js";
 import { spaceColor } from "./imageViewer_spaceIcons.js";
@@ -427,6 +428,7 @@ export const UIMixin = {
             this.popoutWindow.document.title = "ComfyUI Image Viewer";
             this.shadowRoot.querySelectorAll('style').forEach(s => this.popoutWindow.document.head.appendChild(s.cloneNode(true)));
             this.popoutWindow.document.body.appendChild(this.container);
+            setNoticeWindow(this.popoutWindow);
             Object.assign(this.popoutWindow.document.body.style, { margin: "0", overflow: "hidden", backgroundColor: "#222" });
             // The colours there too, and kept there: a change made while it is out is written into both.
             if (this._themeApply) this._themeApply();
@@ -488,6 +490,7 @@ export const UIMixin = {
     },
 
     restoreDock() {
+        setNoticeWindow(null);
         this.shadowRoot.appendChild(this.container);
         this.popoutWindow               = null;
         this._setIcon(this.undockBtn, 'icon-undock');

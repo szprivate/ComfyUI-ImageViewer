@@ -47,14 +47,7 @@ export function shownWhere(relative) {
  * toast that goes away by itself - never a blocking alert - with the path as the
  * detail. `severity` is "success", "info", "warn" or "error".
  */
-export function notice(severity, summary, detail) {
-    const toast = app.extensionManager && app.extensionManager.toast;
-    if (toast && toast.add) {
-        toast.add({ severity, summary, detail: detail || "", life: severity === "error" ? 8000 : 4500 });
-    } else {
-        console.log(`[ImageViewer] ${summary}${detail ? " -- " + detail : ""}`);
-    }
-}
+export { notice } from "./imageViewer_notice.js";
 
 // ── the rules, from the server ───────────────────────────────────────────────
 
