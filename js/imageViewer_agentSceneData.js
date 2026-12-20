@@ -219,6 +219,8 @@ export function describeScene(scene, { activeCamera = null, max = 60 } = {}) {
             const p = items.find((x) => x.id === it.parent);
             o.parent = p ? p.name : it.parent;
         }
+        if (it.locator) o.locator = true;
+        if (it.carRig) o.carRig = { target: it.carRig.target, terrain: it.carRig.terrain, recorded: !!it.carRig.take };
         const k = keyed(it);
         if (k) o.keys = k;
         if (it.kind === "camera") { o.fov = r4(num(it.fov, 35)); if (Array.isArray(it.resolution)) o.resolution = it.resolution.slice(0, 2); }

@@ -10,6 +10,7 @@
 //
 // Each change is one undo step of the 3D scene, as the same edit by hand is.
 // Items are named by id or by name (case ignored).
+import { DriveAgentActions } from "./imageViewer_driveActions.js";
 import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
 import * as W from "./imageViewer_worldData.js";
@@ -27,6 +28,7 @@ import { SHADE_PRESETS, canShade, shadeOf } from "./imageViewer_shadeData.js";
 /** Every action this mixin answers (none needs a character). */
 export const SCENE_AGENT_ACTIONS = new Set([
     "scene_info", "scene_set", "add_model", "add_shape", "remove_item", "item_set", "add_camera", "set_camera", "turntable", "render", "playblast",
+    "car_info", "car_rig", "car_record", "car_remove", "motion_path",
     "key_set", "key_delete", "key_list",
     "layer_set", "layer_remove", "layer_merge_down",
     "display_layer_add", "display_layer_set", "display_layer_list",
@@ -55,6 +57,7 @@ const CLIP_FIELDS = { start: "start", length: "length", in: "in", out: "out", sp
 const TRACK_FIELDS = ["name", "mute", "solo", "lock", "weight", "mode"];
 
 export const PrevizAgentSceneMixin = {
+    ...DriveAgentActions,
 
     /** Answers the result, or throws with what went wrong (previzRigAgentRun reports it). */
     async previzSceneAgent(action, a = {}) {

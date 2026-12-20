@@ -370,6 +370,51 @@ class RigBrowserTests(unittest.TestCase):
             cls.server.wait()
         shutil.rmtree(getattr(cls, "tmp", ""), ignore_errors=True)
 
+    def test_agent_drive(self):
+        pg = self.browser.new_page()
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel?.container")
+            pg.evaluate(OPEN, "hero.glb")
+            out = pg.evaluate("""async () => {
+                const p = window.__panel, view = p._modelView(), T = view.libs.THREE;
+                const e = view._entries.get(window.__hero);
+                const run = (action, opts={}) => p.previzRigAgentExtra(action,null,{item:"Hero",...opts});
+                for (const x of [1,-1]) for (const z of [2,-2]) {
+                    const wheel = new T.Mesh(new T.BoxGeometry(.4,1,1));
+                    wheel.position.set(x,0,z);
+                    wheel.name = "Wheel";
+                    e.object.add(wheel);
+                }
+                const info = await run("car_info");
+                const rig = await run("car_rig",{target:"new",terrain:"auto",drift:73,front_spring:30});
+                const tuned = await run("car_rig",{rear_damping:15});
+                const path = await run("motion_path",{points:[[0,0,0],[0,0,5],[5,0,7]],from:2,to:25});
+                view.applyFrame(18);
+                const distance = e.at.drive.distance;
+                const record = await run("car_record");
+                let rejected = false;
+                try { await run("car_rig",{drift:1}); } catch (err) { rejected = err.message.includes("live:true"); }
+                const live = await run("car_rig",{live:true,wheels:rig.wheels,drift:50});
+                const removed = await run("car_remove");
+                const direct = await run("motion_path",{points:[[1,0,0],[2,0,0]],from:0,to:10,forward:"+X"});
+                return { info,rig,tuned,path,distance,record,rejected,live,removed,direct,length:p.previzScene().length };
+            }""")
+            self.assertEqual(out["info"]["detected"], out["rig"]["wheels"])
+            self.assertEqual(out["tuned"]["front_spring"], 30)
+            self.assertEqual(out["tuned"]["drift"], 73)
+            self.assertEqual(out["tuned"]["terrain"], "auto")
+            self.assertEqual(out["path"]["id"], out["rig"]["target"])
+            self.assertEqual(out["path"]["frames"], 24)
+            self.assertGreater(out["distance"], 0)
+            self.assertEqual(out["record"]["recorded_frames"], out["length"])
+            self.assertTrue(out["rejected"])
+            self.assertEqual(out["live"]["recorded_frames"], 0)
+            self.assertFalse(out["removed"]["rigged"])
+            self.assertEqual(out["direct"]["channels"], ["position", "rotation"])
+        finally:
+            pg.close()
+
     def test_drive(self):
         pg = self.browser.new_page()
         try:

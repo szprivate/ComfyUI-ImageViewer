@@ -463,6 +463,19 @@ class RigRoutes(unittest.TestCase):
         self.assertTrue(mac["skintokens"]["unsupported"])
         self.assertIn("NVIDIA", mac["skintokens"]["why"])
 
+    def test_drive_actions_reach_the_viewer(self):
+        actions = ["car_info", "car_rig", "motion_path", "car_record", "car_remove"]
+
+        async def go(c):
+            for action in actions:
+                r = await c.post("/imageviewer/rig/agent", json={"action": action, "item": "Car"})
+                self.assertEqual((await r.json())["state"], "sent")
+
+        del self.sent[:]
+        self.run_c(go)
+        self.assertEqual([(d["action"], d["args"]) for e, d in self.sent if e == "imageviewer.rig.agent"],
+                         [(action, {"item": "Car"}) for action in actions])
+
     def test_agent_requests_go_to_the_page_and_back(self):
         async def go(c):
             r = await c.post("/imageviewer/rig/agent", json={"action": "motion", "model": "Hero", "prompt": "walks"})

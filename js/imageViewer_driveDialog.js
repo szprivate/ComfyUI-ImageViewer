@@ -1,13 +1,13 @@
+import { pathTarget, bakePath, applyCar, removeCar } from "./imageViewer_driveActions.js";
 import * as S from "./imageViewer_scene3d.js";
-import { headings, carParts, detectWheels, validCar, pathKeys, recordDrive, driveDefaults } from "./imageViewer_car.js";
+import { headings, carParts, detectWheels, pathKeys, driveDefaults } from "./imageViewer_car.js";
 import { notice } from "./imageViewer_exportUI.js";
 
 export function driveDialog(panel, item, car) {
     const scene = panel.previzScene(), view = panel._modelView();
-    if (!car && item.carRig?.target) {
-        const locator = S.itemById(scene,item.carRig.target);
-        if (item.carRig.take) return notice("info","Switch the car to live follow or select the locator to edit its path.");
-        if (S.isLocator(locator) && locator.parent === item.parent) item = locator;
+    if (!car) {
+        try { item = pathTarget(scene,item); }
+        catch (err) { return notice("info",err.message); }
     }
     const entry = view._entries.get(item.id);
     if (car && !entry?.object) return notice("warn","Wait for the car model to load.");
@@ -86,28 +86,11 @@ export function driveDialog(panel, item, car) {
         apply = (capture = false) => {
             const rig = { forward: forward.value, nodes: fields.map(f => f.value) };
             if (terrain.value) rig.terrain = terrain.value;
-            if (!validCar(rig)) throw Error("Choose four distinct parts without overlapping groups.");
-            let locator = locators.find(o => o.id === target.value);
-            if (target.value === "new") {
-                locator = S.makeLocatorItem(S.uniqueName(scene,item.name+" target"));
-                locator.parent = item.parent;
-                locator.position = item.position.slice();
-                locator.tracks.position = structuredClone(item.tracks.position || []);
-            }
-            if (locator) {
-                rig.target = locator.id;
-                for (const [k,input] of Object.entries(controls)) rig[k] = input.valueAsNumber;
-            }
-            if (capture) {
-                if (!locator) throw Error("Choose a locator to record.");
-                rig.take = recordDrive(scene,{...item,carRig:rig},locator,f => S.evaluateIn(scene,locator,f).position);
-            }
-            panel.previzSnapshot(capture ? "Record car take" : "Car auto-rig");
-            if (target.value === "new") scene.items.push(locator);
-            item.carRig = rig;
+            if (target.value) for (const [k,input] of Object.entries(controls)) rig[k] = input.valueAsNumber;
+            applyCar(panel,scene,item,rig,target.value,capture);
         };
         record = () => apply(true);
-        if (item.carRig) remove = () => { panel.previzSnapshot("Remove car rig"); delete item.carRig; };
+        if (item.carRig) remove = () => removeCar(panel,item);
     } else {
         const last = scene.length-1, first = Math.max(0,Math.min(last-1,Math.round(panel.currentFrame || 0)));
         const at = S.evaluate(item,first), [x,y,z] = at.position;
@@ -142,16 +125,7 @@ export function driveDialog(panel, item, car) {
         };
         points.oninput();
         add("p","One parent-space XYZ point per line. Preview shows +Z up and the start in green. Apply replaces base position keys in range, plus rotation keys if facing travel.");
-        apply = () => {
-            if (S.activeLayerOf(scene)) throw Error("Switch to the base animation layer first.");
-            const a = start.valueAsNumber, b = end.valueAsNumber;
-            if (b > last) throw Error("Last frame is "+last+".");
-            const tracks = pathKeys(read(),a,b,forward.value,S.evaluate(item,a).rotation);
-            if (S.lockedChannels(item).some(k => Object.hasOwn(tracks,k.split(".")[0]))) throw Error("Unlock the affected channels first.");
-            panel.previzSnapshot("Motion path");
-            for (const [prop,keys] of Object.entries(tracks))
-                S.setTrack(item,prop,(item.tracks[prop] || []).filter(k => k.f<a || k.f>b).concat(keys));
-        };
+        apply = () => bakePath(panel,scene,item,read(),start.valueAsNumber,end.valueAsNumber,forward.value);
     }
     const error = add("div","");
     error.style.color = "#ffad91";
