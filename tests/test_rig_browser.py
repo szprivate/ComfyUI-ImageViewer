@@ -370,6 +370,54 @@ class RigBrowserTests(unittest.TestCase):
             cls.server.wait()
         shutil.rmtree(getattr(cls, "tmp", ""), ignore_errors=True)
 
+    def test_drive(self):
+        pg = self.browser.new_page()
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel?.container")
+            pg.evaluate(OPEN, "hero.glb")
+            pg.evaluate("""async () => {
+                const p = window.__panel, view = p._modelView(), T = view.libs.THREE;
+                const e = view._entries.get(window.__hero);
+                for (const x of [1,-1]) for (const z of [2,-2]) {
+                    const mesh = new T.Mesh(new T.BoxGeometry(.4,1,1));
+                    mesh.position.set(x,0,z);
+                    mesh.name = 'Wheel';
+                    e.object.add(mesh);
+                }
+                const {rigMenuOf} = await import('/extensions/viewer/imageViewer_previzRig.js');
+                window.runRig = label => rigMenuOf(p._previzRigMenuEntries(null),'rig')
+                    .find(it => !it.disabled && it.label?.startsWith(label)).run();
+                window.runRig('Car auto');
+            }""")
+            pg.locator("dialog button", has_text="Apply rig").click(timeout=4000)
+            pg.evaluate("() => window.runRig('Motion path')")
+            pg.locator("dialog button", has_text="Bake path").click(timeout=4000)
+            result = pg.evaluate("""async () => {
+                const p = window.__panel, v = p._modelView(), e = v._entries.get(window.__hero);
+                const S = await import('/extensions/viewer/imageViewer_scene3d.js');
+                const scene = S.parseScene(JSON.stringify(p.previzScene()));
+                const item = S.itemById(scene,e.item.id);
+                const pose = f => { v.applyFrame(f); return e.carWheels[0].obj.matrix.toArray(); };
+                const mid = Math.floor(scene.length/2);
+                const turn = pose(mid), wheel = e.carWheels[0].obj;
+                const rest = e.carWheels[0].rest.toArray();
+                window.wheel = wheel;
+                pose(scene.length-1);
+                const again = pose(mid);
+                window.runRig('Car auto');
+                return { rest, turn, again, count:item.carRig.nodes.length,
+                         end:item.tracks.position.at(-1).v };
+            }""")
+            self.assertEqual(result["count"], 4)
+            self.assertEqual(result["end"], [5, 0, 10])
+            self.assertNotEqual(result["turn"], result["rest"])
+            self.assertEqual(result["turn"], result["again"])
+            pg.locator("dialog button", has_text="Remove rig").click(timeout=4000)
+            self.assertEqual(pg.evaluate("window.wheel.matrix.toArray()"), result["rest"])
+        finally:
+            pg.close()
+
     def test_rig_pose_and_switch(self):
         pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
         errors = []

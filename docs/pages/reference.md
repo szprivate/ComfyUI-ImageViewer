@@ -61,3 +61,11 @@ Every route that takes a path obeys the folder rules above. Routes that change s
 
 - [Motion graphics: format and renderer](dev/motion-graphics-design.md)
 - [Dataset: files and routes](dev/lora-dataset-design.md)
+
+## Cars and motion paths in the 3D viewer
+
+Select an imported Y-up car and open **Rig → Car auto-rig…**. Choose its forward axis first. The viewer suggests parts named wheel, tire or tyre by their position. Check all four assignments from the driver’s perspective, choosing the whole moving assembly for each wheel. A fused mesh needs to be split before import. Use the same dialog to remove the rig.
+
+Select the car or another object and choose **Rig → Motion path…** on the base animation layer. Enter one XYZ point per line in the parent’s coordinates. Green marks the start in the XZ preview. Choose a frame range and optionally a forward axis for yaw. **Bake path** writes editable keys at each frame, replacing position and, if enabled, rotation in that range. Undo restores the previous keys.
+
+Wheel roll follows signed travel between base position keys. Front steering estimates curvature from yaw keys. For best results use uniform scale and bake the path with the car’s forward axis. Motion inherited from a parent or constraint does not drive the wheels.

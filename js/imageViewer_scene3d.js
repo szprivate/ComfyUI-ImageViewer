@@ -1,3 +1,4 @@
+import { validCar } from "./imageViewer_car.js";
 // imageViewer_scene3d.js
 // The previz scene: what a 3D tab holds when it is more than one model.
 //
@@ -1833,6 +1834,7 @@ export function parseScene(raw) {
             visible: raw.visible !== false,
             tracks: {},
         };
+        if (item.kind === "model" && validCar(raw.carRig)) item.carRig = { forward: raw.carRig.forward, nodes: raw.carRig.nodes.slice() };
         // Brought in from another scene file (imageViewer_sceneLayers.js).
         const ref = readItemRef(raw.ref);
         if (ref) item.ref = ref;

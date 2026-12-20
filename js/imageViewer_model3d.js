@@ -1,3 +1,4 @@
+import { resetWheels, poseCar } from "./imageViewer_car.js";
 // imageViewer_model3d.js
 // The 3D view behind a model tab (glb / gltf / fbx / obj / stl / ply).
 //
@@ -2161,6 +2162,7 @@ export class Model3DView {
                     entry.helper.update();
                 }
             }
+            if (entry.carWheels) resetWheels(entry);
             // Clips are scrubbed, not played, so a frame always looks the same
             // whether it was reached by playing or by dragging the timeline.
             // A rigged character is posed by its controls instead.
@@ -2169,6 +2171,7 @@ export class Model3DView {
                 if (at.fileClips || entry.seqDriven) this._seqDriveMixer(entry, at.fileClips || [], fps);
                 else entry.mixer.setTime(Math.max(0, frame / fps));
             }
+            if (item.carRig || entry.carWheels) poseCar(THREE, entry, this._bodyOf(entry), frame);
             // A film on an image plane is sought to the frame, never played.
             if (entry.video) this._videoPlaneSeek(entry, item, frame);
             // A plate's picture is the frame's, from the server.

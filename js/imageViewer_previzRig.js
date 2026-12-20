@@ -1,3 +1,4 @@
+import { driveDialog } from "./imageViewer_driveDialog.js";
 // imageViewer_previzRig.js
 // The Rig menu of the 3D space: put animation controls on a character, take
 // them off, switch a limb between IK and FK without it jumping, key or reset
@@ -498,6 +499,10 @@ export const PrevizRigMixin = {
             { label: model ? `Add controls to ${model.name}` : "Add controls", disabled: !bones,
               run: () => this.previzRigCharacter(modelId) },
             { label: "Add FK controls only", disabled: !bones, run: () => this.previzRigCharacter(modelId, { humanoid: false }) },
+            { label: "Car auto-rig…", disabled: sel?.kind !== "model", title: "Select an imported car model.",
+              run: () => driveDialog(this, sel, true) },
+            { label: "Motion path…", disabled: !sel, title: "Select an object to animate.",
+              run: () => driveDialog(this, sel, false) },
             { label: "Auto-rig…", disabled: !model,
               run: () => this.previzAutoRigDialog && this.previzAutoRigDialog(modelId) },
             { label: "Install AI rigging / motion models…", run: () => this.previzRigInstallDialog && this.previzRigInstallDialog() },
@@ -556,6 +561,7 @@ const RIG_MENUS = {
     rig: [
         [/^Install AI rigging/],
         [/^Add controls/, /^Add FK controls/, /^Auto-rig/, /^Remove rig/],
+        [/^Car auto-rig/, /^Motion path/],
         [/^Set Driven Key/, /^Add attribute/, /facial controls$/],
     ],
     anim: [
