@@ -87,6 +87,30 @@ class PrevizCurvesTests(unittest.TestCase):
             cls.server.kill()
             cls.server.wait()
 
+    def test_add_key_on_one_channel(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        pg.set_default_timeout(5000)
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container")
+            pg.evaluate(KEY_A_BOX)
+            pg.evaluate("""() => { const p = window.__panel;
+                p.previzSelectedItem().tracks.position[1].v = [3, 1, 0];
+                p.previzRefreshCurves(); }""")
+            pg.locator(".curves-ch:visible").filter(has_text="translate.x").first.click()
+            tool = pg.get_by_role("button", name="Add Key", exact=True).first
+            tool.click()
+            graph = pg.locator(".kf-graph:visible").first.bounding_box()
+            pg.mouse.click(graph["x"] + graph["width"] / 2, graph["y"] + graph["height"] * 0.3)
+            keys = pg.evaluate("window.__panel.previzSelectedItem().tracks.position")
+            self.assertEqual([k["f"] for k in keys], [0, 10, 20])
+            self.assertEqual(keys[1]["skip"], [1, 2])
+            self.assertAlmostEqual(keys[1]["v"][0], 2.43, delta=0.05)
+            pg.keyboard.press("Escape")
+            self.assertEqual(tool.get_attribute("aria-pressed"), "false")
+        finally:
+            pg.close()
+
     def test_an_animated_box_shows_its_keys_in_the_curve_editor(self):
         pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
         errors = []

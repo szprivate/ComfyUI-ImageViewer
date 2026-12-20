@@ -112,6 +112,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
     st._previzCurveWrap = ui.wrap;
     st._previzCurveSvg = ui.svg;
     st._previzCurveUI = ui;
+    let addingKeys = false;
     toolbar(ui);
 
     // A drag's window listeners, so dispose can let go of one still in flight.
@@ -175,6 +176,13 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
     // ── Tools: buffer curves, simplify, infinity, retime, Euler ─────────────
 
     /** The bar over the graph. Every tool works on the curves on screen. */
+    function setAddingKeys(on) {
+        addingKeys = on;
+        ui.addKeyBtn.classList.toggle("on", on);
+        ui.addKeyBtn.setAttribute("aria-pressed", String(on));
+        ui.wrap.style.cursor = on ? "crosshair" : "";
+    }
+
     function toolbar(ui) {
         const doc = ui.sub.ownerDocument;
         const bar = doc.createElement("div");
@@ -192,6 +200,9 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
             const r = b.getBoundingClientRect();
             v._previzOpenMenu(entries, r.left, r.bottom + 2, b);
         };
+        ui.addKeyBtn = btn("Add Key", "Select one channel or a key, then click the graph to place keys. Esc exits.",
+            () => setAddingKeys(!addingKeys));
+        setAddingKeys(false);
         ui.bufferBtn = btn("Buffer", "Keep a copy of the curves on screen (drawn grey behind them)",
             () => bufferSnap());
         ui.swapBtn = btn("Swap", "Trade the curves with the buffer copy - press again to trade back",
@@ -1078,11 +1089,45 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         let done = true;
         if ((k === "Delete" || k === "Backspace") && selList().length) deleteSelected();
         else if (mod && (k === "a" || k === "A")) selectAll();
+        else if (k === "Escape" && addingKeys) setAddingKeys(false);
         else if (k === "Escape" && selList().length) { setSel([]); refresh(); }
         else if (!mod && !e.altKey && (k === "f" || k === "F")) fit();
         else done = false;
         if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
         return done;
+    }
+
+    function addKeyAt(e) {
+        const lines = curveLines();
+        const selected = selList();
+        const targets = lines.length === 1 ? lines : lines.filter(({ item, prop, axis }) =>
+            selected.some((s) => s.id === item.id && s.prop === prop && s.axis === axis));
+        if (targets.length !== 1) return notice("info", "Add Key", "Select one channel or a key on one curve.");
+        const { item, prop, axis } = targets[0];
+        if (S.editLayer(item)?.lock || v._dsPasteOpts?.canKey?.(item, prop) === false) {
+            return notice("info", "Add Key", "This channel cannot accept keys here.");
+        }
+        const r = ui.wrap.getBoundingClientRect();
+        const g = geom(lines);
+        const f = g.frameAt(100 * (e.clientX - r.left) / r.width);
+        const value = g.valueAt(100 * (e.clientY - r.top) / r.height);
+        const keys = S.track(item, prop);
+        const old = keys.find((k) => k.f === f);
+        const key = old ? { ...old } : { f, ease: "smooth", v: S.editValueAt(item, prop, f) };
+        if (Array.isArray(key.v)) {
+            key.v = key.v.slice();
+            key.v[axis] = value;
+            // A new 3D key holds only this axis. Reuse a sibling's frame and keep its handles.
+            if (byAxis) {
+                const skip = old ? old.skip || [] : key.v.map((_, i) => i);
+                key.skip = skip.filter((i) => i !== axis);
+                if (!key.skip.length) delete key.skip;
+            }
+        } else key.v = value;
+        v.previzSnapshot(old ? "edit key" : "add key");
+        S.setTrack(item, prop, [...keys.filter((k) => k !== old), key]);
+        setSel([{ id: item.id, prop, axis, f }]);
+        v.previzChanged();
     }
 
     /**
@@ -1092,6 +1137,7 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
     function blankDown(e) {
         if (e.button !== 0) return;
         e.preventDefault();
+        if (addingKeys) return addKeyAt(e);
         const wrap = ui.wrap;
         const win = v._viewerWindow();
         const doc = wrap.ownerDocument;
