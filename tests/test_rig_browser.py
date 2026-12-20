@@ -434,17 +434,61 @@ class RigBrowserTests(unittest.TestCase):
             self.assertLess(live["gap"], 1e-6)
             self.assertGreater(live["drive"]["distance"], 0)
             self.assertNotEqual(live["tilt"], 0)
+            pg.locator("dialog[open] select").nth(6).select_option("auto", timeout=4000)
             pg.locator("dialog[open] button", has_text="Record take").click(timeout=4000)
             recorded = pg.evaluate("""() => {
                 const p = window.__panel, scene = p.previzScene();
                 const rig = scene.items.find(i => i.id === window.__hero).carRig;
                 if (rig.take.length !== scene.length) throw Error("Incomplete recording");
                 scene.items.find(i => i.id === rig.target).tracks.position = [];
-                window.runRig('Car auto');
                 return window.drivePose();
             }""")
             self.assertEqual(live["at"], recorded["at"])
             self.assertEqual(live["drive"], recorded["drive"])
+            contact = pg.evaluate("""async () => {
+                const p = window.__panel, v = p._modelView(), scene = p.previzScene(), T = v.libs.THREE;
+                const W = await import('/extensions/viewer/imageViewer_worldData.js');
+                const S = await import('/extensions/viewer/imageViewer_scene3d.js');
+                const land = W.makeTerrainItem("ground");
+                Object.assign(land.terrain,{size:[40,40],segments:16,height:3});
+                land.position = [2,3,1];
+                land.rotation = [0,27,0];
+                scene.items.push(land);
+                await p.previzChanged({reload:true});
+                window.drivePose();
+                const e = v._entries.get(window.__hero), terrain = v._entries.get(land.id).terrain;
+                const errors = () => {
+                    v.scene.updateMatrixWorld(true);
+                    return e.carWheels.map(w => {
+                        const hub = w.obj.getWorldPosition(new T.Vector3());
+                        const ray = new T.Raycaster(new T.Vector3(hub.x,100,hub.z),new T.Vector3(0,-1,0));
+                        const hit = ray.intersectObject(terrain.mesh,false)[0];
+                        return Math.abs(hub.y-w.radius-hit.point.y);
+                    });
+                };
+                const before = errors(), height = e.object.matrix.elements[13];
+                const err = v.terrainBrushBegin(land.id,{radius:15,strength:1,hardness:.9});
+                if (err) throw Error(err);
+                v._tb.stroke = {tool:"raise"};
+                v._tbDab({T:terrain,sx:1,sz:1},.5,.5);
+                const sculpt = errors(), raised = e.object.matrix.elements[13]-height;
+                v._tb.stroke = null;
+                v.terrainBrushEnd();
+                v._te = { id:land.id,T:terrain,cell:1 };
+                v._teShow(new Float32Array(terrain.heights.length).fill(8));
+                v._te = null;
+                const after = errors(), rise = e.object.matrix.elements[13]-height;
+                land.visible = false;
+                const hidden = window.drivePose().gap;
+                const saved = S.itemById(S.parseScene(S.serializeScene(scene)),e.item.id).carRig.terrain;
+                window.runRig('Car auto');
+                return {before,sculpt,raised,after,rise,hidden,saved};
+            }""")
+            self.assertLess(max(contact["before"] + contact["sculpt"] + contact["after"]), 1e-5)
+            self.assertGreater(contact["raised"], .25)
+            self.assertGreater(contact["rise"], 4)
+            self.assertLess(contact["hidden"], 1e-6)
+            self.assertEqual(contact["saved"], "auto")
             pg.locator("dialog[open] button", has_text="Remove rig").click(timeout=4000)
             self.assertEqual(pg.evaluate("window.wheel.matrix.toArray()"), result["rest"])
         finally:

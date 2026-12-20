@@ -696,12 +696,23 @@ export const WorldViewMixin = {
     },
 
     /** Ground height (world Y) under world x, z on one terrain entry, or null. */
-    _terrainHeightAt(entry, x, z) {
+    _terrainHeightAt(entry, x, z, triangles = false) {
         const T = entry && entry.terrain;
         if (!T) return null;
         const { THREE } = this.libs;
         const body = this._bodyOf(entry);
-        body.updateMatrixWorld(true);
+        body.updateWorldMatrix(true,false);
+        // A tilted grid cannot be sampled by projecting onto local Y.
+        const m = body.matrixWorld.elements;
+        if (triangles && (Math.abs(m[4]) + Math.abs(m[6]) > 1e-8)) {
+            const mesh = T.mesh;
+            mesh.updateWorldMatrix(true,false);
+            if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+            const top = mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld).max.y;
+            const ray = new THREE.Raycaster(new THREE.Vector3(x,top+1,z),new THREE.Vector3(0,-1,0));
+            ray.layers.enableAll();
+            return ray.intersectObject(mesh,false)[0]?.point.y ?? null;
+        }
         const p = body.worldToLocal(new THREE.Vector3(x, 0, z));
         const u = p.x / T.size[0] + 0.5, v = p.z / T.size[1] + 0.5;
         if (u < 0 || u > 1 || v < 0 || v > 1) return null;
@@ -709,6 +720,15 @@ export const WorldViewMixin = {
         const fx = u * T.seg, fy = v * T.seg;
         const x0 = Math.min(T.seg - 1, Math.floor(fx)), y0 = Math.min(T.seg - 1, Math.floor(fy));
         const tx = fx - x0, ty = fy - y0, H = T.heights;
+        if (triangles) {
+            // PlaneGeometry splits each cell along its upper-right/lower-left diagonal.
+            const i = y0*n+x0;
+            const h = tx+ty <= 1
+                ? H[i]*(1-tx-ty) + H[i+1]*tx + H[i+n]*ty
+                : H[i+n+1]*(tx+ty-1) + H[i+1]*(1-ty) + H[i+n]*(1-tx);
+            p.y = h*T.height;
+            return body.localToWorld(p).y;
+        }
         const h = (H[y0 * n + x0] * (1 - tx) + H[y0 * n + x0 + 1] * tx) * (1 - ty)
                 + (H[(y0 + 1) * n + x0] * (1 - tx) + H[(y0 + 1) * n + x0 + 1] * tx) * ty;
         p.y = h * T.height;
@@ -727,6 +747,18 @@ export const WorldViewMixin = {
             if (!terrainSettings(entry.item).walkable) continue;
             const y = this._terrainHeightAt(entry, x, z);
             if (y != null && y <= below && (best == null || y > best)) best = y;
+        }
+        return best;
+    },
+
+    /** Sample the same grid that the terrain brushes and erosion update in place. */
+    _carGround(id, x, z) {
+        if (id !== "auto") return this._terrainHeightAt(this._entries.get(id),x,z,true);
+        let best = null;
+        for (const e of this._entries.values()) {
+            if (!e.terrain || !e.root.visible || e.item.terrain?.walkable === false) continue;
+            const y = this._terrainHeightAt(e,x,z,true);
+            if (y != null && (best == null || y > best)) best = y;
         }
         return best;
     },

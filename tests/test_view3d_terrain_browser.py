@@ -256,8 +256,12 @@ class TerrainTests(unittest.TestCase):
             self._built(pg)
             pg.evaluate(f"() => {P}.previzAddWorldItem('scatter', 'rock')")
             self._built(pg)
-            pg.evaluate(f"""() => {{ const v = {P}._modelView(); v.camera.position.set(0, 160, 0.01);
-                v.controls.target.set(0, 0, 0); v.controls.update(); v.requestRender(); }}""")
+            # The default perspective camera is a scene item. Keep the overhead
+            # view through the scene refresh after each brush stroke.
+            pg.evaluate(f"""() => {{ const v = {P}._modelView();
+                const cam = v._entries.get(v._mainThroughId()).item;
+                cam.position = [0,160,0]; cam.rotation = [-90,0,0];
+                v.controls.target.set(0,0,0); v.applyFrame(0); }}""")
             pg.wait_for_timeout(200)
             H = f"""() => {{ const v = {P}._modelView(); const t = {P}.previzScene().items.find((i) => i.kind === 'terrain');
                 const T = v._entries.get(t.id).terrain; const n = T.seg + 1, m = Math.floor(n / 2);

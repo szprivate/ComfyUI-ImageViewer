@@ -48,6 +48,9 @@ export function driveDialog(panel, item, car) {
         const current = item.carRig;
         const target = field("Follow target","select",current?.target || "",
             [["","Car keys"],["new","Create locator from car keys"],...locators.map(o => [o.id,o.name])]);
+        const terrains = scene.items.filter(o => o.kind === "terrain");
+        const terrain = field("Terrain contact","select",current?.terrain || (!current && terrains.length ? "auto" : ""),
+            [["","Off"],["auto","Auto · visible walkable terrains"],...terrains.map(o => [o.id,o.name])]);
         const settings = add("div","");
         const controls = {};
         const advanced = add("details","");
@@ -82,6 +85,7 @@ export function driveDialog(panel, item, car) {
         target.onchange();
         apply = (capture = false) => {
             const rig = { forward: forward.value, nodes: fields.map(f => f.value) };
+            if (terrain.value) rig.terrain = terrain.value;
             if (!validCar(rig)) throw Error("Choose four distinct parts without overlapping groups.");
             let locator = locators.find(o => o.id === target.value);
             if (target.value === "new") {

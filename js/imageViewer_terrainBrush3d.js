@@ -263,6 +263,7 @@ export const TerrainBrush3DMixin = {
         T.mesh.geometry.computeVertexNormals();
         T.mesh.geometry.computeBoundingSphere();
         T.mesh.geometry.computeBoundingBox();
+        this._poseCars?.(true);
         this.requestRender();
     },
 

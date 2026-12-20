@@ -156,6 +156,7 @@ export const TerrainErode3DMixin = {
         geom.computeVertexNormals();
         geom.computeBoundingSphere();
         geom.computeBoundingBox();
+        this._poseCars?.(true);
         this.requestRender();
     },
 

@@ -77,3 +77,20 @@ test("steering and individual axle tuning change the response without moving the
         delete car.carRig[key];
     }
 });
+
+import * as T from "../vendor/three/three.core.js";
+import { terrainContact } from "../js/imageViewer_car.js";
+
+test("terrain contact respects model scale, bridges a tile edge and releases off terrain", () => {
+    const body = new T.Group();
+    body.scale.setScalar(2);
+    body.position.y = 5;
+    const wheels = [[1,2],[-1,2],[1,-2],[-1,-2]].map(([x,z]) =>
+        ({center:new T.Vector3(x,0,z),radius:.5}));
+    const contact = terrainContact(T,body,wheels,(x,z) => z > 0 ? 8+x : null);
+    assert.deepEqual(contact.offsets.map(d => d.y),[3,1,2,2]);
+    assert.equal(contact.shift.y,2);
+    assert.equal(contact.pitch,0);
+    assert.ok(contact.roll > 0);
+    assert.equal(terrainContact(T,body,wheels,() => null),null);
+});

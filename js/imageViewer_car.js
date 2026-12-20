@@ -136,7 +136,32 @@ export function drive(item, frame, at, wheelbase) {
     return { distance, steer: Math.max(-0.75,Math.min(0.75,steer)) };
 }
 
-export function poseCar(T, entry, body, frame) {
+// Ground every hub separately. Fit the chassis to the two axle midpoints
+// and the two sides, leaving non-planar height differences to the wheels.
+export function terrainContact(T, body, wheels, ground) {
+    body.updateWorldMatrix(true,false);
+    const world = body.matrixWorld, local = world.clone().invert();
+    const up = new T.Vector3().setFromMatrixColumn(world,1).length();
+    const hits = wheels.map(w => {
+        const hub = w.center.clone().applyMatrix4(world);
+        const y = ground(hub.x,hub.z);
+        return Number.isFinite(y) ? y + w.radius*up - hub.y : null;
+    });
+    const found = hits.filter(d => d !== null);
+    if (!found.length) return null;
+    // At a tile edge, unsupported wheels travel with the supported ones.
+    const mean = found.reduce((a,b) => a+b,0)/found.length;
+    const vertical = new T.Vector3().setFromMatrixColumn(local,1);
+    const offsets = hits.map(d => vertical.clone().multiplyScalar(d ?? mean));
+    const shift = offsets.reduce((a,b) => a.add(b),new T.Vector3()).multiplyScalar(.25);
+    const [fl,fr,rl,rr] = offsets.map(d => d.y);
+    const span = (a,b) => wheels[a].center.distanceTo(wheels[b].center);
+    return { offsets, shift,
+        pitch:Math.atan2(rl+rr-fl-fr,span(0,2)+span(1,3)),
+        roll:Math.atan2(fl+rl-fr-rr,span(0,1)+span(2,3)) };
+}
+
+export function poseCar(T, entry, body, frame, ground = null) {
     const { item, object, at } = entry, rig = item.carRig;
     if (!rig || !object) { delete entry.carWheels; return; }
     if (entry.carSource !== object || entry.carSpec !== rig || !entry.carWheels) {
@@ -171,13 +196,16 @@ export function poseCar(T, entry, body, frame) {
     // Tilt the chassis about the axle midpoint. Undo that transform in each
     // wheel parent's space to keep tire contact independent of body motion.
     let inverse;
-    if (sim) {
+    const contact = ground && terrainContact(T,body,wheels,ground);
+    if (sim || contact) {
         const center = wheels.reduce((p,w) => p.add(w.center),new T.Vector3()).multiplyScalar(.25);
-        const lift = clamp(sim.lift/scale, wheels[0].radius*.65);
-        const motion = new T.Matrix4().makeTranslation(center.x,center.y+lift,center.z)
+        const lift = sim ? clamp(sim.lift/scale, wheels[0].radius*.65) : 0;
+        const pitch = sim ? clamp(Math.atan2(sim.pitch,wheelbase),.22) : 0;
+        const shift = contact?.shift || new T.Vector3();
+        const motion = new T.Matrix4().makeTranslation(center.x+shift.x,center.y+lift+shift.y,center.z+shift.z)
             .multiply(new T.Matrix4().makeRotationY(angle))
-            .multiply(new T.Matrix4().makeRotationX(clamp(Math.atan2(sim.pitch,wheelbase),.22)))
-            .multiply(new T.Matrix4().makeRotationZ(sim.roll))
+            .multiply(new T.Matrix4().makeRotationX(pitch+(contact?.pitch || 0)))
+            .multiply(new T.Matrix4().makeRotationZ((sim?.roll || 0)+(contact?.roll || 0)))
             .multiply(new T.Matrix4().makeRotationY(-angle))
             .multiply(new T.Matrix4().makeTranslation(-center.x,-center.y,-center.z));
         if (object.matrixAutoUpdate) object.updateMatrix();
@@ -189,7 +217,18 @@ export function poseCar(T, entry, body, frame) {
     }
     wheels.forEach((w,i) => {
         w.obj.matrixAutoUpdate = false;
-        if (inverse) w.obj.matrix.copy(w.localToParent).multiply(inverse).multiply(w.pivot);
+        if (inverse) {
+            w.obj.matrix.copy(w.localToParent).multiply(inverse);
+            if (contact) {
+                const d = contact.offsets[i];
+                w.obj.matrix.multiply(new T.Matrix4().makeTranslation(d.x,d.y,d.z));
+            }
+            w.obj.matrix.multiply(w.pivot);
+            if (contact) w.obj.matrix.multiply(new T.Matrix4().makeRotationY(angle))
+                .multiply(new T.Matrix4().makeRotationX(contact.pitch))
+                .multiply(new T.Matrix4().makeRotationZ(contact.roll))
+                .multiply(new T.Matrix4().makeRotationY(-angle));
+        }
         else w.obj.matrix.copy(w.toParent);
         w.obj.matrix.multiply(new T.Matrix4().makeRotationY(i < 2 ? steer : 0))
             .multiply(new T.Matrix4().makeRotationAxis(axle,distance/(scale*w.radius))).multiply(w.fromParent);
@@ -209,6 +248,7 @@ export const driveDefaults = {
 export function readCarRig(raw) {
     if (!validCar(raw)) return null;
     const rig = { forward: raw.forward, nodes: raw.nodes.slice() };
+    if (typeof raw.terrain === "string" && raw.terrain) rig.terrain = raw.terrain;
     if (typeof raw.target === "string" && raw.target) {
         rig.target = raw.target;
         if (Array.isArray(raw.take) && raw.take.length &&

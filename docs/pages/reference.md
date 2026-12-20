@@ -78,4 +78,12 @@ In **Rig → Car auto-rig…**, choose a **Follow target** under the same parent
 - **Suspension stiffness** sets the overall response to height changes, cornering and acceleration. Expand **Steering and axle settings** to adjust steering response, front and rear stiffness and damping. Axle stiffness at 50% uses the overall setting.
 - **Record take** captures the simulation for the entire scene. The rig holds one take. Re-recording replaces it. **Apply rig** discards the take and returns to the selected live input. Both changes support undo.
 
-The solver uses the locator’s animated position in parent space. It derives heading from the path and uses locator Y as road height for all wheels. It does not sample terrain, collisions or post-animation constraints. Use uniform scale and leave room after the last target key for the car to settle.
+The solver uses the locator’s animated position in parent space. It derives heading from the path. With terrain contact off, locator Y supplies road height. The solver does not simulate collisions or follow post-animation constraints. Use uniform scale and leave room after the last target key for the car to settle.
+
+### Terrain contact
+
+Open **Rig → Car auto-rig… → Terrain contact**. Choose **Auto** for the highest visible walkable terrain beneath each wheel, or pick a specific Terrain item to use it even when hidden or marked non-walkable. New rigs default to Auto when the scene contains terrain. Existing rigs keep contact off until enabled.
+
+Each wheel samples the rendered terrain triangles at its hub's XZ coordinates. The chassis follows the axle and side slopes, with suspension motion layered on top. Procedural terrain, imported heightmaps, sculpt strokes and erosion previews share the same grid. Contact updates during playback and while editing terrain. It applies to car keys, live follow and recorded takes. Changing the terrain changes the displayed ride even on a recorded take. Only the driving simulation is recorded.
+
+At an edge, wheels beyond the terrain use the average vertical shift of the remaining wheels. Once all wheels leave the terrain, the car returns to its animated height. This is a vertical contact approximation for Y-up cars with uniform scale. It does not test the full tire, underbody, arbitrary meshes or obstacles for collisions.

@@ -2171,7 +2171,6 @@ export class Model3DView {
                 if (at.fileClips || entry.seqDriven) this._seqDriveMixer(entry, at.fileClips || [], fps);
                 else entry.mixer.setTime(Math.max(0, frame / fps));
             }
-            if (item.carRig || entry.carWheels) poseCar(THREE, entry, this._bodyOf(entry), frame);
             // A film on an image plane is sought to the frame, never played.
             if (entry.video) this._videoPlaneSeek(entry, item, frame);
             // A plate's picture is the frame's, from the server.
@@ -2189,6 +2188,7 @@ export class Model3DView {
         // Controls in another space follow it; then characters with controls: pose their bones.
         if (this._rigApplySpaces) this._rigApplySpaces(frame);
         this._rigApplyAll();
+        this._poseCars();
         // The gizmo is a controller, not an object; its handles live in the
         // helper, which has to be told the item moved under it.
         if (this.gizmoHelper && this.gizmo && this.gizmo.object) this.gizmoHelper.updateMatrixWorld();
@@ -2200,6 +2200,21 @@ export class Model3DView {
         // Cameras' look-at targets: the cross, the line, the selected one's gizmo.
         this._aimSync();
         this.requestRender();
+    }
+
+    // Run after all terrain and parent transforms, independent of outliner order.
+    // Sculpt and erosion previews also call this without advancing the timeline.
+    _poseCars(refreshGround = false) {
+        for (const entry of this._entries.values()) {
+            const rig = entry.item.carRig;
+            if (!entry.at || !(rig || entry.carWheels)) continue;
+            if (refreshGround) {
+                if (!rig?.terrain) continue;
+                resetWheels(entry);
+            }
+            const ground = rig?.terrain ? (x,z) => this._carGround(rig.terrain,x,z) : null;
+            poseCar(this.libs.THREE,entry,this._bodyOf(entry),this.sceneFrame,ground);
+        }
     }
 
     /**
