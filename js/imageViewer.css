@@ -1091,6 +1091,11 @@ textarea.param-input {
 /* Zoomed or panned: the keys and curves outside the view are cut off. */
 .curves-body .kf-graph.panning { cursor: grabbing; }
 .curves-body .kf-graph.zooming { cursor: zoom-in; }
+.curves-playhead { position: absolute; top: 0; bottom: 0; width: 11px; margin-left: -5.5px; cursor: ew-resize; }
+.curves-playhead.cap-only { height: 11px; }
+.curves-playhead::before { content: ""; display: block; height: 10px; background: #ccc;
+    clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 50%); }
+.curves-playhead:hover::before { background: white; }
 /* Frame numbers along the bottom, values along the left. */
 .curves-tick { position: absolute; z-index: 1; pointer-events: none; font-size: 9px; color: #666;
                line-height: 1; white-space: nowrap; }

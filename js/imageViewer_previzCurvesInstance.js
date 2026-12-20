@@ -112,6 +112,11 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
     st._previzCurveWrap = ui.wrap;
     st._previzCurveSvg = ui.svg;
     st._previzCurveUI = ui;
+    const playheadGrip = ui.wrap.ownerDocument.createElement("div");
+    playheadGrip.className = "curves-playhead";
+    playheadGrip.title = "Drag to change the current frame";
+    playheadGrip.onmousedown = scrubPlayhead;
+    ui.wrap.append(playheadGrip);
     let addingKeys = false;
     toolbar(ui);
 
@@ -178,6 +183,8 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
     /** The bar over the graph. Every tool works on the curves on screen. */
     function setAddingKeys(on) {
         addingKeys = on;
+        // Leave the line available for placing a key at the current time.
+        playheadGrip.classList.toggle("cap-only", on);
         ui.addKeyBtn.classList.toggle("on", on);
         ui.addKeyBtn.setAttribute("aria-pressed", String(on));
         ui.wrap.style.cursor = on ? "crosshair" : "";
@@ -821,6 +828,8 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
 
         const playhead = g.X(Math.round(v.currentFrame || 0));
         line({ x1: playhead, y1: 0, x2: playhead, y2: 100, stroke: "#fff", opacity: 0.6 });
+        playheadGrip.style.left = playhead + "%";
+        playheadGrip.hidden = playhead < 0 || playhead > 100;
         ticks(g);
         if (ui.fitBtn) ui.fitBtn.classList.toggle("on", !!g.zoomed);
 
@@ -1095,6 +1104,22 @@ export function createCurvesInstance(v, host, st, saved, opts = {}) {
         else done = false;
         if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
         return done;
+    }
+
+    function scrubPlayhead(e) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        // Keep the grab offset and time scale fixed while setFrame redraws the graph.
+        const g = geom(curveLines());
+        const start = Math.round(v.currentFrame || 0);
+        const framesPerPixel = g.span / Math.max(1, ui.wrap.clientWidth);
+        const move = (ev) => {
+            const f = start + Math.round((ev.clientX - e.clientX) * framesPerPixel);
+            const next = Math.max(g.timeline.min, Math.min(g.timeline.max, f));
+            if (next !== v.currentFrame) v.setFrame(next);
+        };
+        const off = drag(v._viewerWindow(), move, () => off());
     }
 
     function addKeyAt(e) {

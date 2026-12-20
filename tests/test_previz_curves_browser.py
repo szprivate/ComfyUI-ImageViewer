@@ -87,6 +87,28 @@ class PrevizCurvesTests(unittest.TestCase):
             cls.server.kill()
             cls.server.wait()
 
+    def test_drag_playhead_changes_time_without_editing_keys(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        pg.set_default_timeout(5000)
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container")
+            pg.evaluate(KEY_A_BOX)
+            tracks = "window.__panel.previzSelectedItem().tracks"
+            before = pg.evaluate(tracks)
+            grip = pg.locator(".curves-playhead:visible").first.bounding_box()
+            graph = pg.locator(".kf-graph:visible").first.bounding_box()
+            pg.mouse.move(grip["x"] + grip["width"] / 2, grip["y"] + 4)
+            pg.mouse.down()
+            pg.mouse.move(graph["x"] + graph["width"] / 2, grip["y"] + 30, steps=5)
+            self.assertEqual(pg.evaluate("window.__panel.currentFrame"), 10)
+            pg.mouse.up()
+            pg.mouse.move(graph["x"], grip["y"] + 30)
+            self.assertEqual(pg.evaluate("window.__panel.currentFrame"), 10)
+            self.assertEqual(pg.evaluate(tracks), before)
+        finally:
+            pg.close()
+
     def test_add_key_on_one_channel(self):
         pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
         pg.set_default_timeout(5000)
