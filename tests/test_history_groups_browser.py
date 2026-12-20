@@ -121,6 +121,68 @@ class HistoryGroupsTests(unittest.TestCase):
                     idx)
         return "() => [...window.__panel.container.querySelectorAll('#thumb-ctx-menu .thumb-ctx-item')]"
 
+    def test_arrows_follow_reflow_and_leave_frame_stepping_outside_history(self):
+        pg = self.page()
+        pg.evaluate("""() => {
+            const p = window.__panel;
+            p.historyStrip.style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
+            p.openHistorySnapshot("all", 0);
+        }""")
+        pg.locator(".history-strip .history-thumb").first.hover()
+        pg.keyboard.press("ArrowRight")
+        self.assertEqual(self.strip(pg)["open"], [3])
+        pg.evaluate("__panel.historyStrip.style.gridTemplateColumns = '1fr'")
+        pg.keyboard.press("ArrowUp")
+        self.assertEqual(self.strip(pg)["open"], [0])
+        x, y = pg.evaluate("""() => {
+            const p = window.__panel, r = p.viewport.getBoundingClientRect();
+            p.step = n => { window.stepped = n; };
+            return [r.left + r.width / 2, r.top + r.height / 2];
+        }""")
+        pg.mouse.click(x, y)
+        pg.keyboard.press("ArrowRight")
+        self.assertEqual(pg.evaluate("window.stepped"), 1)
+        self.assertEqual(self.errors, [])
+
+    def test_marquee_and_spatial_arrows(self):
+        pg = self.page()
+        pg.evaluate("""() => {
+            const p = window.__panel;
+            p.historyStrip.style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
+            for (const tile of p.historyStrip.querySelectorAll('.history-thumb')) tile.style.height = '44px';
+        }""")
+        def rect(i):
+            return pg.evaluate(f"(i) => ({TILE})(i).getBoundingClientRect().toJSON()", i)
+
+        a, b = rect(0), rect(3)
+        pg.mouse.move(a["left"] - 3, a["top"] + 4)
+        pg.mouse.down()
+        pg.mouse.move(b["right"] - 5, b["bottom"] - 4, steps=5)
+        pg.mouse.up()
+        self.assertEqual(pg.evaluate("__panel.historySelectionIndices()"), [0, 3])
+        self.assertEqual(self.strip(pg)["open"], [1], "the box leaves the preview alone")
+        for arrow, index in [("Left", 0), ("Right", 3), ("Right", 3), ("Down", 1), ("Down", 2), ("Up", 1)]:
+            pg.keyboard.press("Arrow" + arrow)
+            self.assertEqual(self.strip(pg)["open"], [index], arrow)
+            self.assertEqual(pg.evaluate("__panel.historySelectionIndices()"), [index])
+        # Add a tile without opening it, then cancel a replacement box.
+        a = rect(0)
+        pg.keyboard.down("Shift")
+        pg.mouse.move(a["left"] - 3, a["top"] + 4)
+        pg.mouse.down()
+        pg.mouse.move(a["right"] - 5, a["bottom"] - 4, steps=4)
+        pg.mouse.up()
+        pg.keyboard.up("Shift")
+        self.assertEqual(pg.evaluate("__panel.historySelectionIndices()"), [0, 1])
+        pg.mouse.move(a["left"] - 3, a["top"] + 4)
+        pg.mouse.down()
+        pg.mouse.move(a["right"] - 5, a["bottom"] - 4, steps=4)
+        pg.keyboard.press("Escape")
+        pg.mouse.up()
+        self.assertEqual(pg.evaluate("__panel.historySelectionIndices()"), [0, 1])
+        self.assertEqual(self.strip(pg)["open"], [1])
+        self.assertEqual(self.errors, [])
+
     def test_every_tab_is_in_one_strip_drawn_by_group(self):
         pg = self.page()
         s = self.strip(pg)

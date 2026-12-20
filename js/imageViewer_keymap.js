@@ -80,6 +80,8 @@ export function comboLabel(combo) {
 // Whether a panel is showing is the dock's to answer (mixinDock), not something
 // to re-derive from inline styles.
 const _historyOpen = (p) => !!(p && p.isPanelDocked && p.isPanelDocked("history"));
+const _historyActive = (p) => !!p?._activeHistoryStrip?.();
+const _historyNavigation = (p) => _historyOpen(p) || _historyActive(p);
 
 // A 3D tab with a previz scene on it: where the gizmo keys mean something.
 const _previz = (p) => !!(p && p.isPrevizTab && p.isPrevizTab());
@@ -98,6 +100,11 @@ const _sel = (p) => _previz(p) && p.previzSelectedIds().length > 0;
 const _hasItems = (p) => _previz(p) && !!(p.previzScene() && p.previzScene().items.length);
 
 const ACTION_DEFS = [
+    // Over History these take priority over frame stepping.
+    { key: "HistoryLeft", label: "History: Move Left", combo: { key: "ArrowLeft" },
+      enabled: _historyActive, run: (p) => p.navigateHistory(-1, "x") },
+    { key: "HistoryRight", label: "History: Move Right", combo: { key: "ArrowRight" },
+      enabled: _historyActive, run: (p) => p.navigateHistory(1, "x") },
     { key: "StepBack",     label: "Step Back One Frame",     combo: { key: "ArrowLeft"  },
       run: (p) => p.step(-1) },
     { key: "StepForward",  label: "Step Forward One Frame",  combo: { key: "ArrowRight" },
@@ -121,10 +128,10 @@ const ACTION_DEFS = [
 
     // The history strip owns the vertical arrows, but only while it is open —
     // otherwise the keystroke is left alone for whatever else wants it.
-    { key: "HistoryPrev",  label: "Previous History Snapshot", combo: { key: "ArrowUp" },
-      enabled: _historyOpen, run: (p) => { if (typeof p.navigateHistory === "function") p.navigateHistory(-1); } },
-    { key: "HistoryNext",  label: "Next History Snapshot",     combo: { key: "ArrowDown" },
-      enabled: _historyOpen, run: (p) => { if (typeof p.navigateHistory === "function") p.navigateHistory(1); } },
+    { key: "HistoryPrev",  label: "History: Move Up", combo: { key: "ArrowUp" },
+      enabled: _historyNavigation, run: (p) => { if (typeof p.navigateHistory === "function") p.navigateHistory(-1, "y"); } },
+    { key: "HistoryNext",  label: "History: Move Down",     combo: { key: "ArrowDown" },
+      enabled: _historyNavigation, run: (p) => { if (typeof p.navigateHistory === "function") p.navigateHistory(1, "y"); } },
 
     // Shift+Delete, so a plain Delete aimed at graph nodes behind the panel can't
     // take snapshots with it. Only answered while the viewer is hovered (see

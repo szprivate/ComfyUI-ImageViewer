@@ -72,6 +72,95 @@ export function createHistoryInstance(v, host, st, saved) {
     let wantScroll = saved && Number.isFinite(saved.scroll) ? saved.scroll : null;
     let wantScrollX = saved && Number.isFinite(saved.scrollX) ? saved.scrollX : null;
 
+    // A tile still starts a graph drag. Only the gutters and empty space
+    // start a selection box. Preview locally and update compare once on release.
+    const strip = ui.strip;
+    strip.tabIndex = -1;
+    let cancelBox = null, swallowClick = false;
+    function boxDown(e) {
+        if (e.button !== 0 || !e.isPrimary || e.target !== strip || e.offsetX >= strip.clientWidth) return;
+        const win = strip.ownerDocument.defaultView;
+        const bounds = strip.getBoundingClientRect();
+        const x0 = e.clientX - bounds.left, y0 = e.clientY - bounds.top + strip.scrollTop;
+        const before = e.ctrlKey || e.metaKey || e.shiftKey ? [...v._historySel()] : [];
+        const stack = v.history[HISTORY_KEY] || [];
+        const tiles = [...strip.querySelectorAll(".history-thumb")].map(el => ({
+            el, snap: stack[Number(el.dataset.idx)], x: el.offsetLeft, y: el.offsetTop,
+            right: el.offsetLeft + el.offsetWidth, bottom: el.offsetTop + el.offsetHeight,
+        }));
+        let box, picked, last, scrollTick;
+        const move = (ev) => {
+            if (ev.pointerId !== e.pointerId) return;
+            const x = Math.max(0, Math.min(strip.clientWidth, ev.clientX - bounds.left));
+            const y = strip.scrollTop + Math.max(0, Math.min(strip.clientHeight, ev.clientY - bounds.top));
+            if (!box) {
+                if (Math.hypot(x - x0, y - y0) < 4) return;
+                st._historyHeld = true;
+                box = strip.ownerDocument.createElement("div");
+                box.className = "history-marquee";
+                strip.append(box);
+                swallowClick = true;
+            }
+            const left = Math.min(x, x0), top = Math.min(y, y0);
+            const right = Math.max(x, x0), bottom = Math.max(y, y0);
+            Object.assign(box.style, {
+                left: left + "px", top: top + "px", width: (right - left) + "px", height: (bottom - top) + "px",
+            });
+            // Continue selecting offscreen rows while held beyond the edge.
+            win.cancelAnimationFrame(scrollTick);
+            const dy = ev.clientY < bounds.top ? -10 : ev.clientY > bounds.bottom ? 10 : 0;
+            if (dy) scrollTick = win.requestAnimationFrame(() => {
+                const previous = strip.scrollTop;
+                strip.scrollTop += dy;
+                if (strip.scrollTop !== previous) move(ev);
+            });
+            picked = new Set(before);
+            last = null;
+            for (const t of tiles) {
+                if (t.snap && t.right > left && t.x < right && t.bottom > top && t.y < bottom) {
+                    picked.add(t.snap);
+                    last = t.snap;
+                }
+                t.el.classList.toggle("multi", picked.has(t.snap));
+            }
+        };
+        const finish = (commit) => {
+            win.cancelAnimationFrame(scrollTick);
+            win.removeEventListener("blur", cancel);
+            win.removeEventListener("keydown", escape, true);
+            strip.removeEventListener("pointermove", move);
+            strip.removeEventListener("pointerup", up);
+            strip.removeEventListener("lostpointercapture", cancel);
+            cancelBox = null;
+            if (strip.hasPointerCapture(e.pointerId)) strip.releasePointerCapture(e.pointerId);
+            if (!box) return;
+            box.remove();
+            if (commit) {
+                v._historySelKey = HISTORY_KEY;
+                v._historySelSet = picked;
+                v._historySelAnchor = last || (picked.has(v._historySelAnchor) ? v._historySelAnchor : null);
+                v._paintHistorySelection();
+            } else paintSelection();
+            st._historyHeld = false;
+            if (st._historyRenderOwed) { st._historyRenderOwed = false; v.renderHistoryPanel(); }
+        };
+        const up = ev => { if (ev.pointerId === e.pointerId) { move(ev); finish(true); } };
+        const cancel = () => finish(false);
+        cancelBox = cancel;
+        const escape = ev => { if (ev.key === "Escape") { ev.stopImmediatePropagation(); cancel(); } };
+        strip.setPointerCapture(e.pointerId);
+        strip.addEventListener("pointermove", move);
+        strip.addEventListener("pointerup", up);
+        strip.addEventListener("lostpointercapture", cancel);
+        win.addEventListener("blur", cancel);
+        win.addEventListener("keydown", escape, true);
+    }
+    const resetClick = () => { swallowClick = false; };
+    const afterDrag = e => { if (swallowClick) { e.stopImmediatePropagation(); swallowClick = false; } };
+    strip.addEventListener("pointerdown", resetClick, true);
+    strip.addEventListener("pointerdown", boxDown);
+    strip.addEventListener("click", afterDrag, true);
+
     // ── Thumbnail loading ────────────────────────────────────────────────────
     //
     // What loading="lazy" did - only tiles at or near the visible part of the strip load - plus a cap on how
@@ -273,7 +362,7 @@ export function createHistoryInstance(v, host, st, saved) {
     function paintSelection() {
         if (!ui.strip) return;
         const picked = v.historySelectionIndices(v.historyKey());
-        const selected = new Set(picked.length > 1 || v.historyBorrows() ? picked : []);
+        const selected = new Set(picked.length > 1 || picked[0] !== v.currentHistoryIndex || v.historyBorrows() ? picked : []);
         for (const thumb of ui.strip.children) {
             const idx = Number(thumb.dataset ? thumb.dataset.idx : NaN);
             if (Number.isInteger(idx)) thumb.classList.toggle('multi', selected.has(idx));
@@ -571,7 +660,8 @@ export function createHistoryInstance(v, host, st, saved) {
             return thumb;
         };
         // What depends on where the tile is: its index, its title, its highlights.
-        const multiOn = borrowed || v.historySelectionIndices(key).length > 1;
+        const picked = v.historySelectionIndices(key);
+        const multiOn = borrowed || picked.length > 1 || picked[0] !== v.currentHistoryIndex;
         const paintThumb = (thumb, snapshot, imgObj, idx) => {
             thumb.dataset.idx = String(idx);
             const what = imgObj && imgObj.label ? ` - ${imgObj.label}` : '';
@@ -692,6 +782,10 @@ export function createHistoryInstance(v, host, st, saved) {
             return { scroll: ui.strip ? ui.strip.scrollTop : 0, scrollX: ui.strip ? ui.strip.scrollLeft : 0 };
         },
         dispose() {
+            cancelBox?.();
+            strip.removeEventListener("pointerdown", resetClick, true);
+            strip.removeEventListener("pointerdown", boxDown);
+            strip.removeEventListener("click", afterDrag, true);
             const L = st._thumbLoad;
             if (L) {
                 try { if (L.io) L.io.disconnect(); } catch (_) { /* gone */ }

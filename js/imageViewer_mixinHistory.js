@@ -936,12 +936,49 @@ export const HistoryMixin = {
         this.queuePersistViewerState();
     },
 
-    /**
-     * Move the current history selection up/down by the given delta, through
-     * the strip as it is drawn (by group, the filter applied).
-     * Positive delta moves forward (down arrow), negative moves backward.
-     */
-    navigateHistory(delta) {
+    _activeHistoryStrip() {
+        const strips = [this.historyStrip, ...this._historyExtraInstances().map(({ inst }) => inst.ui.strip)];
+        return strips.find((el) => el?.matches(":hover")) || strips.find((el) => el?.matches(":focus"));
+    },
+
+    // Use layout offsets: thumbnails in one grid row have the same top even
+    // with different aspect ratios or a hover transform. Headings are skipped.
+    _moveHistoryTile(strip, delta, axis) {
+        const tiles = [...strip.querySelectorAll(".history-thumb")];
+        if (!tiles.length) return;
+        const stack = this.history[HISTORY_KEY] || [];
+        const anchor = stack.indexOf(this._historySelAnchor);
+        const current = tiles.find((t) => Number(t.dataset.idx) === anchor) ||
+            tiles.find((t) => t.classList.contains("selected"));
+        let next;
+        if (!current) next = delta > 0 ? tiles[0] : tiles[tiles.length - 1];
+        else if (axis === "x") {
+            next = tiles[tiles.indexOf(current) + delta];
+            if (next?.offsetTop !== current.offsetTop) return;
+        } else {
+            // The first row in this direction, then the closest column in it.
+            for (let i = tiles.indexOf(current) + delta; tiles[i]; i += delta) {
+                const tile = tiles[i];
+                if (tile.offsetTop === current.offsetTop) continue;
+                if (next && tile.offsetTop !== next.offsetTop) break;
+                if (!next || Math.abs(tile.offsetLeft - current.offsetLeft) <
+                    Math.abs(next.offsetLeft - current.offsetLeft)) next = tile;
+            }
+        }
+        if (!next) return;
+        const idx = Number(next.dataset.idx);
+        this.startHistorySelection(HISTORY_KEY, idx);
+        if (!this.historyBorrows()) this.openHistorySnapshot(HISTORY_KEY, idx);
+        strip.querySelector(`.history-thumb[data-idx="${idx}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    },
+
+    /** Arrows follow the visible grid. Calls without an axis walk the display order. */
+    navigateHistory(delta, axis) {
+        if (axis) {
+            const active = this._activeHistoryStrip();
+            const strip = active || this.historyStrip;
+            if (strip?.clientWidth && (active || !this.historyBorrows())) return this._moveHistoryTile(strip, delta, axis);
+        }
         // On a cut's tab the strip opens nothing in the viewport: the cut stays on screen.
         if (this.historyBorrows()) return;
         const key = HISTORY_KEY;

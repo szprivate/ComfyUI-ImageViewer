@@ -218,7 +218,7 @@ export const DnDMixin = {
         // Into the one Viewer tab: each dropped image a snapshot of the
         // History (the first on top and shown), each video and model one too.
         const snaps = images.map((f) => [this._frameForDroppedFile(f, false)]);
-        const timings = await Promise.all(videos.map(droppedVideoTiming));
+        const timings = videos.length ? await Promise.all(videos.map(droppedVideoTiming)) : [];
         for (const [index, f] of videos.entries()) {
             const frame = this._frameForDroppedFile(f, true);
             Object.assign(frame, timings[index]);
