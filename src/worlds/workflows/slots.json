@@ -1,0 +1,223 @@
+{
+ "_about": "A slot is one generative step of world building. Each is filled by a ComfyUI workflow in API format whose nodes are titled for it: 'IN:<name>' on a LoadImage takes an input image, 'IN:<name>.<field>' sets that input of that node (text, seed, denoise \u2026; several nodes may share a name), 'OUT:<name>' on a save node (SaveImage, SaveGLB \u2026) is an output. Any workflow titled this way can fill a slot \u2014 these files, a template from the agent's library, or a new one.",
+ "depth": {
+  "about": "Depth for a new world: a 16-bit map, bright = near, the size of the picture.",
+  "inputs": {
+   "image": "the reference picture"
+  },
+  "outputs": {
+   "depth": "16-bit PNG"
+  },
+  "default": "depth_da2_16bit",
+  "templates": {
+   "depth_da2_16bit": {
+    "about": "Depth Anything V2 Large, kept in float (local)."
+   },
+   "depth_sharp_metric": {
+    "about": "Apple SHARP metric depth, inverted and resized (local). Sharper edges; 'focal_length_mm' is the 35 mm-equivalent lens."
+   }
+  }
+ },
+ "segment": {
+  "about": "Masks of what a prompt names in a picture.",
+  "inputs": {
+   "image": "picture",
+   "prompt": "what to find; 'label:N' = up to N instances",
+   "individual": "one mask per instance (true) or one for all (false)"
+  },
+  "outputs": {
+   "masks": "mask images"
+  },
+  "default": "segment_sam3",
+  "templates": {
+   "segment_sam3": {
+    "about": "SAM 3.1 (local)."
+   }
+  }
+ },
+ "image_to_3d": {
+  "about": "A mesh from a picture of one object on a plain background.",
+  "inputs": {
+   "image": "object crop",
+   "seed": "variant"
+  },
+  "outputs": {
+   "mesh": "GLB"
+  },
+  "default": "i23d_hunyuan21",
+  "templates": {
+   "i23d_hunyuan21": {
+    "about": "Hunyuan3D 2.1, shape only; textured from the picture afterwards (local, ~1 min).",
+    "textured": false
+   },
+   "i23d_meshy": {
+    "about": "Meshy image-to-3D with PBR textures, remeshed to 30k triangles (API, costs credits, ~2-4 min).",
+    "textured": true
+   }
+  }
+ },
+ "texture_refine": {
+  "about": "A patch of the picture made into a clean, detailed, tileable texture (img2img).",
+  "inputs": {
+   "image": "patch",
+   "prompt": "what the surface is",
+   "denoise": "how far from the photo (0.3-0.6)"
+  },
+  "outputs": {
+   "texture": "tileable image"
+  },
+  "default": "texture_refine_zimage",
+  "templates": {
+   "texture_refine_zimage": {
+    "about": "Z-Image Turbo img2img, seamless sampling (local, ~10 s)."
+   }
+  }
+ },
+ "texture_generate": {
+  "about": "A tileable texture from words alone.",
+  "inputs": {
+   "prompt": "the surface"
+  },
+  "outputs": {
+   "texture": "tileable image"
+  },
+  "default": "texture_generate_zimage",
+  "templates": {
+   "texture_generate_zimage": {
+    "about": "Z-Image Turbo, seamless sampling (local, ~10 s)."
+   }
+  }
+ },
+ "material": {
+  "about": "PBR maps from a tileable colour texture; the maps tile too.",
+  "inputs": {
+   "image": "texture"
+  },
+  "outputs": {
+   "albedo": "",
+   "normal": "",
+   "roughness": "",
+   "metalness": ""
+  },
+  "default": "material_chord",
+  "templates": {
+   "material_chord": {
+    "about": "Wrap-padded 4x upscale + Chord (local)."
+   }
+  }
+ },
+ "sky": {
+  "about": "A 2:1 equirectangular sky panorama that wraps sideways. Made when no photographed HDRI on the web fits (hdri_search first).",
+  "inputs": {
+   "prompt": "the sky"
+  },
+  "outputs": {
+   "panorama": "2:1 image (8192x4096 from the hires workflow)"
+  },
+  "default": "sky_zimage_pano_hires",
+  "templates": {
+   "sky_zimage_pano_hires": {
+    "about": "Z-Image Turbo 2:1, sampled to wrap sideways, then 4x upscaled across the seam to 8192x4096 (local, ~40 s)."
+   },
+   "sky_zimage_pano": {
+    "about": "Z-Image Turbo 2:1, sampled to wrap sideways (local). Not a true equirectangular projection; fine for skies."
+   },
+   "sky_qwen360": {
+    "about": "Qwen-Image 2512 with the 360 LoRA: true equirectangular (local).",
+    "requires": [
+     "loras/qwen-360-diffusion-2512-int8-bf16-v2.safetensors (huggingface.co/ProGamerGov/qwen-360-diffusion)"
+    ]
+   }
+  }
+ },
+ "motion": {
+  "about": "A short loop of the picture moving (water, leaves, flags, flicker) that starts and ends on it.",
+  "inputs": {
+   "image": "the reference picture",
+   "prompt": "what moves and how",
+   "width": "",
+   "height": "",
+   "length": "frames (4n+1)"
+  },
+  "outputs": {
+   "video": "mp4"
+  },
+  "default": "motion_wan22_loop",
+  "templates": {
+   "motion_wan22_loop": {
+    "about": "Wan 2.2 Fun Inpaint 14B, first = last frame, 4-step LoRAs (local, ~3-6 min for 5 s at 832x480)."
+   }
+  }
+ },
+ "object_image": {
+  "about": "A picture of one object from words, on a clean background, with its mask \u2014 for image_to_3d.",
+  "inputs": {
+   "prompt": "the object"
+  },
+  "outputs": {
+   "image": "picture",
+   "mask": "object mask"
+  },
+  "default": "object_zimage_rmbg",
+  "templates": {
+   "object_zimage_rmbg": {
+    "about": "Z-Image Turbo + RMBG-2.0 (local)."
+   }
+  }
+ },
+ "scene_model": {
+  "about": "One 3D model of the whole picture, the heart of a world (the set_scene_model edit places it). 'frame' says how it is placed: object models are fitted to the picture; camera models are made in the reference camera's own space, in metres.",
+  "inputs": {
+   "image": "the reference picture",
+   "seed": "variant (where the workflow has one)"
+  },
+  "outputs": {
+   "mesh": "GLB"
+  },
+  "default": "s3d_trellis2",
+  "templates": {
+   "s3d_trellis2": {
+    "about": "TRELLIS.2, textured PBR mesh (local, ~3-6 min). The official template; background removal on unless remove_background=false.",
+    "frame": "object",
+    "textured": true,
+    "cost": "local"
+   },
+   "s3d_pixal3d": {
+    "about": "Pixal3D: TRELLIS.2 built pixel-aligned to the picture's own camera (MoGe estimates its field of view); textured (local, ~3-6 min).",
+    "frame": "object",
+    "textured": true,
+    "cost": "local"
+   },
+   "s3d_hunyuan21": {
+    "about": "Hunyuan3D 2.1, shape only; painted with the picture from the reference camera (local, ~2 min).",
+    "frame": "object",
+    "textured": false,
+    "cost": "local"
+   },
+   "s3d_sharp": {
+    "about": "Apple SHARP: the picture as metric 3D Gaussians in the camera's space, meshed with colours (local, ~1 min). Exactly aligned with the picture; only what the picture shows.",
+    "frame": "camera_cv",
+    "textured": true,
+    "cost": "local"
+   },
+   "s3d_moge": {
+    "about": "MoGe-2: the picture as a metric mesh in the camera's space, textured with the picture itself (local, ~20 s). Exactly aligned; only what the picture shows.",
+    "frame": "camera_gl",
+    "textured": true,
+    "cost": "local"
+   },
+   "s3d_meshy": {
+    "about": "Meshy image-to-3D of the whole picture, PBR-textured, 300k triangles (API: costs credits, ~3-5 min).",
+    "frame": "object",
+    "textured": true,
+    "cost": "api"
+   },
+   "s3d_tripo": {
+    "about": "Tripo 3.1 image-to-3D, PBR-textured (API: costs credits, ~2-4 min).",
+    "frame": "object",
+    "textured": true,
+    "cost": "api"
+   }
+  }
+ }
+}

@@ -2,6 +2,8 @@ Pillow
 numpy
 usd-core
 trimesh
+scipy
+opencv-python-headless
 requests
 websockets>=12
 python-dotenv

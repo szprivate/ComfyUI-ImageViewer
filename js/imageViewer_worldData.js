@@ -4,7 +4,7 @@
 //
 // Plain data and pure functions, like imageViewer_scene3d.js (which reads
 // scenes through these) — no three.js, no DOM. The builder that writes worlds
-// lives in its own repo (ComfyUI-bEpicWorlds); its SCHEMA.md and this file
+// lives in src/worlds; its SCHEMA.md and this file
 // describe the same thing, and this file is what the viewer believes.
 //
 // Units are metres, Y is up, and a reference camera looks down -Z. A sun

@@ -1,4 +1,4 @@
-# bEpic Worlds — Usage Guide
+# Worlds — Usage Guide
 
 Updated 2026-09-28
 
@@ -6,15 +6,11 @@ Ask agentY for a world from a picture; it builds it in ComfyUI and opens it in t
 
 ## Setup
 
-Three pieces, all on master/main and pushed; restart ComfyUI once after pulling so the pack's routes and nodes load.
+Worlds ships with ComfyUI-ImageViewer. Disable the former ComfyUI-bEpicWorlds custom node before restarting ComfyUI to avoid duplicate node IDs and routes. Leave output/worlds in place. Existing scene versions, feedback, workflow node IDs and /bepic_worlds routes remain usable.
 
-| Piece | Where | What it does |
-| --- | --- | --- |
-| ComfyUI Image Viewer | `custom_nodes/ComfyUI-ImageViewer` | Shows worlds: walk, reference overlay, Match, notes |
-| ComfyUI-bEpicWorlds | `custom_nodes/ComfyUI-bEpicWorlds` | Builds and stores worlds; `/bepic_worlds/*` routes; slot workflows in `slots/` |
-| agentY World Builder | `agentY` repo | Specialist the orchestrator calls with `run_world_builder` |
+agentY uses the World Builder specialist. External clients can use agentY-mcp. Remove any manually configured bepic_worlds MCP server.
 
-Check it is live: `http://127.0.0.1:8188/bepic_worlds/info` answers with JSON (a 404 means ComfyUI hasn't loaded the pack yet).
+Check it is live: `http://127.0.0.1:8188/imageviewer/worlds/info` answers with JSON (a 404 means ComfyUI hasn't loaded the pack yet).
 
 The default workflows need these models: Depth Anything V2 Large, SAM 3.1, Hunyuan3D 2.1, Z-Image Turbo, Chord + 4x-ClearRealityV1, RMBG-2.0, Wan 2.2 Fun Inpaint 14B with the lightx2v 4-step LoRAs. The World Builder uses the research/assembly model tier unless `pipeline.world_builder` is set in agentY's settings.
 
@@ -116,7 +112,7 @@ Every generative step is a ComfyUI workflow ("slot"), and you can swap one by as
 | object_image | Z-Image + RMBG-2.0 | — |
 | motion | Wan 2.2 Fun Inpaint loop | — |
 
-Any workflow can fill a slot, including one of your own or a template from agentY's library. Title its nodes `IN:image`, `IN:prompt.text`, `IN:seed.seed` … for inputs and `OUT:mesh`, `OUT:texture` … on the save nodes. The pack's own are in `ComfyUI-bEpicWorlds/slots/`, and `SCHEMA.md` there lists each slot's inputs and outputs. Textures come out tileable by default: diffusion runs through *bEpic Seamless Model* and *bEpic Seamless VAE Decode*, and a workflow of your own for a texture slot should use them too.
+Any workflow can fill a slot, including one of your own or a template from agentY's library. Title its nodes `IN:image`, `IN:prompt.text`, `IN:seed.seed` … for inputs and `OUT:mesh`, `OUT:texture` … on the save nodes. The pack's own are in `ComfyUI-ImageViewer/src/worlds/workflows/`, and `SCHEMA.md` there lists each slot's inputs and outputs. Textures come out tileable by default: diffusion runs through *Image Viewer Seamless Model* and *Image Viewer Seamless VAE Decode*, and a workflow of your own for a texture slot should use them too.
 
 ## Tips and current limits
 

@@ -4,6 +4,8 @@ A viewer panel for [ComfyUI](https://github.com/comfyanonymous/ComfyUI). It disp
 
 ![The Viewer with the History panel and the file browser](docs/images/viewer.jpg)
 
+[Worlds](docs/pages/worlds/USAGE.md) is bundled with the viewer. Disable the old ComfyUI-bEpicWorlds custom node before restarting ComfyUI. Your saved worlds remain in `output/worlds`.
+
 ## Spaces
 
 | Space | Used for |

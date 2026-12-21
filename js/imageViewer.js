@@ -142,7 +142,7 @@ const watchedNodeIds  = new Set();
 // Tab keys the user opened by hand rather than ones mirroring a node in the
 // graph: 📂 Open Folder, 📥 dropped files, and 🖼/🎬 "Send to Image Viewer".
 // Nothing in the graph backs them, so the stale-tab sweep must leave them be.
-// "world:" tabs come from the bEpic Worlds pack (or an agent through it).
+// "world:" tabs come from Worlds (or an agent through it).
 // "previz:" tabs are shots an agent asked for (previz_shot.py).
 // "edit:" tabs are cuts being worked on in the Edit panel.
 // "motion:" tabs are motion-graphics scenes in the Motion editor; "paint:" tabs are pictures in Paint.

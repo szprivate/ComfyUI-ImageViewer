@@ -4,9 +4,9 @@
 //
 // A mixin on the viewer panel like the other previz files. The 3D side is
 // imageViewer_world3d.js; the data is imageViewer_worldData.js. Worlds made by
-// ComfyUI-bEpicWorlds arrive as ordinary previz scenes with a `world` block;
-// notes left here are posted to that pack's /bepic_worlds/feedback route, and
-// kept in the scene alone when the pack isn't installed.
+// Viewer worlds arrive as ordinary previz scenes with a `world` block;
+// notes left here are posted to the viewer's /imageviewer/worlds/feedback route, and
+// kept in the scene alone when the server is unavailable.
 
 import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
@@ -370,7 +370,7 @@ export const PrevizWorldMixin = {
             let saved = false;
             if (scene.world && scene.world.name) {
                 try {
-                    const r = await api.fetchApi("/bepic_worlds/edit", {
+                    const r = await api.fetchApi("/imageviewer/worlds/edit", {
                         method: "POST", headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ name: scene.world.name, ops: res.ops, note, open_in_viewer: true }),
                     });
@@ -439,7 +439,7 @@ export const PrevizWorldMixin = {
         let entry = null, local = true;
         if (world && world.name) {
             try {
-                const res = await api.fetchApi("/bepic_worlds/feedback", {
+                const res = await api.fetchApi("/imageviewer/worlds/feedback", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ name: world.name, version: world.version, text: text.trim(), point,
@@ -459,8 +459,8 @@ export const PrevizWorldMixin = {
         view.syncFeedbackPins();
         this.previzChanged();
         this._worldStatus(local
-            ? (world && world.name ? "Note kept in this scene — the bEpic Worlds pack isn't answering."
-                                   : "Note kept in this scene (it isn't a bEpic world, so no agent will read it).")
+            ? (world && world.name ? "Note kept in this scene — the Worlds service isn't answering."
+                                   : "Note kept in this scene (it isn't a saved world, so no agent will read it).")
             : `Note #${entry.n} sent — the agent sees it with get_feedback.`);
     },
 
