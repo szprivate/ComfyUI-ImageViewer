@@ -2107,13 +2107,20 @@ export class Model3DView {
         return (w && h) ? w / h : 1;
     }
 
+    _setLocalPose(root, at) {
+        const D = Math.PI / 180;
+        const pv = at.pivot || [0, 0, 0];
+        root.position.set(at.position[0] + pv[0], at.position[1] + pv[1], at.position[2] + pv[2]);
+        root.rotation.set(at.rotation[0] * D, at.rotation[1] * D, at.rotation[2] * D);
+        root.scale.set(...at.scale);
+    }
+
     /** Place every item as it stands at `frame`, animation included. */
     applyFrame(frame) {
         if (!this.scene3d || !this.libs) return;
         this.sceneFrame = frame;
         this._syncControlsCamera();
         const { THREE } = this.libs;
-        const D = Math.PI / 180;
         const activeId = this._mainThroughId();
         const fps = this.scene3d.fps || 24;
         // Display layers (imageViewer_sceneLayers.js): hidden, template, reference.
@@ -2140,24 +2147,8 @@ export class Model3DView {
                 else entry.inner.matrix.identity();
                 entry.inner.matrixWorldNeedsUpdate = true;
             }
-            entry.root.position.set(at.position[0] + pv[0], at.position[1] + pv[1], at.position[2] + pv[2]);
-            entry.root.rotation.set(at.rotation[0] * D, at.rotation[1] * D, at.rotation[2] * D);
-            entry.root.scale.set(...at.scale);
-            // A camera is not parented in three, so its own transform is
-            // composed with its parents' here instead.
-            if (entry.camera && item.parent) {
-                const parentWorld = this._parentWorld(item);
-                if (parentWorld) {
-                    const local = new THREE.Matrix4().compose(
-                        entry.root.position.clone(),
-                        entry.root.quaternion.clone(),
-                        entry.root.scale.clone());
-                    local.premultiply(parentWorld);
-                    local.decompose(entry.root.position, entry.root.quaternion, entry.root.scale);
-                }
-            }
-            // A camera with its look-at on faces its target (imageViewer_cameraAim3d.js).
-            if (entry.camera) this._aimApply(entry);
+            this._setLocalPose(entry.root, at);
+            if (entry.camera && !item.parent) this._aimApply(entry);
             if (entry.locator) entry.locator.scale.setScalar(locatorSize(item));
             const shownByLayer = !(layers.get(item.id) && !layers.get(item.id).visible);
             entry.root.visible = item.visible !== false && this._visibleInTree(item) && shownByLayer;
@@ -2171,7 +2162,7 @@ export class Model3DView {
                     // The camera being recorded by the walk is where the eye is: its icon would fill the view.
                     entry.helperShown = item.visible !== false && shownByLayer && this._walkRecId !== item.id;
                     entry.helper.visible = !active && entry.helperShown;
-                    entry.helper.update();
+                    if (!item.parent) entry.helper.update();
                 }
             }
             if (entry.carWheels) resetWheels(entry);
@@ -2201,6 +2192,7 @@ export class Model3DView {
         if (this._rigApplySpaces) this._rigApplySpaces(frame);
         this._rigApplyAll();
         this._poseCars();
+        this._poseGroupedCameras();
         // The gizmo is a controller, not an object; its handles live in the
         // helper, which has to be told the item moved under it.
         if (this.gizmoHelper && this.gizmo && this.gizmo.object) this.gizmoHelper.updateMatrixWorld();
@@ -2212,6 +2204,31 @@ export class Model3DView {
         // Cameras' look-at targets: the cross, the line, the selected one's gizmo.
         this._aimSync();
         this.requestRender();
+    }
+
+    // Cameras live at scene level for OrbitControls. Wait until all ancestors
+    // have their current pose, even when the camera precedes them in the outliner.
+    _poseGroupedCameras(moved = null) {
+        for (const entry of this._entries.values()) {
+            const { camera, item, at, root } = entry;
+            if (!camera || !item.parent || !at) continue;
+            if (moved) {
+                let node = this._entries.get(item.parent);
+                let remaining = this._entries.size;
+                while (node && node !== moved && remaining-- > 0) node = this._entries.get(node.item.parent);
+                if (node !== moved) continue;
+            }
+            // A constrained camera already received its solved world matrix.
+            if (!this._constrainedNow?.has(item.id)) {
+                // Start from local channels on every drag event to avoid accumulating motion.
+                if (moved) this._setLocalPose(root, at);
+                const parent = this._parentWorld(item);
+                if (parent) root.applyMatrix4(parent);
+                this._aimApply(entry);
+            }
+            root.updateMatrixWorld(true);
+            if (entry.helper) entry.helper.update();
+        }
     }
 
     // Run after all terrain and parent transforms, independent of outliner order.
@@ -2877,6 +2894,7 @@ export class Model3DView {
                 if (aimRoll !== null) t.aimRoll = aimRoll;
                 this.hooks.onTransform(this.selected, t, true);
             }
+            if (entry) this._poseGroupedCameras(entry);
             if (entry && entry.aimTarget) this._aimSync();
             if (entry && entry.helper) entry.helper.update();
             // A control (or the rig group above them) poses its character while

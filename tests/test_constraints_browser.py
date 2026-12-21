@@ -200,6 +200,45 @@ class ConstraintsBrowserTests(unittest.TestCase):
         pg.evaluate(SETUP)
         return pg, errors
 
+    def test_camera_follows_nested_groups_on_frame_and_during_drag(self):
+        pg, errors = self._page()
+        try:
+            poses = pg.evaluate("""async () => {
+                const P = window.__panel;
+                await P.previzAddPrimitive("box");
+                const c = P.previzAddCamera(), inner = P.previzAddGroup(), outer = P.previzAddGroup();
+                c.parent = inner.id;
+                inner.parent = outer.id;
+                c.position = [0, 0, 2];
+                c.rotation = [0, 0, 0];
+                inner.position = [0, 1, 0];
+                await P.previzChanged({ reload: true });
+                P.previzLookThroughSet(c.id);
+                P.previzSelect(outer.id);
+                const v = P._modelView();
+                v.setGizmoMode('translate');
+                outer.position = [3, 0, 0];
+                outer.rotation = [0, 90, 0];
+                outer.scale = [2, 2, 2];
+                v.applyFrame(1);
+                const cam = v.activeCameraObject();
+                const pose = () => [...cam.position.toArray(),
+                    ...cam.getWorldDirection(new v.libs.THREE.Vector3()).toArray()];
+                const first = pose();
+                v.gizmo.object.position.x += 4;
+                v.gizmo.dispatchEvent({ type: 'objectChange' });
+                const drag = pose();
+                v.gizmo.dispatchEvent({ type: 'objectChange' });
+                return [first, drag, pose(), c.position];
+            }""")
+        finally:
+            pg.close()
+        self.assertFalse(errors)
+        for actual, expected in zip(poses, [[7, 2, 0, -1, 0, 0], [11, 2, 0, -1, 0, 0],
+                                            [11, 2, 0, -1, 0, 0], [0, 0, 2]]):
+            for value, target in zip(actual, expected):
+                self.assertAlmostEqual(value, target)
+
     def test_constrain_menu_weights_curves_and_three(self):
         pg, errors = self._page()
         try:
