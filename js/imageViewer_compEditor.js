@@ -2670,6 +2670,13 @@ export function createCompEditor(host, opts = {}) {
     function setView(id) { setViewFlat(fid(id)); }
     /** Shows the node of that flat id (null: the Output). */
     function setViewFlat(id) { st.view = !id || id === st.comp.output ? null : id; refresh(["graph", "stage"]); }
+    function swapInputs() {
+        const nodes = st.sel.map(node).filter((n) => n?.inputs?.length >= 2 && n.inputs[0] !== n.inputs[1]);
+        if (!nodes.length) return;
+        mutate(() => {
+            for (const { inputs } of nodes) [inputs[0], inputs[1]] = [inputs[1], inputs[0]];
+        });
+    }
     function toggleDisable() { const ids = st.sel.filter((id) => node(id) && !["output", "dot", "backdrop", "sticky", "group_input", "group_output"].includes(node(id).type)); if (ids.length) mutate(() => { const off = !ids.every((id) => node(id).disable); for (const id of ids) { if (off) node(id).disable = true; else delete node(id).disable; } }); }
     // ── copies: Ctrl+D, Ctrl+C / Ctrl+X / Ctrl+V, Alt + drag ──
     /** The selection to copy: a backdrop takes what lies on it along. */
@@ -2890,6 +2897,7 @@ export function createCompEditor(host, opts = {}) {
         else if (ctrl && k === "Enter" && part === graph && primary() && primary().type === "group") openGroup(primary().id);
         else if (ctrl && k === "Backspace" && part === graph && st.scope.length) upLevel();
         else if (!ctrl && !e.altKey && k === "." && part === graph) addNodeAt("dot");
+        else if (!ctrl && !e.altKey && e.shiftKey && k.toLowerCase() === "x" && part === graph) { if (!e.repeat) swapInputs(); }
         else if (!ctrl && !e.altKey && e.shiftKey && k.toLowerCase() === "b" && part === graph) addNodeAt("backdrop");
         else if (!ctrl && !e.altKey && e.shiftKey && k.toLowerCase() === "g" && part === graph) setGrid({ show: !st.grid.show });
         else if (!ctrl && k === "?" && part === graph) keysOverlay(graph);

@@ -33,6 +33,7 @@ The graph flows from top to bottom: inputs on the top edge of a node, the output
 | Add to / take from the selection | <kbd>Shift</kbd> or <kbd>Ctrl</kbd>+click a node (without dragging) |
 | View a node | <kbd>1</kbd>, or the eye on its right edge |
 | Disable / delete / frame all | <kbd>D</kbd> / <kbd>Del</kbd> / <kbd>F</kbd> |
+| Swap inputs 1 and 2 on selected nodes | <kbd>Shift</kbd>+<kbd>X</kbd> |
 | Grid / snap | <kbd>Shift</kbd>+<kbd>G</kbd> / <kbd>S</kbd> |
 | Duplicate the selection | <kbd>Ctrl</kbd>+<kbd>D</kbd>, or hold <kbd>Alt</kbd> and drag a node away |
 | Copy / cut / paste | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> (lands under the pointer); <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> also keeps the inputs from nodes that were not copied |

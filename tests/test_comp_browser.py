@@ -1529,6 +1529,20 @@ class CompBrowserTests(unittest.TestCase):
         pg.evaluate("() => __panel.dockCloseInstance('compGraph@2')")
         self.assertEqual(self.errors, [])
 
+    def test_shift_x_swaps_only_the_first_two_inputs_and_undo_restores_them(self):
+        pg = self.page()
+        self.new_comp(pg)
+        ids = self._chain_comp(pg)
+        pg.locator(".cp-graph").first.click(position={"x": 5, "y": 60})
+        pg.evaluate(f"() => {self.ED}.select(['{ids['merge']}'])")
+        def inputs():
+            return pg.evaluate(f"() => {self.ED}.node('{ids['merge']}').inputs")
+        before = inputs()
+        pg.keyboard.press("Shift+x")
+        self.assertEqual(inputs(), [ids["blur"], "Constant1", *before[2:]])
+        pg.keyboard.press("Control+z")
+        self.assertEqual(inputs(), before)
+
     def test_single_key_node_hotkeys_drop_nodes_wired_under_the_selection(self):
         # Sebastian 2026-12-03: M a Merge, C a Color Correct, G a Grade ... with the focus in the graph.
         pg = self.page()

@@ -33,6 +33,7 @@ export const GRAPH_KEYS = [
     ["Del", "Delete"],
     ["F", "Frame all"],
     [".", "Dot"],
+    ["Shift+X", "Swap inputs 1 and 2"],
     ["Shift+B", "Backdrop"],
     ["Shift+G", "Show the grid"],
     ["S", "Snap to the grid"],
