@@ -131,6 +131,7 @@ class MenuBarPaneTests(unittest.TestCase):
         self.assertTrue(inside)
         self.assertEqual(tools[:4], ["select", "translate", "rotate", "scale"])
         self.assertFalse(outliner_bar)
+        self.assertEqual(file_items[:2], ["Open scene…", "Open recent…"])
         self.assertIn("Save scene", file_items)
         self.assertIn("Save scene as new version…", file_items)
         self.assertIn("Save scene as…", file_items)

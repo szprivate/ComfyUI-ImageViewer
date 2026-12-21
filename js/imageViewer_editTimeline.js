@@ -2835,15 +2835,17 @@ export const EditTimelineMixin = {
         const dirty = this._editTlDirty();
         const has = !!(this._editTlCut && this._editTlCut.clips.length);
         return [
-            { label: "Save cut (Ctrl+S)", disabled: !dirty, run: () => this._editTlSave() },
-            { label: "Save cut as\u2026 (Ctrl+Shift+S)", disabled: !has, run: () => this.editTlSaveAsDialog() },
             { label: "Open cut\u2026 (Ctrl+O)", run: () => this.editTlOpenDialog() },
             { label: "Open recent…", run: () => this.editTlOpenMenu(anchor, false) },
-            { label: "Revert to saved", disabled: !dirty || !this._editTlSaved, run: () => this._editTlRevert() },
             "-",
-            { label: "Timeline settings\u2026", run: () => this.editTlSettingsShow() },
+            { label: "Save cut (Ctrl+S)", disabled: !dirty, run: () => this._editTlSave() },
+            { label: "Save cut as\u2026 (Ctrl+Shift+S)", disabled: !has, run: () => this.editTlSaveAsDialog() },
+            "-",
             { label: "Export film\u2026", disabled: !has, run: () => this._editTlRender() },
             { label: "Export to Resolve\u2026", disabled: !has, run: () => this.editTlResolveDialog() },
+            "-",
+            { label: "Revert to saved", disabled: !dirty || !this._editTlSaved, run: () => this._editTlRevert() },
+            { label: "Timeline settings\u2026", run: () => this.editTlSettingsShow() },
         ];
     },
 

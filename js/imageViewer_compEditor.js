@@ -1182,13 +1182,14 @@ export function createCompEditor(host, opts = {}) {
             tb("fit", "", "Fit the picture (F on the picture)", () => { st.zoom.fit = true; layoutCanvas(); }, "cp-fit"));
     }
     function fileItems() {
-        return [["Save", save, !!st.path, "Ctrl+S"], ["Save as…", saveAs, !!o.saveAs, "Ctrl+Shift+S"], null,
+        return [["Open…", () => o.open && o.open(), !!o.open, "Ctrl+O"],
+            o.recent(), null,
+            ["Save", save, !!st.path, "Ctrl+S"], ["Save as…", saveAs, !!o.saveAs, "Ctrl+Shift+S"], null,
+            ["Export to Nuke…", doNuke, !!o.exportNuke],
             ["Render…", doRender, !!o.render], ["Render Write nodes…", () => doWrites(null), !!o.renderWrites && C.writeNodes(st.comp).length > 0],
-            ["Send to the farm…", () => doPipe("farm"), !!o.farm && C.writeNodes(st.comp).length > 0],
-            ["Export to Nuke…", doNuke, !!o.exportNuke], null,
+            ["Send to the farm…", () => doPipe("farm"), !!o.farm && C.writeNodes(st.comp).length > 0], null,
             ["Relink footage…", () => doPipe("relink"), !!o.relink], ["Localise footage…", () => doPipe("localise"), !!o.localise], null,
-            ["Open…", () => o.open && o.open(), !!o.open, "Ctrl+O"],
-            o.recent(), ["New comp", () => o.newComp && o.newComp(), !!o.newComp]];
+            ["New comp", () => o.newComp && o.newComp(), !!o.newComp]];
     }
     async function saveAs() { if (st.comp && o.saveAs) await o.saveAs(st.comp); }
     async function save() {

@@ -60,8 +60,8 @@ class EditOpenBrowserTests(_Base):
         pg.locator(".space-file:visible").click()
         pg.wait_for_function("() => __panel.container.querySelector('.previz-menu .previz-menu-item')", timeout=5000)
         labels = [x[0] for x in pg.evaluate(MENU_ITEMS)]
-        self.assertTrue(any(l.startswith("Open cut") for l in labels), labels)
-        self.assertTrue(any(l.startswith("Open recent") for l in labels), labels)
+        self.assertEqual(labels[:6], ["Open cut… (Ctrl+O)", "Open recent…", "Save cut (Ctrl+S)",
+                                     "Save cut as… (Ctrl+Shift+S)", "Export film…", "Export to Resolve…"])
 
     def test_ctrl_o_opens_the_dialog_but_not_while_typing(self):
         pg = self.page()

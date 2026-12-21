@@ -99,7 +99,6 @@ const HISTORY_BYTES = 768 * 1024 * 1024;
 const STYLE = `
 .paint-root { position: absolute; inset: 0; display: flex; flex-direction: column; background: #151518; color: #ddd;
   font: 12px/1.35 system-ui, "Segoe UI", sans-serif; user-select: none; }
-.paint-bar { display: flex; align-items: center; gap: 2px; padding: 3px 6px; background: #1d1d21; border-bottom: 1px solid #2b2b30; flex: 0 0 auto; }
 .paint-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 26px; height: 24px; padding: 0 6px;
   background: transparent; border: 1px solid transparent; border-radius: 3px; color: #ccc; cursor: pointer; font: inherit; }
 .paint-btn:hover { border-color: #f60; color: #fff; }
@@ -340,12 +339,6 @@ class PaintEditor {
         style.textContent = STYLE + ADJUST_CSS + GEN_CSS;
         this.box = this.el("div", "paint-root");
         this.box.append(style);
-        // Document commands live in the main panel menu.
-        const bar = this.el("div", "paint-bar");
-        this.undoBtn = this.btn("undo", "Undo (Ctrl+Z)", () => this.undo());
-        this.redoBtn = this.btn("redo", "Redo (Ctrl+Shift+Z)", () => this.redo());
-        this.fitBtn = this.btn("fit", "Fit (Ctrl+0)", () => this.fit());
-        bar.append(this.undoBtn, this.redoBtn, this.fitBtn);
         // The tool's options, in one row over the picture (the same as Properties' tool section).
         this.optBar = this.el("div", "paint-optbar");
         const main = this.el("div", "paint-main");
@@ -394,7 +387,7 @@ class PaintEditor {
         this.wrap.append(this.world, this.overlay, this.maskBar);
         main.append(tools, this.wrap);
         this.status = this.el("div", "paint-status");
-        this.box.append(bar, this.optBar, main, this.status);
+        this.box.append(this.optBar, main, this.status);
         this.root.append(this.box);
         // The panels.
         // Each part is a dock panel of its own (imageViewer_paintPanel.js PAINT_PANELS): the layers, the active layer's
@@ -1019,7 +1012,6 @@ class PaintEditor {
     }
 
     _emit() {
-        if (this.undoBtn) { this.undoBtn.disabled = !this.undoStack.length; this.redoBtn.disabled = !this.redoStack.length; }
         if (this.host.onChange) this.host.onChange(this.isDirty());
         this._status();
         this.refreshHistory();
@@ -3185,11 +3177,12 @@ class PaintEditor {
     }
 
     _fileMenu() {
-        return [{ label: "Save (Ctrl+S)", run: () => this.host.save && this.host.save() },
+        return [{ label: "Open… (Ctrl+O)", run: () => this.host.open && this.host.open() },
+                ...(this.host.recent ? [this.host.recent()] : []),
+                "-", { label: "Save (Ctrl+S)", run: () => this.host.save && this.host.save() },
                 { label: "Save as… (Ctrl+Shift+S)", run: () => this.host.saveAs && this.host.saveAs() },
                 "-", { label: "Export… (PNG, JPEG, WebP, TIFF, PSD)", run: () => this.host.exportDoc && this.host.exportDoc() },
-                "-", { label: "Open… (Ctrl+O)", run: () => this.host.open && this.host.open() },
-                ...(this.host.recent ? [this.host.recent()] : []),
+                "-",
                 { label: "Add picture as layer…", run: () => this.host.addImage && this.host.addImage() },
                 { label: "New picture…", run: () => this.host.newDoc && this.host.newDoc() }];
     }

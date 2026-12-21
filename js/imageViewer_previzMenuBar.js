@@ -131,21 +131,22 @@ export const PrevizMenuBarMixin = {
     _previzFileMenuEntries() {
         const exports = rigMenuOf(this._previzRigMenuEntries(null), "file");
         return [
-            { label: "New scene", cmd: "PrevizNewScene", run: () => this.previzNewScene() },
             { label: "Open scene…", cmd: "PrevizLoadScene", run: () => this.previzLoadSceneFile() },
             this.spaceRecentEntry("3d"),
-            { label: "Import…", cmd: "PrevizAddModel", title: "Add models to the scene from a file "
-                + "(glTF, FBX, OBJ, STL, PLY, USD, splats); the File Browser's selected models go in at once",
-              run: () => this.previzImportModel() },
-            { label: "Reference scene…", title: "Bring a saved scene in under a namespace, linked: "
-                + "a newer version of the file is picked up here", run: () => this.previzReferenceDialog() },
             "-",
             { label: "Save scene", cmd: "PrevizSaveSceneNow", title: "Update the current scene file",
               run: () => this.previzSaveScene() },
             { label: "Save scene as new version…", cmd: "PrevizSaveSceneVersion",
               run: () => this.previzSaveScene(true) },
             { label: "Save scene as…", cmd: "PrevizSaveScene", run: () => this.previzSaveSceneFile() },
-            ...(exports.length ? [{ label: "Export character", sub: exports }] : []),
+            "-",
+            ...(exports.length ? [{ label: "Export character", sub: exports }, "-"] : []),
+            { label: "New scene", cmd: "PrevizNewScene", run: () => this.previzNewScene() },
+            { label: "Import…", cmd: "PrevizAddModel", title: "Add models to the scene from a file "
+                + "(glTF, FBX, OBJ, STL, PLY, USD, splats); the File Browser's selected models go in at once",
+              run: () => this.previzImportModel() },
+            { label: "Reference scene…", title: "Bring a saved scene in under a namespace, linked: "
+                + "a newer version of the file is picked up here", run: () => this.previzReferenceDialog() },
             "-",
             { label: "Render…", cmd: "PrevizRender", run: () => this.previzRenderDialog() },
             { label: "Playblast…", cmd: "PrevizPlayblast", disabled: !this.previzPlayblastDialog, run: () => this.previzPlayblastDialog() },

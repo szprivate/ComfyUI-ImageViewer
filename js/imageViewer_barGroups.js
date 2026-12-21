@@ -283,19 +283,18 @@ export const BarGroupsMixin = {
         const editor = this._spaceRecord(kind)?.editor;
         const entries = [];
         if (kind === "paint" && editor) entries.push(...editor._fileMenu());
-        else if (kind === "comp" && editor) {
-            entries.push(...editor.fileMenu());
-        } else {
-            entries.push({ label: "New tab", run: () => this.newSpaceTab(kind) });
+        else if (kind === "comp" && editor) entries.push(...editor.fileMenu());
+        else {
             if (kind === "edit") entries.push(...this.editFileMenu(anchor));
             else {
                 const open = { paint: "paintPickOpen", comp: "compPickFile", motion: "mgPickScene" }[kind];
                 if (open) entries.push({ label: "Open…", run: () => this[open]() });
                 if (kind === "viewer") entries.push({ label: "Open file browser", run: () => this.setPanelDocked("browser", true) });
                 entries.push(this.spaceRecentEntry(kind));
-                if (kind === "farm") entries.push({ label: "Render this workflow…", run: () => this.farmRenderDialog() });
-                if (kind === "motion" && editor) entries.push({ label: "Save", run: () => editor.save() });
+                if (kind === "motion" && editor) entries.push("-", { label: "Save", run: () => editor.save() });
+                if (kind === "farm") entries.push("-", { label: "Render this workflow…", run: () => this.farmRenderDialog() });
             }
+            entries.push("-", { label: "New tab", run: () => this.newSpaceTab(kind) });
         }
         entries.push("-", { label: "Close tab", disabled: !this.activeTab, run: () => this.closeTab(this.activeTab) });
         return entries;

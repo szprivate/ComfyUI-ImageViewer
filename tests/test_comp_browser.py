@@ -422,9 +422,9 @@ class CompBrowserTests(unittest.TestCase):
         self.assertEqual(pg.locator(".mg-bar .cp-new, .mg-bar .cp-open, .mg-bar .cp-save").count(), 0)
         pg.locator(".space-file:visible").click()
         rows = pg.locator(".previz-menu-item:visible")
-        self.assertEqual(rows.all_text_contents(), ["Save", "Save as…", "Render…", "Render Write nodes…",
-            "Send to the farm…", "Export to Nuke…", "Relink footage…", "Localise footage…", "Open…",
-            "Open recent…", "New comp", "Close tab"])
+        self.assertEqual(rows.all_text_contents(), ["Open…", "Open recent…", "Save", "Save as…", "Export to Nuke…",
+            "Render…", "Render Write nodes…", "Send to the farm…", "Relink footage…", "Localise footage…",
+            "New comp", "Close tab"])
         self.assertEqual(pg.locator(".previz-menu-item.off:visible").all_text_contents(),
                          ["Render Write nodes…", "Send to the farm…"])
         pg.evaluate("() => { window.__picked = 0; __panel.compPickFile = () => { window.__picked++; }; }")

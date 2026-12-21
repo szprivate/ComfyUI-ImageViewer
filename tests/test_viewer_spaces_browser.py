@@ -242,6 +242,8 @@ class ViewerSpacesTests(unittest.TestCase):
                 pg.locator(".space-" + menu + ":visible").click()
                 item = pg.locator(".previz-menu-item:visible", has_text=label)
                 self.assertTrue(item.count(), kind)
+                if menu == "file":
+                    self.assertTrue(pg.locator(".previz-menu-item:visible").first.inner_text().startswith("Open"), kind)
                 if kind == "viewer" and menu == "file":
                     item.first.click()
                     pg.locator(".previz-submenu .previz-menu-item:visible").first.click(timeout=3000)

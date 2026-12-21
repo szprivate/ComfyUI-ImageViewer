@@ -389,7 +389,7 @@ class PaintBrowserTests(unittest.TestCase):
                          f" empty: !!e.wrap.querySelector('.paint-empty'), key: __panel.activeTab }}; }}")
         self.assertEqual((st["w"], st["h"], st["px"], st["empty"]), (1920, 1080, [255, 255, 255, 255], False))
         self.assertTrue(st["key"].startswith("paint:new-"), st)
-        self.assertEqual(pg.locator(".paint-bar button").count(), 3)
+        self.assertEqual(pg.locator(".paint-bar").count(), 0)
         labels = ["File", "Edit", "Select", "Image", "Layer", "Filter", "View", "Generate", "Window"]
         self.assertEqual(pg.locator(".space-menubar:visible button").all_text_contents(), labels)
         for label in labels:
@@ -397,8 +397,13 @@ class PaintBrowserTests(unittest.TestCase):
             rows = pg.locator(".previz-menu-item:visible").all_text_contents()
             self.assertTrue(rows, label)
             if label == "File":
-                self.assertIn("Open recent…", rows)
+                self.assertEqual(rows[:5], ["Open… (Ctrl+O)", "Open recent…", "Save (Ctrl+S)",
+                                            "Save as… (Ctrl+Shift+S)", "Export… (PNG, JPEG, WebP, TIFF, PSD)"])
                 self.assertIn("Add picture as layer…", rows)
+            elif label == "Edit":
+                self.assertEqual(rows[:2], ["Undo (Ctrl+Z)", "Redo (Ctrl+Shift+Z)"])
+            elif label == "View":
+                self.assertIn("Fit (Ctrl+0)", rows)
             pg.keyboard.press("Escape")
             self.assertFalse(pg.evaluate("() => !!__panel._previzAddMenu"), label)
         pg.evaluate("() => __panel.container.querySelector('#bar-group-paint').click()")
