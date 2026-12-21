@@ -10,7 +10,7 @@ A node-based compositor for stills, films and image sequences. It works in linea
 
 - Click **Comp** in the lower bar for a new comp. With a shot context on the canvas, the new file goes in that shot’s `comps` folder.
 - Double-click a `*.comp.json` in the file browser.
-- The bar above the picture has New, Open and Save; Save's menu holds Save as…, the renders, the farm, the script export, and Relink / Localise footage. The comp's name is the viewer tab's, with a `*` after it while there are changes not saved. On the right, together, is everything that only changes how the picture is *looked at* — proxy, GPU, the channel menu, exposure, the OCIO display, Views and the Viewer tools — and none of it is part of the comp or the render.
+- The **File** menu holds New comp, Open, Open recent, Save, Save as…, rendering, farm submission, script export and Relink / Localise footage. The comp's name is the viewer tab's, with a `*` after it while there are changes not saved. On the right, together, is everything that only changes how the picture is *looked at* — proxy, GPU, the channel menu, exposure, the OCIO display, Views and the Viewer tools — and none of it is part of the comp or the render.
 - Unsaved changes are kept aside every 30 seconds. If the viewer closes before you save (a crash, a closed tab), opening the comp again offers them back.
 
 ## The node graph
@@ -355,7 +355,7 @@ The config is picked in **Settings → ComfyUI Image Viewer → Comp → OCIO co
 - **Render…**: every still format of the Send To Image Viewer node (PNG, EXR, TIFF …) or an MP4 / MOV / WebM film, rendered at full resolution on the server. The result is versioned, added to the History and placed on the canvas as a loader node.
 - **Write nodes** write files from anywhere in the graph, each with its own path, format and frame range. A path may hold `####` (the frame number at the node's padding), `{comp}`, `{name}` and `{version}`; a relative path lies beside the comp, and an empty one gives `<comp>_<name>/<name>.####.exr` there. EXR is written as half or full float with ZIP, ZIPS or no compression; **Channels: all** puts every extra channel into the same file as its own layer. Handles add frames on each side of the range, and the file numbers follow the comp frames (comp frame 0 is the first number, 1001 by default). Timecode and the image's metadata go into the EXR header. **Render Write nodes…** renders the ticked ones in one pass.
 - **Send to the farm…** sends the Write nodes to the render farm (Deadline) through agentY, as one job split into chunks of frames; the dialog warns about any comp, footage or output path that only this machine can see.
-- **Script export** (Save menu): writes an `.nk` script. Nodes with a direct equivalent are translated; the rest are rendered to EXR sequences next to the script and read back in. Cameras, 3D pieces and deep nodes only appear as part of the image rendered from them.
+- **Script export** (File menu): writes an `.nk` script. Nodes with a direct equivalent are translated; the rest are rendered to EXR sequences next to the script and read back in. Cameras, 3D pieces and deep nodes only appear as part of the image rendered from them.
 
 ## Scripting
 

@@ -3269,4 +3269,4 @@ audio.src-media { width: 90%; }
 #context-editor input:read-only { color:#aaa; background:#303030; }
 #context-editor div { text-align:right; }
 #context-editor button[type=submit] { background:#295c87; }
-.space-menubar { flex: 0 0 26px; padding: 0 4px; background: #1d1d1d; border-bottom: 1px solid #333; }
+.space-menubar { flex-wrap: wrap; min-height: 26px; flex: 0 0 auto; padding: 0 4px; background: #1d1d1d; border-bottom: 1px solid #333; }

@@ -1910,7 +1910,7 @@ class EditTimelineBrowserTests(unittest.TestCase):
 
     def resolve_menu(self, pg):
         """The Save menu holds it, next to Export film; the entry opens the in-page dialog."""
-        pg.evaluate("() => __panel._editTlOutMenu(__panel._editTlUi.body.querySelector('.edit-bar button'))")
+        pg.evaluate("() => __panel.container.querySelector('.space-file').click()")
         labels = pg.evaluate("() => [...__panel.container.querySelectorAll('.previz-menu-item')].map(b => b.textContent)")
         self.assertEqual(labels[labels.index("Export film\u2026") + 1], "Export to Resolve\u2026")
         pg.evaluate("() => [...__panel.container.querySelectorAll('.previz-menu-item')].find(b => b.textContent.startsWith('Export to Resolve')).click()")
@@ -1933,7 +1933,7 @@ class EditTimelineBrowserTests(unittest.TestCase):
         self.assertEqual(pg.evaluate(f"() => getComputedStyle({d}.querySelector('.edit-resolve-check')).display"), "none", "no range, no option")
         # Typing in the name reaches the field and none of the panel's keys.
         before = self.cut(pg)
-        keys.keyboard.press("Control+a")
+        keys.keyboard.press("ControlOrMeta+a")
         keys.keyboard.type("bs takes")
         self.assertEqual(pg.evaluate(f"() => {d}.querySelector('.edit-resolve-name').value"), "bs takes")
         self.assertEqual(self.cut(pg), before, "b and s did not cut anything")

@@ -268,8 +268,8 @@ export const BarGroupsMixin = {
                 },
             }));
         } else {
-            const paths = kind === "edit" ? this.editTlRecent() : recentDocs(kind);
-            const open = { edit: "_editTlOpenRecent", paint: "paintOpen", motion: "mgOpenFile",
+            const paths = recentDocs(kind);
+            const open = { paint: "paintOpen", motion: "mgOpenFile",
                            comp: "compOpenFile", "3d": "previzOpenScenePath" }[kind];
             sub = paths.map(path => ({ label: path.split(/[\\/]/).pop(), title: path, run: async () => {
                 const result = await this[open](path);
@@ -279,7 +279,7 @@ export const BarGroupsMixin = {
         return { label: "Open recent…", sub: sub.length ? sub : [{ label: "Nothing recent", disabled: true }] };
     },
 
-    _spaceFile(kind) {
+    _spaceFile(kind, anchor) {
         const editor = this._spaceRecord(kind)?.editor;
         const entries = [];
         if (kind === "paint" && editor) entries.push(...editor._fileMenu());
@@ -287,7 +287,7 @@ export const BarGroupsMixin = {
             entries.push(...editor.fileMenu());
         } else {
             entries.push({ label: "New tab", run: () => this.newSpaceTab(kind) });
-            if (kind === "edit") entries.push(...this.editFileMenu());
+            if (kind === "edit") entries.push(...this.editFileMenu(anchor));
             else {
                 const open = { paint: "paintPickOpen", comp: "compPickFile", motion: "mgPickScene" }[kind];
                 if (open) entries.push({ label: "Open…", run: () => this[open]() });
@@ -356,8 +356,13 @@ export const BarGroupsMixin = {
         this._spaceBar.dataset.space = kind;
         this._spaceBar.style.display = kind === "3d" ? "none" : "flex";
         if (kind !== "3d") this.previzBuildMenuBar(this._spaceBar, [
-            ["File", "space-file", p => p._spaceFile(kind)],
+            ["File", "space-file", (p, anchor) => p._spaceFile(kind, anchor)],
             ["Edit", "space-edit", p => p._spaceEdit(kind)],
+            ...(kind === "paint" ? ["Select", "Image", "Layer", "Filter", "View", "Generate"].map(label => {
+                const name = label.toLowerCase();
+                return [label, "space-" + name, p => p._paintActive()?.editor?.["_" + name + "Menu"]()
+                    || [{ label: "No picture open", disabled: true }]];
+            }) : []),
             ["Window", "space-window", p => p._spaceWindows(kind)],
         ]);
     },

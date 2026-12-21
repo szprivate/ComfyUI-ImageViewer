@@ -1,4 +1,4 @@
-"""Opening a cut, from everywhere a user looks: the Edit bar's Open button, Ctrl+O, Open recent, the viewer's own
+"""Opening a cut, from everywhere a user looks: the File menu, Ctrl+O, Open recent, the viewer's own
 tab-bar button with no cut open, an .otio dropped from the desktop, and the agent's open message.
 
 Run: python -m unittest tests.test_edit_open_browser   (Playwright with Edge or Chrome and node; skipped without)
@@ -46,18 +46,18 @@ class EditOpenBrowserTests(_Base):
     def test_the_open_button_opens_the_picker_centred_over_the_timeline(self):
         pg = self.page()
         pg.evaluate(PREP)
-        self.assertEqual(pg.evaluate("() => __panel._editTlUi.body.querySelector('.edit-open').title"), "Open cut\u2026 (Ctrl+O)")
-        self.assertIn("lucide-folder-open", pg.evaluate("() => __panel._editTlUi.body.querySelector('.edit-open').innerHTML"))
-        pg.evaluate("() => __panel._editTlUi.body.querySelector('.edit-open').click()")
+        self.assertEqual(pg.locator(".edit-open, .edit-open-recent, .edit-bar .lucide-save, .edit-bar .lucide-file").count(), 0)
+        pg.locator(".space-file:visible").click()
+        pg.locator(".previz-menu-item:visible", has_text="Open cut").click()
         pg.wait_for_function(f"() => {PICK}", timeout=5000)
         self.assert_centred(pg, PICK)
         self.pick_first_and_open(pg)
         pg.wait_for_function("() => __panel.editTlFilePath() === 'D:/out/saved.otio'", timeout=5000)
         self.assertEqual(self.errors, [])
 
-    def test_the_out_menu_keeps_open_cut(self):
+    def test_the_file_menu_keeps_open_cut(self):
         pg = self.page()
-        pg.evaluate("() => __panel._editTlUi.out.click()")
+        pg.locator(".space-file:visible").click()
         pg.wait_for_function("() => __panel.container.querySelector('.previz-menu .previz-menu-item')", timeout=5000)
         labels = [x[0] for x in pg.evaluate(MENU_ITEMS)]
         self.assertTrue(any(l.startswith("Open cut") for l in labels), labels)
@@ -88,7 +88,8 @@ class EditOpenBrowserTests(_Base):
         pg.evaluate("async () => { __panel._editTlApply({ ...__panel._editTlCut, name: 'x' }); await __panel._editTlSave(); }")
         self.assertEqual(pg.evaluate("() => __panel.editTlRecent()"), ["D:/out/cut.otio"])
         pg.evaluate("() => { window.__gone = ['D:/out/gone.otio']; localStorage.setItem('imageviewer.edit.recent', JSON.stringify(['D:/out/saved.otio', 'D:/out/gone.otio', 'D:/out/cut.otio'])); }")
-        pg.evaluate("() => __panel._editTlUi.body.querySelector('.edit-open-recent').click()")
+        pg.locator(".space-file:visible").click()
+        pg.locator(".previz-menu-item:visible", has_text="Open recent").click()
         pg.wait_for_function("() => __panel.container.querySelector('.previz-menu .previz-menu-item')", timeout=5000)
         items = dict(pg.evaluate(MENU_ITEMS))
         self.assertIn("saved.otio", items)
@@ -100,7 +101,7 @@ class EditOpenBrowserTests(_Base):
         self.assertEqual(self.errors, [])
 
     def test_the_viewers_top_bar_has_no_open_cut_button(self):
-        # Open cut... is on the Edit panel's bar only; the menu still opens a cut with no cut tab up.
+        # The standalone picker can also open a cut with no cut tab up.
         pg = self.bare()
         self.assertFalse(pg.evaluate("() => !!__panel.shadowRoot.getElementById('open-cut-btn')"))
         self.assertEqual(pg.evaluate("() => __panel._editTlTabs().length"), 0)

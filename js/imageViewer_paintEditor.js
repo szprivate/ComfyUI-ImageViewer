@@ -100,13 +100,11 @@ const STYLE = `
 .paint-root { position: absolute; inset: 0; display: flex; flex-direction: column; background: #151518; color: #ddd;
   font: 12px/1.35 system-ui, "Segoe UI", sans-serif; user-select: none; }
 .paint-bar { display: flex; align-items: center; gap: 2px; padding: 3px 6px; background: #1d1d21; border-bottom: 1px solid #2b2b30; flex: 0 0 auto; }
-.paint-bar .paint-sep { width: 1px; height: 18px; background: #333; margin: 0 4px; }
 .paint-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 26px; height: 24px; padding: 0 6px;
   background: transparent; border: 1px solid transparent; border-radius: 3px; color: #ccc; cursor: pointer; font: inherit; }
 .paint-btn:hover { border-color: #f60; color: #fff; }
 .paint-btn.on { background: #3a2a1d; border-color: #f60; color: #fff; }
 .paint-btn:disabled { opacity: .35; cursor: default; border-color: transparent; }
-.paint-menu-btn { padding: 0 8px; }
 .paint-main { flex: 1 1 auto; display: flex; min-height: 0; }
 .paint-optbar { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 3px 8px; min-height: 26px; background: #19191d;
   border-bottom: 1px solid #2b2b30; overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: thin; }
@@ -342,20 +340,8 @@ class PaintEditor {
         style.textContent = STYLE + ADJUST_CSS + GEN_CSS;
         this.box = this.el("div", "paint-root");
         this.box.append(style);
-        // The bar: files, the menus, undo.
+        // Document commands live in the main panel menu.
         const bar = this.el("div", "paint-bar");
-        bar.append(this.btn("newDoc", "New picture…", () => this.host.newDoc && this.host.newDoc()),
-                   this.btn("open", "Open… (a picture, an .ora or a .psd)", () => this.host.open && this.host.open()),
-                   this.btn("addImage", "Add a picture as a layer…", () => this.host.addImage && this.host.addImage()),
-                   this.btn("save", "Save (Ctrl+S) - the menu: Save as, Export", (e, b) => this._menu(b, this._fileMenu())));
-        bar.append(this.el("span", "paint-sep"));
-        for (const [label, fn] of [["Edit", () => this._editMenu()], ["Select", () => this._selectMenu()], ["Image", () => this._imageMenu()],
-                                   ["Layer", () => this._layerMenu()], ["Filter", () => this._filterMenu()], ["View", () => this._viewMenu()], ["Generate", () => this._generateMenu()]]) {
-            const b = this.el("button", "paint-btn paint-menu-btn", { type: "button", text: label });
-            b.addEventListener("click", (e) => { e.stopPropagation(); this._menu(b, fn()); });
-            bar.append(b);
-        }
-        bar.append(this.el("span", "paint-sep"));
         this.undoBtn = this.btn("undo", "Undo (Ctrl+Z)", () => this.undo());
         this.redoBtn = this.btn("redo", "Redo (Ctrl+Shift+Z)", () => this.redo());
         this.fitBtn = this.btn("fit", "Fit (Ctrl+0)", () => this.fit());

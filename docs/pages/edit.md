@@ -9,7 +9,7 @@ A multi-track editor. A cut is an OpenTimelineIO file (`.otio`) and plays in its
 ## Opening a cut
 
 - Click **Edit** in the lower bar for a new cut or choose **File → Open recent…** to reopen a timeline.
-- **Open cut…** (<kbd>Ctrl</kbd>+<kbd>O</kbd> with the timeline focused, or the folder button on the Edit bar), or double-click a `.otio` in the file browser.
+- **File → Open cut…** (<kbd>Ctrl</kbd>+<kbd>O</kbd> with the timeline focused), or double-click a `.otio` in the file browser.
 - If a film has a `.otio` of the same name next to it, the timeline button in the transport lights up and opens that cut.
 
 The Edit, Inspector, Effects and Mixer panels are only shown while a cut's tab is active.
@@ -27,7 +27,7 @@ Each track header has enable, solo, lock and the auto track selector. Shift + mo
 
 ## Timeline settings
 
-A cut has one picture size and one frame rate. Set them in the Inspector with nothing selected, or with **Timeline settings…** in the Save menu: resolution (or a preset), frame rate, and how a clip of another size comes in:
+A cut has one picture size and one frame rate. Set them in the Inspector with nothing selected, or with **Timeline settings…** in the File menu: resolution (or a preset), frame rate, and how a clip of another size comes in:
 
 | Scaling | Result |
 |---|---|
@@ -115,7 +115,7 @@ The patch buttons at the left of the track headers set the destination tracks.
 |---|---|
 | Save cut (<kbd>Ctrl</kbd>+<kbd>S</kbd>) / Save cut as… | Writes the `.otio`; the bar shows the full path |
 | Export film… | Renders picture and sound to the next version; the film the cut belongs to is never overwritten |
-| FCPXML / EDL export (Save menu) | A folder with copies of the media, an FCPXML 1.9, a CMX3600 EDL and an OTIO |
+| FCPXML / EDL export (File menu) | A folder with copies of the media, an FCPXML 1.9, a CMX3600 EDL and an OTIO |
 
 ## With agentY
 

@@ -76,6 +76,13 @@ export const UIMixin = {
         const isTyping = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
             || target.isContentEditable;
         if (isTyping) return;
+        // Escape dismisses the active menu before an editor can cancel the current tool.
+        if (e.key === "Escape" && this._previzBarMenu && this._previzAddMenu) {
+            this._previzCloseAddMenu();
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+        }
         // A modeling tool following the mouse: Enter keeps it, Esc drops it (imageViewer_view3dMeshTools.js).
         if (this._model3d && this._model3d.meshToolKey && this._model3d.meshToolKey(e)) { e.preventDefault(); return; }
         // A roto shape being drawn: Enter closes it, Backspace takes a point back, Esc drops it (imageViewer_roto.js).

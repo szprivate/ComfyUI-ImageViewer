@@ -453,8 +453,6 @@ export const EditTimelineMixin = {
         const body = el("div", "edit-body");
 
         const bar = el("div", "edit-bar");
-        // The file buttons, top left, the Outliner's buttons at the Outliner's size:
-        // New, Open, Open recent, Save / Export; a divider, then Add and the rest.
         const savedBar = el("div", "edit-saved");
         const icon = (key, fallback, title, fn) => {
             const b = el("button", "previz-btn previz-icon", fallback);      // the text stands in if the skin is missing
@@ -463,15 +461,8 @@ export const EditTimelineMixin = {
             b.addEventListener("click", () => fn(b));
             return b;
         };
-        const fresh = icon("icon-file", "\u25a1", "New: an empty cut, in a tab of its own", () => this.editTlNew());
         const add = icon("icon-circle-plus", "+", "Add clips (files, or the nodes selected on the canvas) or a track",
                          (b) => this._editTlAddMenu(b));
-        const out = icon("icon-save", "\u2193", "Save this cut, or export it as a film", (b) => this._editTlOutMenu(b));
-        const opener = icon("icon-folder-open", "\u2191", "Open cut\u2026 (Ctrl+O)", () => this.editTlOpenDialog());
-        opener.classList.add("edit-open");
-        const recent = el("button", "previz-btn previz-icon edit-open-recent", "\u25be");
-        recent.title = "Open recent";
-        recent.addEventListener("click", () => this.editTlOpenMenu(recent));
         const sub = el("div", "curves-sub edit-sub");
         const badge = el("div", "edit-badge");
         const button = (label, title, fn) => {
@@ -570,7 +561,6 @@ export const EditTimelineMixin = {
         const proxy = button("", "Proxy playback", () => this.editProxyToggle && this.editProxyToggle());
         proxy.classList.add("edit-proxy-btn");
         setEditIcon(proxy, "proxy");
-        const sep = el("span", "edit-sep");
         // The Source viewer's edits (imageViewer_editSource.js) as Resolve's three buttons - insert, overwrite,
         // replace - with the others (place on top, ripple overwrite, fit to fill, append) in the menu beside
         // them. Single / dual is the one switch on the monitor itself.
@@ -601,7 +591,7 @@ export const EditTimelineMixin = {
         srcEdits.append(srcMore);
         const sep2 = el("span", "edit-sep");
         const sep3 = el("span", "edit-sep");
-        bar.append(fresh, opener, recent, out, sep, add, sep2, pick, trimBtn, dynamic, blade, sep3, srcEdits,
+        bar.append(add, sep2, pick, trimBtn, dynamic, blade, sep3, srcEdits,
                    snap, snapMore, tools, take, sub, badge,
                    audio, audioMore, proxy, zoomOut, zoomIn, zoomFit);
 
@@ -770,7 +760,7 @@ export const EditTimelineMixin = {
             if (what === "effect") { if (payload && this.editFxApply) this.editFxApply(payload, at, track); return; }
             this._editTlAdd((payload && payload.items) || [], at, track, room);
         });
-        this._editTlUi = { host, savedBar, empty, body, sub, badge, out, main, heads, scroll, area, ruler, rows,
+        this._editTlUi = { host, savedBar, empty, body, sub, badge, main, heads, scroll, area, ruler, rows,
                            head, drop, hint, blade, dynamic, tools, take, pick, trimBtn, snap, zoomOut, zoomIn, zoomFit,
                            audio, proxy, srcEdits, tc, hbox, headsV, headsA, hsplit, secV, secA, splitter: splitBar, vPinned: true };
         if (this._editTlSecBind) this._editTlSecBind(this._editTlUi);
@@ -821,7 +811,6 @@ export const EditTimelineMixin = {
         const lay = cut ? D.layoutCut(cut, this._editTlView.zoom, span) : null;
         const has = !!(lay && lay.total > 0);
         this._editTlHas = has;
-        const busy = !!this._editTlBusy;
         const dirty = this._editTlDirty();
         for (const part of [ui.main, ui.hint]) part.style.display = has ? "" : "none";
         ui.empty.style.display = has ? "none" : "block";
@@ -829,7 +818,6 @@ export const EditTimelineMixin = {
             ? "This cut is empty. Add clips with the plus button, or drop them here - from the desktop, the file "
               + "browser, the History, ComfyUI's queue, or a node dragged off the canvas."
             : "No cut is open. New starts one; so does adding or dropping clips here.";
-        ui.out.disabled = busy;          // Open cut... is there with nothing open too
         ui.blade.classList.toggle("on", !!this._editTlBlade);
         ui.dynamic.classList.toggle("on", !!this._editTlDynamic);
         ui.body.classList.toggle("dynamic", !!this._editTlDynamic && has);
@@ -2843,13 +2831,6 @@ export const EditTimelineMixin = {
         this._previzOpenMenu(entries, a.left, a.bottom + 2, anchor);
     },
 
-    /** Out: keep the cut, or make the film of it. */
-    _editTlOutMenu(anchor) {
-        if (this._previzAddMenu) { this._previzCloseAddMenu(); return; }
-        const a = anchor.getBoundingClientRect();
-        this._previzOpenMenu(this.editFileMenu(anchor), a.left, a.bottom + 2, anchor);
-    },
-
     editFileMenu(anchor) {
         const dirty = this._editTlDirty();
         const has = !!(this._editTlCut && this._editTlCut.clips.length);
@@ -2857,7 +2838,7 @@ export const EditTimelineMixin = {
             { label: "Save cut (Ctrl+S)", disabled: !dirty, run: () => this._editTlSave() },
             { label: "Save cut as\u2026 (Ctrl+Shift+S)", disabled: !has, run: () => this.editTlSaveAsDialog() },
             { label: "Open cut\u2026 (Ctrl+O)", run: () => this.editTlOpenDialog() },
-            anchor ? { label: "Open recent…", run: () => this.editTlOpenMenu(anchor, false) } : this.spaceRecentEntry("edit"),
+            { label: "Open recent…", run: () => this.editTlOpenMenu(anchor, false) },
             { label: "Revert to saved", disabled: !dirty || !this._editTlSaved, run: () => this._editTlRevert() },
             "-",
             { label: "Timeline settings\u2026", run: () => this.editTlSettingsShow() },

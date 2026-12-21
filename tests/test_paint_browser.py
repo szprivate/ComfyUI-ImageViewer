@@ -389,7 +389,18 @@ class PaintBrowserTests(unittest.TestCase):
                          f" empty: !!e.wrap.querySelector('.paint-empty'), key: __panel.activeTab }}; }}")
         self.assertEqual((st["w"], st["h"], st["px"], st["empty"]), (1920, 1080, [255, 255, 255, 255], False))
         self.assertTrue(st["key"].startswith("paint:new-"), st)
-        self.assertIn("Open recent…", pg.evaluate("() => __panel._spaceFile('paint').map(e => e.label)"))
+        self.assertEqual(pg.locator(".paint-bar button").count(), 3)
+        labels = ["File", "Edit", "Select", "Image", "Layer", "Filter", "View", "Generate", "Window"]
+        self.assertEqual(pg.locator(".space-menubar:visible button").all_text_contents(), labels)
+        for label in labels:
+            pg.locator(".space-" + label.lower() + ":visible").click()
+            rows = pg.locator(".previz-menu-item:visible").all_text_contents()
+            self.assertTrue(rows, label)
+            if label == "File":
+                self.assertIn("Open recent…", rows)
+                self.assertIn("Add picture as layer…", rows)
+            pg.keyboard.press("Escape")
+            self.assertFalse(pg.evaluate("() => !!__panel._previzAddMenu"), label)
         pg.evaluate("() => __panel.container.querySelector('#bar-group-paint').click()")
         pg.wait_for_function("() => __panel.tabOrder.filter(k => k.startsWith('paint:')).length === 2", timeout=5000)
         # An editor with no picture shows the arrow (the brush hides the pointer only over a picture).

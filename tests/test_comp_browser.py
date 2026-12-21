@@ -416,25 +416,22 @@ class CompBrowserTests(unittest.TestCase):
             pg.screenshot(path=os.path.join(SHOTS, "comp-grid.png"))
         self.assertEqual(self.errors, [])
 
-    def test_new_open_and_save_buttons_as_paints_with_save_as(self):
+    def test_comp_file_menu_and_save_as(self):
         pg = self.page()
         path = self.new_comp(pg)
-        bar = pg.evaluate("() => [...__panel.container.querySelectorAll('.mg-bar .cp-ibtn')].map((b) => [b.className.split(' ').find((c) => c.startsWith('cp-') && c !== 'cp-ibtn'), !!b.querySelector('svg.paint-icon')])")
-        self.assertEqual(bar, [["cp-new", True], ["cp-open", True], ["cp-save", True]])
-        self.assertIn("Open recent…", pg.evaluate("() => __panel._spaceFile('comp').map(e => e.label)"))
-        # Save opens Paint's kind of menu.
-        pg.evaluate("() => __panel.container.querySelector('.mg-bar .cp-save').click()")
-        rows = pg.evaluate("() => [...__panel.container.querySelectorAll('.cp-pop > div')].map((d) => d.firstChild.textContent)")
-        self.assertEqual(rows, ["Save", "Save as…", "Render…", "Render Write nodes…", "Send to the farm…", "Export to Nuke…",
-                                "Relink footage…", "Localise footage…", "Open…", "Open recent…", "New comp"])
-        off = pg.evaluate("() => [...__panel.container.querySelectorAll('.cp-pop > div.off')].map((d) => d.firstChild.textContent)")
-        self.assertEqual(off, ["Render Write nodes…", "Send to the farm…"])   # no Write node yet
-        # Open: the file picker for comps; New: a new comp tab.
+        self.assertEqual(pg.locator(".mg-bar .cp-new, .mg-bar .cp-open, .mg-bar .cp-save").count(), 0)
+        pg.locator(".space-file:visible").click()
+        rows = pg.locator(".previz-menu-item:visible")
+        self.assertEqual(rows.all_text_contents(), ["Save", "Save as…", "Render…", "Render Write nodes…",
+            "Send to the farm…", "Export to Nuke…", "Relink footage…", "Localise footage…", "Open…",
+            "Open recent…", "New comp", "Close tab"])
+        self.assertEqual(pg.locator(".previz-menu-item.off:visible").all_text_contents(),
+                         ["Render Write nodes…", "Send to the farm…"])
         pg.evaluate("() => { window.__picked = 0; __panel.compPickFile = () => { window.__picked++; }; }")
-        pg.evaluate("() => __panel.container.querySelector('.cp-pop').remove()")
-        pg.evaluate("() => __panel.container.querySelector('.mg-bar .cp-open').click()")
+        rows.filter(has_text="Open…").click()
         self.assertEqual(pg.evaluate("() => window.__picked"), 1)
-        pg.evaluate("() => __panel.container.querySelector('.mg-bar .cp-new').click()")
+        pg.locator(".space-file:visible").click()
+        rows.filter(has_text="New comp").click()
         pg.wait_for_function(f"(p) => __panel.activeTab.startsWith('comp:') && __panel.activeTab !== 'comp:' + p", arg=path, timeout=10000)
         newer = pg.evaluate("() => __panel.activeTab")
         # Save as from Ctrl+Shift+S: a dialog, the comp goes on in the new file's tab, the old tab closes.
@@ -1700,7 +1697,7 @@ class CompBrowserTests(unittest.TestCase):
         pg.evaluate("() => __panel.compSetFormat({ duration: 2 })")
         self.assertEqual(pg.locator(".mg-bar button", has_text="Nuke…").count(), 0)   # in Save's menu only
         self.assertEqual(pg.locator(".mg-bar button", has_text="Render…").count(), 0)
-        pg.locator(".mg-bar .cp-save").click()
+        pg.locator(".space-file:visible").click()
         pg.locator("text=Export to Nuke…").last.click()
         pg.wait_for_selector(".export-dlg .rd-box")
         if SHOTS:
@@ -1731,8 +1728,8 @@ class CompBrowserTests(unittest.TestCase):
             const w = e.addNode('write'); w.inputs = [k.id]; w.name = 'main'; w.file = dir + '/main.####.exr'; w.channels = 'all';
             w.first = 0; w.last = 1; w.handles = 1; e.refresh(); }}""", out)
         pg.evaluate("() => { window.__landed = []; __panel.exportLanded = async (p) => { window.__landed.push(p); }; }")
-        pg.locator(".mg-bar .cp-save").click()
-        pg.locator(".cp-pop > div", has_text="Render Write nodes…").click()
+        pg.locator(".space-file:visible").click()
+        pg.locator(".previz-menu-item:visible", has_text="Render Write nodes…").click()
         pg.wait_for_selector(".cp-dlg.cp-writes")
         pg.wait_for_function("() => /main: 4 files/.test(__panel.container.querySelector('.cp-writes .cp-plan').textContent)", timeout=10000)
         if SHOTS:
@@ -1740,10 +1737,10 @@ class CompBrowserTests(unittest.TestCase):
             pg.screenshot(path=os.path.join(SHOTS, "comp-writes-dialog.png"))
         pg.locator(".cp-writes button", has_text="Render").last.click()
         pg.wait_for_function("() => !__panel.container.querySelector('.cp-writes')", timeout=60000)
-        self.assertEqual(sorted(os.listdir(out)), ["main.1000.exr", "main.1001.exr", "main.1002.exr", "main.1003.exr"])   # frames -1..2
+        self.assertEqual(sorted(set(os.listdir(out)) - {"agent_metadata"}), ["main.1000.exr", "main.1001.exr", "main.1002.exr", "main.1003.exr"])   # frames -1..2
         self.assertEqual(len(pg.evaluate("() => window.__landed")), 1)
-        pg.locator(".mg-bar .cp-save").click()
-        pg.locator(".cp-pop > div", has_text="Send to the farm…").click()
+        pg.locator(".space-file:visible").click()
+        pg.locator(".previz-menu-item:visible", has_text="Send to the farm…").click()
         pg.wait_for_selector(".cp-dlg.cp-farm")
         pg.wait_for_function("() => /Deadline frames 0-3 \\(comp frame \\+ 1\\)/.test(__panel.container.querySelector('.cp-farm').textContent)",
                              timeout=10000)

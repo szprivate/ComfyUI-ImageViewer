@@ -29,7 +29,6 @@ import * as O from "./imageViewer_compOps.js";
 import * as CK from "./imageViewer_compColor.js";
 import * as Mo from "./imageViewer_mgModel.js";
 import { MG_CSS } from "./imageViewer_mgEditor.js";
-import { paintIcon } from "./imageViewer_paintIcons.js";
 import { createCompAnim } from "./imageViewer_compAnim.js";
 import * as RK from "./imageViewer_compRotoKeys.js";
 import * as J from "./imageViewer_compJack.js";
@@ -107,9 +106,6 @@ const CSS = `
 .cp-gbar .mg-btn{display:inline-flex;align-items:center;gap:4px}
 .cp-gbar svg{width:14px;height:14px}
 .cp-gbar .cp-ib{padding:2px 5px}
-.cp-ibtn{display:inline-flex;align-items:center;justify-content:center;padding:3px 6px}
-.cp-ibtn svg{width:16px;height:16px}
-.cp-ibtn.dirty{color:#ff6a1a;border-color:#ff6a1a}
 .cp-display{max-width:13em;text-overflow:ellipsis}
 .cp-chan{max-width:15em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The comp's viewer bar: flat and dense - one strip of small dropdowns, icon toggles and a thin exposure scale,
@@ -123,11 +119,9 @@ const CSS = `
 .cp-bar .mg-btn:focus-visible{outline:1px solid #ff6600;outline-offset:-1px}
 .cp-bar .mg-btn.on{background:#ff660024;border-color:transparent;color:#ff6600}
 .cp-bar .mg-btn.on:hover{background:#ff660036}
-.cp-bar .cp-ibtn,.cp-bar .cp-tbtn{padding:0;width:24px;justify-content:center}
-.cp-bar .cp-ibtn svg,.cp-bar .cp-tbtn svg{width:15px;height:15px;flex:none}
+.cp-bar .cp-tbtn{padding:0;width:24px;justify-content:center}
+.cp-bar .cp-tbtn svg{width:15px;height:15px;flex:none}
 .cp-bar .cp-tbtn.cp-wide{width:auto;padding:0 6px 0 5px}
-.cp-bar .cp-ibtn.dirty{color:#ff6600;border-color:transparent;position:relative}
-.cp-bar .cp-ibtn.dirty:after{content:"";position:absolute;right:3px;top:3px;width:5px;height:5px;border-radius:50%;background:#ff6600}
 /* dropdowns: a flat well with a small caret, as wide as their words */
 .cp-bar select.mg-btn,.cp-bar .cp-dd{background:#00000040 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M0 0h8L4 5z' fill='%239a9aa2'/%3E%3C/svg%3E") no-repeat right 6px center;border:1px solid #ffffff12;padding:0 18px 0 6px;-webkit-appearance:none;appearance:none;field-sizing:content}
 .cp-bar select.mg-btn:hover,.cp-bar .cp-dd:hover{background-color:#ffffff10;border-color:#ffffff22}
@@ -1142,12 +1136,6 @@ export function createCompEditor(host, opts = {}) {
         exp.addEventListener("wheel", (e) => { e.preventDefault(); setEv(Math.round((st.ev - Math.sign(e.deltaY) * (e.shiftKey ? 0.1 : 0.5)) * 10) / 10); }, { passive: false });
         for (const t of ["pointerdown", "wheel", "dblclick"]) exp.addEventListener(t, (e) => e.stopPropagation());
         paintLook();
-        const ib = (icon, title, fn, cls = "") => {
-            const b = el(doc, "button", "mg-btn cp-ibtn " + cls);
-            b.title = title; b.append(paintIcon(doc, icon));
-            b.addEventListener("click", (e) => { e.stopPropagation(); fn(b); });
-            return b;
-        };
         // Views: the view the picture is made in, and the comp's views set or taken off.
         const eyes = el(doc, "select", "mg-btn cp-views");
         const vs = C.viewsOf(st.comp);
@@ -1183,10 +1171,6 @@ export function createCompEditor(host, opts = {}) {
             drawFmBtn();
         }
         bar.append(
-            ib("newDoc", "New comp…", () => o.newComp && o.newComp(), "cp-new"),
-            ib("open", "Open… (Ctrl+O) a comp", () => o.open && o.open(), "cp-open"),
-            ib("save", "Save (Ctrl+S) - the menu: Save as, Render, Export to Nuke", (b) => popMenu(b, fileItems(b)), "cp-save" + (st.dirty ? " dirty" : "")),
-            el(doc, "span", "mg-sep"),
             tb("undo", "", "Undo (Ctrl+Z)", undo, "cp-undo"), tb("redo", "", "Redo (Ctrl+Shift+Z)", redo, "cp-redo"),
             // Everything that only changes how the picture is LOOKED AT, together on the right by Fit.
             el(doc, "span", "mg-spacer"),
@@ -1197,14 +1181,14 @@ export function createCompEditor(host, opts = {}) {
             el(doc, "span", "mg-sep"),
             tb("fit", "", "Fit the picture (F on the picture)", () => { st.zoom.fit = true; layoutCanvas(); }, "cp-fit"));
     }
-    function fileItems(anchor) {
+    function fileItems() {
         return [["Save", save, !!st.path, "Ctrl+S"], ["Save as…", saveAs, !!o.saveAs, "Ctrl+Shift+S"], null,
             ["Render…", doRender, !!o.render], ["Render Write nodes…", () => doWrites(null), !!o.renderWrites && C.writeNodes(st.comp).length > 0],
             ["Send to the farm…", () => doPipe("farm"), !!o.farm && C.writeNodes(st.comp).length > 0],
             ["Export to Nuke…", doNuke, !!o.exportNuke], null,
             ["Relink footage…", () => doPipe("relink"), !!o.relink], ["Localise footage…", () => doPipe("localise"), !!o.localise], null,
             ["Open…", () => o.open && o.open(), !!o.open, "Ctrl+O"],
-            anchor ? ["Open recent…", () => o.recent(anchor), !!o.recent] : o.recent(), ["New comp", () => o.newComp && o.newComp(), !!o.newComp]];
+            o.recent(), ["New comp", () => o.newComp && o.newComp(), !!o.newComp]];
     }
     async function saveAs() { if (st.comp && o.saveAs) await o.saveAs(st.comp); }
     async function save() {
