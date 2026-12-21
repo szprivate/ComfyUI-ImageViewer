@@ -124,6 +124,14 @@ export const TimelineRangeMixin = {
         this.timelineSetRange(which === "both" ? null : rangeWithoutMark(t.range, which, t.min, t.max));
     },
 
+    _tlMarkHere(which, box) {
+        const t = this._tlRangeFrame();
+        if (!(t.max > t.min)) return false;
+        const b = this.getTimelineBounds();
+        this.timelineSetMark(which, frameAtX(this._timelinePointerX, box.getBoundingClientRect(), b.min, b.max));
+        return true;
+    },
+
     /** Right-click on the Timeline (setupTimelineEvents). */
     _tlRangeMenu(e) {
         e.preventDefault();

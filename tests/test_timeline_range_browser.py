@@ -57,6 +57,23 @@ class TimelineRangeTests(unittest.TestCase):
         pg.evaluate(SETUP)
         return pg
 
+    def test_marks_follow_pointer_only_over_timeline(self):
+        pg = self._page()
+        try:
+            b = pg.evaluate(BOX)
+            pg.mouse.move(b["x"] + b["w"] * .2, b["y"])
+            pg.keyboard.press("i")
+            pg.mouse.move(b["x"] + b["w"] * .8, b["y"])
+            pg.keyboard.press("o")
+            self.assertEqual(pg.evaluate(RANGE), [20, 80])
+            pg.keyboard.press("Shift+i")
+            pg.mouse.move(0, 0)
+            pg.keyboard.press("i")
+            self.assertEqual(pg.evaluate(RANGE), [20, 80])
+            self.assertFalse(self.errors)
+        finally:
+            pg.context.close()
+
     def _pick(self, pg, x, y, label):
         pg.mouse.click(x, y, button="right")
         pg.wait_for_timeout(50)

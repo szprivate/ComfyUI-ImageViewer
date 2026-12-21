@@ -75,6 +75,16 @@ export const UIMixin = {
         const target   = e.composedPath()[0];
         const isTyping = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
             || target.isContentEditable;
+        if ((!isTyping || target === this.shadowRoot.getElementById("timeline")) &&
+            this._timelinePointerX != null && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
+            /^[io]$/i.test(e.key) && this.isViewerVisible()) {
+            const box = this.shadowRoot.getElementById("timeline-container");
+            if (box?.matches(":hover") && this._tlMarkHere(e.key.toLowerCase() === "i" ? "in" : "out", box)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                return;
+            }
+        }
         if (isTyping) return;
         // Escape dismisses the active menu before an editor can cancel the current tool.
         if (e.key === "Escape" && this._previzBarMenu && this._previzAddMenu) {
