@@ -1037,7 +1037,19 @@ export class Model3DView {
         this.controls.object = cam;
         this.controls.target.copy(t);
         if (!this._isSceneCamera(cam)) this.controls.update();
-        if (this.gizmo) this.gizmo.camera = cam;
+        if (this.gizmo) {
+            this.gizmo.camera = cam;
+            this._syncCameraGizmo(cam);
+        }
+    }
+
+    // Keep the camera attached for other panes. Only the active view handles input.
+    _syncCameraGizmo(cam) {
+        const g = this.gizmo;
+        if (!g || this._walk) return;
+        g.enabled = !g.object || g.object !== cam;
+        if (!g.enabled) g.axis = null;
+        if (g.object && this.gizmoHelper) this.gizmoHelper.visible = g.enabled;
     }
 
     /** A scene camera's object (one the scene places), not the free camera or a pane's own. */
@@ -2931,10 +2943,7 @@ export class Model3DView {
         this.gizmo.camera = this.activeCameraObject();
         // Editing a mesh: the gizmo moves the selected components, not the item.
         if (this._me && this._meSyncGizmo()) { this._aimSync(); return; }
-        // You cannot drag the camera you are looking through — there would be
-        // no handles on screen to grab.
-        if (entry.item.kind === "camera" && entry.item.id === this._mainThroughId()) this.gizmo.detach();
-        else if (this.gizmoMode === "select" || this._msOn) this.gizmo.detach();
+        if (this.gizmoMode === "select" || this._msOn) this.gizmo.detach();
         else if (this.pivotMode && entry.body) {
             // A stand-in at the pivot point: dragging the item's own root would
             // move the item, which is the one thing moving a pivot must not do.
@@ -2944,6 +2953,7 @@ export class Model3DView {
             this.gizmo.setMode(this.gizmoMode);
             this.gizmo.attach(entry.root);
         }
+        this._syncCameraGizmo(this.gizmo.camera);
         this._gizmoLockSync(entry);
         // The look-at target's gizmo follows the selection.
         this._aimSync();

@@ -124,6 +124,40 @@ class PaneGizmoTests(unittest.TestCase):
                 break
         return reach
 
+    def test_selected_shot_camera_can_be_moved_from_front(self):
+        pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
+        try:
+            pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+            pg.wait_for_function("() => window.__panel && window.__panel.container")
+            pg.evaluate(SETUP)
+            pg.evaluate("""() => {
+                const P = window.__panel, c = P.previzAddCamera();
+                c.position = [0, 0.5, 3];
+                c.rotation = [0, 0, 0];
+                P.previzChanged();
+                P.previzLookThroughSet(c.id);
+                P._modelView().setPaneLayout('quad');
+            }""")
+            pg.wait_for_timeout(300)
+            self.assertGreater(self._reach(pg, "front"), 10)
+            self.assertTrue(pg.evaluate("""() => {
+                const v = window.__panel._modelView();
+                return v.gizmo.object === v._entries.get(v._mainThroughId()).root &&
+                    v.gizmoHelper.visible && v.gizmo.enabled;
+            }"""))
+            pg.evaluate("""() => {
+                const v = window.__panel._modelView();
+                v._paneActivate(v._paneState().views.indexOf('persp'));
+                v.setPaneLayout('single');
+            }""")
+            pg.wait_for_timeout(200)
+            self.assertTrue(pg.evaluate("""() => {
+                const v = window.__panel._modelView();
+                return !v.gizmoHelper.visible && !v.gizmo.enabled;
+            }"""))
+        finally:
+            pg.close()
+
     def test_the_x_handle_is_as_easy_to_hit_in_every_pane(self):
         pg = self.browser.new_page(viewport={"width": 1600, "height": 1000})
         errors = []
@@ -142,7 +176,11 @@ class PaneGizmoTests(unittest.TestCase):
             front = self._reach(pg, "front")
             top = self._reach(pg, "top")
             # Back to one view: the gizmo's own size again.
-            pg.evaluate("() => window.__panel._modelView().setPaneLayout('single')")
+            pg.evaluate("""() => {
+                const v = window.__panel._modelView();
+                v._paneActivate(v._paneState().views.indexOf('persp'));
+                v.setPaneLayout('single');
+            }""")
             pg.wait_for_timeout(300)
             size = pg.evaluate("() => window.__panel._modelView().gizmo.size")
         finally:

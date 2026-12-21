@@ -740,7 +740,11 @@ export const View3DPanesMixin = {
             if (cam) g.camera = cam;
             const size = g._ivBaseSize * k;
             if (Math.abs(g.size - size) > 1e-6) g.size = size;
-            if (helper && g.object) helper.updateMatrixWorld();
+            if (helper && g.object) {
+                // A camera's handles belong in every view except its own.
+                if (g.object.isCamera) helper.visible = g.object !== g.camera;
+                helper.updateMatrixWorld();
+            }
         }
     },
 
