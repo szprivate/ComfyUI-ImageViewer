@@ -159,6 +159,23 @@
     width: auto;
 }
 .main-area { flex: 1; display: flex; overflow: hidden; position: relative; width: 100%; }
+#render-progress {
+    position: absolute; inset: 0 0 auto; height: 3px; z-index: 100;
+    pointer-events: none; overflow: hidden; background: rgba(32, 132, 255, .22);
+}
+.viewport.model-mode #render-progress, #render-progress[hidden] { display: none; }
+#render-progress::before {
+    content: ""; display: block; height: 100%; background: #329aff;
+    transform-origin: left; transform: scaleX(var(--render-fill, 1));
+}
+#render-progress:not([aria-valuenow])::before {
+    width: 30%; transform: none; animation: viewer-render-slide 1.3s ease-in-out infinite alternate;
+}
+@keyframes viewer-render-slide { to { transform: translateX(233.33%); } }
+@media (prefers-reduced-motion: reduce) {
+    #render-progress:not([aria-valuenow])::before { animation: none; }
+}
+
 .viewport { flex: 1; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; width: 100%; cursor: grab; min-width: 0; transform-origin: center center; }
 .viewport:active { cursor: grabbing; }
 /* A picture layer with nothing in it (the Edit tab playing a film leaves the <img> empty) draws nothing:

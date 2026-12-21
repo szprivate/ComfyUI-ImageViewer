@@ -6,6 +6,7 @@ import { renameLegacyNodes, migrateSettings } from "./imageViewer_legacy.js";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
+import { bindRenderProgress } from "./imageViewer_renderProgress.js";
 import { LayoutMixin }   from "./imageViewer_mixinLayout.js";
 import { HistoryMixin, HISTORY_LIMIT_DEFAULT, HISTORY_LIMIT_OLD_DEFAULT, HISTORY_KEY, HISTORY_VIEW_TAB, VIEWER_TAB_LABEL, clampHistoryLimit }  from "./imageViewer_mixinHistory.js";
 import { mergeTabHistories, snapshotTab, isMediaTabKey, isFeedTabKey, foldIntoTab, groupFromLabel, packSnapshot, unpackSnapshot } from "./imageViewer_historyData.js";
@@ -751,6 +752,7 @@ class ViewerPanel extends HTMLElement {
         this.timeline         = sr.getElementById('timeline');
         this.playBtn          = sr.getElementById('play');
         this.viewport         = sr.getElementById('viewport');
+        bindRenderProgress(api, sr.getElementById("render-progress"));
         this.rotateBtn        = sr.getElementById('rotate-btn');
         this.tabBar           = sr.getElementById('tab-bar');
         this.tabsContainer    = sr.getElementById('tabs-container');
