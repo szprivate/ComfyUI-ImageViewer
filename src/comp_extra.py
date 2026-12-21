@@ -173,7 +173,7 @@ EXTRA_TYPES = {
                                                  "source": _n("enum", "luminance", choices=EDGE_SOURCES)}},
     "edgeblur": {"inputs": ["src"], "params": {"size": _n("num", 3, True, 0, 100), "width": _n("num", 3, True, 0, 100),
                                                "amount": _n("num", 1, True, 0, 1)}},
-    "ai_matte": {"inputs": ["src"], "params": {"prompt": _n("prompt", ""),
+    "ai_matte": {"inputs": ["src"], "params": {"text": _n("prompt", ""),
                                                "output": _n("enum", "premultiplied", choices=["premultiplied", "matte"]),
                                                "write": _WRITE, "results": _RESULTS}},
     "ai_depth": {"inputs": ["src"], "params": {"invert": _n("enum", "off", choices=_ONOFF), "results": _RESULTS}},

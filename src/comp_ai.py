@@ -98,7 +98,10 @@ def workflows_for(kind, prompt="", folder_paths=None, node_classes=None):
         e, _g = G._builtin(wid)
         if not e or action not in e.get("actions") or not G.installed(e, node_classes):
             continue
-        items.append(G._entry_item(e, folder_paths, node_classes))
+        item = G._entry_item(e, folder_paths, node_classes)
+        if e.get("text"):
+            item["text"] = e["text"]
+        items.append(item)
     return {"kind": kind, "action": action, "workflows": items, "choice": items[0]["id"] if items else None}
 
 
@@ -162,10 +165,18 @@ def _generate(kind, n, pic, sel, input_dir, *, wid, graph, tune, models, folder_
     w, h = pic.shape[1], pic.shape[0]
     action, words = action_of(kind, n.get("prompt"))
     wid = pick_workflow(kind, n.get("prompt"), wid, node_classes)
-    if wid == "comp_sam3_video":
-        words = str(n.get("prompt") or "").strip()
+    entry, _ = G._builtin(wid)
+    if entry.get("text"):
+        words = str(n.get("text", n.get("prompt")) or "").strip()
         if not words:
-            raise AiError("Enter a subject prompt for SAM3, for example red car")
+            raise AiError(f"Enter text for {entry['label']}. {entry['text']}")
+    saved = n.get("workflowSettings") or {}
+    settings = saved.get(wid, {}) if isinstance(saved, dict) else {}
+    if isinstance(settings, dict) and settings:
+        tune = dict(tune or {})
+        for ref in entry.get("tune") or []:
+            if isinstance(settings.get(ref), dict):
+                tune[ref] = {**(tune.get(ref) or {}), **settings[ref]}
     k = max(1, int(float(n.get("factor") or 2))) if kind == "upscale" else 2
     s = SimpleNamespace(doc=SimpleNamespace(w=w, h=h, selection=sel))
     res = G.prepare(s, None, action, input_dir, wid=wid, prompt=words, k=k, folder_paths=folder_paths,

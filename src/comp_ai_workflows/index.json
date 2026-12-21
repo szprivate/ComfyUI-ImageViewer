@@ -79,6 +79,8 @@
    "id": "comp_sam3_video",
    "label": "SAM3 Video Segmentation (from Text)",
    "file": "sam3_video.json",
+   "text": "Name the subject to track, e.g. red car",
+   "tune": ["paint:tune"],
    "api": false,
    "format": "api",
    "actions": [

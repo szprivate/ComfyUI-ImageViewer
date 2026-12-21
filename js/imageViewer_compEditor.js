@@ -4166,8 +4166,57 @@ export function createCompEditor(host, opts = {}) {
             const cur = C.EX.usesCustom(n) ? "custom" : n.workflow && n.workflow !== got.choice && list.some((w) => w.id === n.workflow) ? n.workflow : "";
             wf.value = cur;
             wf.title = "The workflow (the model) this node runs";
-            wf.onchange = () => mutate(() => { if (wf.value) n.workflow = wf.value; else delete n.workflow; delete n.models; }, { structure: false });
+            wf.onchange = () => mutate(() => {
+                if (wf.value) n.workflow = wf.value;
+                else if (n.workflowSettings?.[got.choice]) n.workflow = got.choice;
+                else delete n.workflow;
+                delete n.models;
+            }, { structure: false });
             pane.append(field("workflow", wf));
+            const item = list.find((w) => w.id === got.using);
+            if (item?.text) {
+                const text = el(doc, "textarea", "cp-text");
+                text.rows = 2;
+                text.required = true;
+                text.placeholder = item.text;
+                text.value = n.text ?? n.prompt ?? "";
+                text.onchange = () => mutate(() => { n.text = text.value.trim(); }, { structure: false });
+                pane.append(field("text", text));
+            }
+            for (const group of got.settings || []) {
+                for (const spec of group.settings) {
+                    const key = got.using;
+                    const value = n.workflowSettings?.[key]?.[group.ref]?.[spec.name] ?? spec.value;
+                    const set = (v) => mutate(() => {
+                        n.workflow = key; // Keep these controls tied to this workflow even if the default changes.
+                        const settings = (n.workflowSettings ??= {})[key] ??= {};
+                        (settings[group.ref] ??= {})[spec.name] = v;
+                    }, { structure: false });
+                    let input;
+                    if (spec.kind === "combo") {
+                        input = el(doc, "select", "mg-btn");
+                        for (const choice of spec.options) input.append(opt(choice, choice));
+                        input.value = value;
+                        input.onchange = () => set(input.value);
+                    } else if (spec.kind === "bool") {
+                        input = el(doc, "input");
+                        input.type = "checkbox";
+                        input.checked = value;
+                        input.onchange = () => set(input.checked);
+                    } else if (spec.kind === "text") {
+                        input = el(doc, "input");
+                        input.value = value;
+                        input.onchange = () => set(input.value);
+                    } else {
+                        input = numInput(value, spec.step || (spec.kind === "int" ? 1 : 0.01), (v) => {
+                            if (v !== null) set(Math.max(spec.min ?? -Infinity, Math.min(spec.max ?? Infinity,
+                                spec.kind === "int" ? Math.round(v) : v)));
+                        }, spec);
+                    }
+                    input.title = group.title;
+                    pane.append(field(spec.name, input));
+                }
+            }
         }
         const ins = got.inputs || [];
         if (!ins.length) {
@@ -4269,7 +4318,7 @@ export function createCompEditor(host, opts = {}) {
         } else if (n.type === "shuffle") {
             shuffleSection(pn);
             for (const [p, d] of ps) if (!SHUFFLE_OWN.has(p) && maskShown(p)) pane.append(paramRow(pn, p, d));
-        } else for (const [p, d] of ps) if (d.kind !== "roto" && d.kind !== "ai" && d.kind !== "grainprofile" && d.kind !== "strokes" && !WUI.OWN_KINDS.has(d.kind) && maskShown(p) && (!d.only || d.only(pn))) pane.append(paramRow(pn, p, d));
+        } else for (const [p, d] of ps) if (!d.workflowOnly && d.kind !== "roto" && d.kind !== "ai" && d.kind !== "grainprofile" && d.kind !== "strokes" && !WUI.OWN_KINDS.has(d.kind) && maskShown(p) && (!d.only || d.only(pn))) pane.append(paramRow(pn, p, d));
         // A pinned view (propsSel) does not mount the picture's tools: they draw on the first panel's top node,
         // and mounting them here would take them off it (and Paint's stroke list with it).
         if (n.type === "paint") {

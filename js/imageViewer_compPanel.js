@@ -959,6 +959,7 @@ export const CompPanelMixin = {
         }
         if (!using) return out;
         const item = a.workflows.find((w) => w.id === using);
+        if (item?.tune?.length) out.settings = await this._paintTuneSpecs(item).catch(() => []);
         const graph = item ? await this._paintPrompt(item, () => {}) : null;
         const r = await cpPost("/imageviewer/comp_ai_models", { kind: a.kind, prompt: n.prompt || "", workflow: using, graph });
         out.inputs = r.inputs || [];

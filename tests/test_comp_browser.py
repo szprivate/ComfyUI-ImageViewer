@@ -3245,6 +3245,8 @@ class CompBrowserTests(unittest.TestCase):
                 json.dump(graph, fh)
             entries.append({"id": wid, "label": label, "file": wid + ".json", "format": "api", "actions": ["background"],
                             "size": {"mp": None, "mult": 8, "max": 2048}, "nodes": []})
+        entries[1]["text"] = "Name the subject to track"
+        entries[1]["tune"] = ["3"]
         with open(os.path.join(table, "index.json"), "w", encoding="utf-8") as fh:
             json.dump({"lists": {"matte": {"action": "background", "workflows": ["t_matte", "t_matte2"]}}, "entries": entries}, fh)
         old_dir = G.COMP_DIR
@@ -3266,6 +3268,25 @@ class CompBrowserTests(unittest.TestCase):
         self.assertEqual([v for v, _t in wf], ["", "t_matte2"])
         self.assertIn("Test matte", wf[0][1])
         self.assertFalse(any("Paint" in t for _v, t in wf), wf)
+        # Required text belongs to the selected workflow and survives switching away.
+        text = pg.locator(".mg-prop").filter(has=pg.locator("label", has_text=re.compile("^text$"))).locator("textarea")
+        self.assertEqual(text.count(), 0)
+        pg.evaluate("""() => { __panel._paintTuneSpecs = async () => [{ref: "3", title: "Test",
+            settings: [{name: "max_objects", kind: "int", min: 0, max: 64, value: 4}]}]; }""")
+        pg.locator(".cp-ai-wf").select_option("t_matte2")
+        text.fill("red car", timeout=5000)
+        text.blur()
+        self.assertEqual(pg.evaluate(f"(id) => {self.ED}.node(id).text", ai), "red car")
+        limit = pg.locator(".mg-prop").filter(has_text="max_objects").locator("input")
+        limit.fill("2", timeout=5000)
+        limit.blur()
+        pg.locator(".cp-ai-wf").select_option("")
+        pg.wait_for_function("() => __panel.shadowRoot.querySelector('.cp-ai-model')")
+        self.assertEqual(text.count(), 0)
+        pg.locator(".cp-ai-wf").select_option("t_matte2")
+        self.assertEqual(text.input_value(), "red car")
+        self.assertEqual(limit.input_value(), "2")
+        pg.locator(".cp-ai-wf").select_option("")
         opts = pg.evaluate("() => Array.from(__panel.shadowRoot.querySelector('.cp-ai-model').options).map((o) => o.value)")
         self.assertEqual(opts, ["", "base.safetensors", "sub/other.safetensors"])
         self.assertTrue(pg.evaluate("() => !!__panel.shadowRoot.querySelector('.cp-ai-wf')"))

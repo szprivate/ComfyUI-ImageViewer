@@ -193,7 +193,7 @@ export const EXTRA_TYPES = {
     } },
     // ── AI, through ComfyUI ──
     ai_matte: { label: "AI Matte", cat: "AI", inputs: ["src"], params: {
-        prompt: { kind: "prompt", def: "", help: "SAM3 only. Name the subject, e.g. red car" },
+        text: { kind: "prompt", def: "", workflowOnly: true },
         output: { kind: "enum", def: "premultiplied", choices: ["premultiplied", "matte"], help: "matte: the matte as grey" },
         write, results,
     } },

@@ -201,7 +201,8 @@ class CompFiles(unittest.TestCase):
     def test_sam3_tracks_one_ordered_batch_from_text(self):
         path = os.path.join(self.dirs["output"], "track.comp.json")
         node = {"id": "AI1", "type": "ai_matte", "inputs": ["Read1"],
-                "workflow": "comp_sam3_video", "prompt": " red car "}
+                "workflow": "comp_sam3_video", "text": " red car ",
+                "workflowSettings": {"comp_sam3_video": {"paint:tune": {"max_objects": 2}}}}
         comp = {"comp": 1, "format": {"width": 60, "height": 40, "fps": 24, "frames": 4},
                 "output": "Output1", "nodes": [
                     {"id": "Read1", "type": "read", "file": "plate.png", "inputs": []}, node,
@@ -209,8 +210,8 @@ class CompFiles(unittest.TestCase):
         src = importlib.import_module(self.pkg + ".comp_io").Sources(path)
         try:
             job = self.AI.prepare_batch(comp, path, "AI1", [4, 1, 2], src, self.dirs["input"])
-            node["prompt"] = " "
-            with self.assertRaisesRegex(self.AI.AiError, "subject prompt"):
+            node["text"] = " "
+            with self.assertRaisesRegex(self.AI.AiError, "Enter text"):
                 self.AI.prepare(comp, path, "AI1", 1, src, self.dirs["input"])
         finally:
             src.close()
@@ -218,6 +219,8 @@ class CompFiles(unittest.TestCase):
         self.assertEqual(job["frames"], [1, 2, 4])
         types = [n["class_type"] for n in graph.values()]
         self.assertEqual(types.count("SAM3_VideoTrack"), 1)
+        self.assertEqual(next(n["inputs"]["max_objects"] for n in graph.values()
+                              if n["class_type"] == "SAM3_VideoTrack"), 2)
         self.assertEqual(types.count("ImageBatch"), 2)
         self.assertEqual(next(n["inputs"]["text"] for n in graph.values()
                               if n["class_type"] == "CLIPTextEncode"), "red car")

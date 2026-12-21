@@ -741,6 +741,7 @@ function normalizeLevel(raw, errors, where, depth) {
         if (n.type === "group" && depth >= MAX_GROUP_DEPTH) { errors.push(`${where}${n.id}: groups go ${MAX_GROUP_DEPTH} deep at most`); continue; }
         seen.add(n.id);
         const node = clone(n);
+        if (node.type === "ai_matte" && node.text == null && node.prompt) node.text = node.prompt;
         node.x = isNum(n.x) ? n.x : 0; node.y = isNum(n.y) ? n.y : 0;
         if (n.type === "group") {
             node.nodes = normalizeLevel(n.nodes, errors, `${where}${n.id}/`, depth + 1);
@@ -2073,7 +2074,9 @@ export function ocioNeeds(comp, frame) {
 export function aiKey(comp, n) {
     const ins = n.inputs || [];
     const models = n.models && typeof n.models === "object" ? Object.keys(n.models).sort().map((k) => `${k}=${n.models[k]}`).join(",") : "";
-    const parts = [ins[0] ? upstreamKey(comp, ins[0]) : "", ins[1] ? upstreamKey(comp, ins[1]) : "", n.type, n.prompt || "", n.factor || ""];
+    const parts = [ins[0] ? upstreamKey(comp, ins[0]) : "", ins[1] ? upstreamKey(comp, ins[1]) : "", n.type, (n.type === "ai_matte" ? n.text ?? n.prompt : n.prompt) || "", n.factor || ""];
+    const settings = n.workflowSettings?.[n.workflow || ""];
+    if (settings) parts.push(JSON.stringify(settings));
     // The workflow and models a node picked count too (a node without them keeps the key it had).
     if (n.workflow || models) parts.push(n.workflow || "", models);
     // A workflow of its own: which one (its hash), every input wired into it, its parameters and their keys.
