@@ -1,30 +1,83 @@
-"""The Farm space's routes: the page's GPU farm, relayed to the agentY host's ``/agentY/pool``.
-
-The farm itself (rented vast.ai / RunPod machines, ComfyUIs added by address, the job queue, the spend cap) lives
-in agentY-core's ``gpu_pool``, served by the agentY host. This module only passes requests along, so the viewer
-holds no provider key, starts no process and reads or writes no file for it:
-
-    GET  /imageviewer/farm                 the farm's state (machines, jobs, spend, settings, which keys are set)
-    POST /imageviewer/farm {action, ...}   one of ACTIONS (same_origin, JSON); answered with the new state
-
-A page cannot name where outputs are written (``dest`` is dropped): the host puts them under its own output folder
-and into the History.
-"""
-
-from __future__ import annotations
-
+"""ComfyUI owns the farm. The viewer and agentY use the same queue and scheduler."""
 import asyncio
+import hmac
 import json
+import os
+from functools import lru_cache
+from pathlib import Path
+
+from . import gpu_pool as pool
+
+
+@lru_cache(maxsize=1)
+def project_root():
+    """Keep the existing farm on linked installations, including when agentY is stopped."""
+    root = os.getenv("AGENTY_ROOT")
+    if not root:
+        cfg = Path(__file__).resolve().parents[2] / "agentY-comfyuiConnect" / ".agenty_host.json"
+        try:
+            root = json.loads(cfg.read_text(encoding="utf-8")).get("project_root")
+        except (OSError, ValueError, AttributeError):
+            pass
+    if root and Path(root).is_dir():
+        return Path(root)
+    import folder_paths
+    return Path(folder_paths.get_user_directory()) / "imageviewer"
+
+
+@lru_cache(maxsize=4)
+def get_secret(name, default=""):
+    if os.getenv(name):
+        return os.environ[name]
+    from dotenv import dotenv_values
+    return dotenv_values(project_root() / ".env", interpolate=False).get(name) or default
+
+
+def deliver(job, task, files):
+    from server import PromptServer
+    from . import media_resolve as media
+    frames = []
+    for path in files:
+        ext = Path(path).suffix.lower()
+        for extensions, make in ((media.IMAGE_EXTS, media._image_frame), (media.VIDEO_EXTS, media._video_frame),
+                                 (media.MODEL_EXTS, media._model_frame), (media.AUDIO_EXTS, media._audio_frame)):
+            if ext in extensions:
+                frames.append(dict(make(path), group="Farm", label=f"{job['name']} #{task['i'] + 1}"))
+                break
+    if frames:
+        PromptServer.instance.send_sync("imageviewer.viewer.update", {
+            "tabs": {"tab": frames}, "unique_id": None, "tab_name": "Farm",
+        })
+
+
+def read_state():
+    state = pool.state()
+    if not state.get("stale") and (state["machines"] or any(
+            j["state"] in ("queued", "running") for j in state["jobs"])):
+        pool.ensure_running()
+    return state
+
+
+def training_action(body):
+    machine, job = body.get("machine", ""), body.get("job", "")
+    if body["action"] == "reserve_splat":
+        pool.ensure_running()
+        return pool.reserve_splat(job, body["job_dir"], machine)
+    if body["action"] == "release_splat":
+        pool.release_splat(machine, job)
+        return {}
+    return pool.splat_machine(machine)
+
 
 ACTIONS = ("offers", "rent", "start", "stop", "terminate", "add_url", "remove", "parity", "submit", "cancel",
            "retry", "remove_job", "settings", "refresh", "open_url", "volume_offers", "create_volume", "resize_volume",
            "delete_volume")
 MAX_BODY = 16 * 1024 * 1024
-ROUTE = "pool"
+
 
 
 def clean_request(body) -> dict:
-    """What is forwarded for a POST: a known action and its fields, never a path."""
+    """What is accepted for a POST: a known action and its fields, never a path."""
     if not isinstance(body, dict):
         raise ValueError("the body must be a JSON object")
     action = str(body.get("action") or "")
@@ -37,22 +90,11 @@ def clean_request(body) -> dict:
 
 
 def register(add, *, web, path_access):
-    from . import atlas_render
-
-    def off(fn, *a, **k):
-        return asyncio.get_running_loop().run_in_executor(None, lambda: fn(*a, **k))
-
-    def base_of(request):
-        return f"{request.scheme}://{request.host}"
+    if deliver not in pool.listeners:
+        pool.listeners.append(deliver)
 
     async def get_state(request):
-        try:
-            out = await off(atlas_render.call_host, base_of(request), "GET", route=ROUTE, timeout=15.0)
-        except atlas_render.RelayError as e:
-            # A host that is down or too old is a state the page draws, not an error page.
-            return web.json_response({"ok": False, "offline": e.status in (503, 404), "error": str(e)},
-                                     status=200 if e.status in (503, 404) else e.status)
-        return web.json_response(out)
+        return web.json_response({"ok": True, **await asyncio.to_thread(read_state)})
 
     async def post_action(request):
         ok, why = path_access.same_origin(request)
@@ -61,18 +103,25 @@ def register(add, *, web, path_access):
         if (request.content_length or 0) > MAX_BODY:
             return web.json_response({"error": "the request is too large"}, status=413)
         try:
-            body = clean_request(json.loads((await request.read()).decode("utf-8") or "null"))
-        except (ValueError, UnicodeDecodeError) as e:
-            return web.json_response({"error": str(e)}, status=400)
-        try:
-            out = await off(atlas_render.call_host, base_of(request), "POST", body=body, route=ROUTE,
-                            timeout=120.0)
-        except atlas_render.RelayError as e:
-            msg = str(e)
-            if e.status == 503 and "too old" in msg:
-                msg = "the agentY host is too old for the Farm (update agentY and restart it)"
-            return web.json_response({"ok": False, "error": msg}, status=e.status)
-        return web.json_response(out)
+            body = json.loads(await request.read())
+            if isinstance(body, dict) and body.get("action") in ("reserve_splat", "release_splat", "splat_machine"):
+                # Training needs machine credentials. Only the local agent may request these.
+                try:
+                    token = (project_root() / ".agenty_token").read_text(encoding="utf-8").strip()
+                except OSError:
+                    token = ""
+                if not token or not hmac.compare_digest(token, request.headers.get("X-AgentY-Token", "")):
+                    return web.json_response({"error": "Agent authentication required"}, status=403)
+                result = await asyncio.to_thread(training_action, body)
+            else:
+                result = await asyncio.to_thread(pool.action, clean_request(body))
+        except (ValueError, TypeError, KeyError) as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        except pool.PoolError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=422)
+        except Exception as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=500)
+        return web.json_response({"ok": True, **result})
 
     # the page calls these through api.fetchApi, which asks for /api/imageviewer/farm
     for prefix in ("/imageviewer", "/api/imageviewer"):

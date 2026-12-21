@@ -362,6 +362,7 @@ export const PaintPanelMixin = {
     /** What the editor may ask of the viewer. */
     _paintHost(key, rec) {
         return {
+            recent: () => this.spaceRecentEntry("paint"),
             newDoc: () => this.paintNewDialog(),
             open: () => this.paintPickOpen(),
             addImage: () => this.paintPickAdd(),

@@ -36,6 +36,8 @@ const WINDOWS = [
     ["Render", "render3d"],
     ["AI Render Stack", "renderStack"],
     ["History", "history"],
+    ["Files", "browser"],
+    ["agentY", "agentChat"],
 ];
 
 // [label, class (kept from the old Outliner buttons, so nothing that looks for them breaks), entries]
@@ -52,7 +54,7 @@ const MENUS = [
     ["Terrain", "previz-mb-terrain", (p) => p._previzTerrainMenuEntries()],
     ["Matchmove", "previz-mb-matchmove", (p) => p._previzMatchmoveMenuEntries()],
     ["View", "previz-mb-view", (p) => p._previzViewMenuEntries()],
-    ["Windows", "previz-mb-windows", (p) => p._previzWindowsMenuEntries()],
+    ["Window", "previz-mb-windows", (p) => p._previzWindowsMenuEntries()],
 ];
 
 const tick = (on, label) => (on ? "✓ " : "") + label;
@@ -68,11 +70,12 @@ function trimSeparators(list) {
 export const PrevizMenuBarMixin = {
 
     /** Fill the view's menu bar (`host`, its left part) with the menus. */
-    previzBuildMenuBar(host) {
+    previzBuildMenuBar(host, menus = MENUS) {
         const doc = host.ownerDocument;
         host.textContent = "";
-        this._previzMenuBtns = {};
-        for (const [label, cls, entries] of MENUS) {
+        const buttons = {};
+        if (menus === MENUS) this._previzMenuBtns = buttons;
+        for (const [label, cls, entries] of menus) {
             const b = doc.createElement("button");
             b.className = `model-mb-btn previz-btn ${cls}`;
             b.textContent = label;
@@ -86,7 +89,7 @@ export const PrevizMenuBarMixin = {
             });
             b._entries = entries;
             host.append(b);
-            this._previzMenuBtns[label.toLowerCase()] = b;
+            buttons[label.toLowerCase()] = b;
         }
     },
 
@@ -99,7 +102,7 @@ export const PrevizMenuBarMixin = {
         this._previzCloseAddMenu();
         this._previzBarMenu = null;
         if (open && toggle) return null;
-        if (!this.previzScene()) return null;
+        if (!b.closest(".space-menubar") && !this.previzScene()) return null;
         const r = b.getBoundingClientRect();
         const menu = this._previzOpenMenu(b._entries(this, b), r.left, r.bottom + 2, b);
         if (menu) {
@@ -130,6 +133,7 @@ export const PrevizMenuBarMixin = {
         return [
             { label: "New scene", cmd: "PrevizNewScene", run: () => this.previzNewScene() },
             { label: "Open scene…", cmd: "PrevizLoadScene", run: () => this.previzLoadSceneFile() },
+            this.spaceRecentEntry("3d"),
             { label: "Import…", cmd: "PrevizAddModel", title: "Add models to the scene from a file "
                 + "(glTF, FBX, OBJ, STL, PLY, USD, splats); the File Browser's selected models go in at once",
               run: () => this.previzImportModel() },

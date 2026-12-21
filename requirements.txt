@@ -2,3 +2,6 @@ Pillow
 numpy
 usd-core
 trimesh
+requests
+websockets>=12
+python-dotenv

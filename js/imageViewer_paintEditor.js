@@ -3203,6 +3203,7 @@ class PaintEditor {
                 { label: "Save as… (Ctrl+Shift+S)", run: () => this.host.saveAs && this.host.saveAs() },
                 "-", { label: "Export… (PNG, JPEG, WebP, TIFF, PSD)", run: () => this.host.exportDoc && this.host.exportDoc() },
                 "-", { label: "Open… (Ctrl+O)", run: () => this.host.open && this.host.open() },
+                ...(this.host.recent ? [this.host.recent()] : []),
                 { label: "Add picture as layer…", run: () => this.host.addImage && this.host.addImage() },
                 { label: "New picture…", run: () => this.host.newDoc && this.host.newDoc() }];
     }

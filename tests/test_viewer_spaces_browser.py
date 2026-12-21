@@ -228,17 +228,26 @@ class ViewerSpacesTests(unittest.TestCase):
         self.assertEqual(self.shownRails(pg)["left"], ["history"])
         self.assertEqual(self.errors, [])
 
-    def test_the_comfyui_menu_starts_with_open_viewer(self):
+    def test_space_launchers_and_menus(self):
         pg = self.page()
         pg.evaluate("() => __send('a', 'agentY')")
-        raw = pg.evaluate("""() => { const P = window.__panel;
-            P._barGroupMenu(P._barGroups.find((g) => g.group.id === 'comfy').group,
-                            P.container.querySelector('#bar-group-comfy'));
-            return [...P.container.querySelectorAll('.bar-menu > .previz-menu-item')].map((b) => b.textContent); }""")
-        labels = [t.replace("\u2713", "").strip() for t in raw]
-        self.assertEqual(labels[0], "Open Viewer\u2026", labels)
-        self.assertEqual(labels[1:3], ["History", "Parameters"], labels)
-        self.assertTrue(raw[0].startswith("\u2713"), "the Viewer space is up, so its item is ticked")
+        for button, kind in (("comfy", "viewer"), ("motion", "motion"), ("timeline", "edit"), ("farm", "farm")):
+            for _ in range(2):
+                count = pg.evaluate("() => __panel.tabOrder.length")
+                pg.locator("#bar-group-" + button + ":visible").click()
+                self.assertEqual(pg.evaluate("() => __panel.tabOrder.length"), count + 1)
+                self.assertEqual(pg.evaluate("() => __panel._tabSpaceKind(__panel.activeTab)"), kind)
+            self.assertEqual(pg.locator(".space-menubar:visible button").all_text_contents(), ["File", "Edit", "Window"])
+            for menu, label in (("file", "Open recent"), ("window", "History")):
+                pg.locator(".space-" + menu + ":visible").click()
+                item = pg.locator(".previz-menu-item:visible", has_text=label)
+                self.assertTrue(item.count(), kind)
+                if kind == "viewer" and menu == "file":
+                    item.first.click()
+                    pg.locator(".previz-submenu .previz-menu-item:visible").first.click(timeout=3000)
+                    self.assertEqual(self.shown(pg)["item"], "D:/out/a.png")
+                else:
+                    pg.keyboard.press("Escape")
         self.assertEqual(self.errors, [])
 
     def test_each_space_tab_shows_its_icon_and_the_bar_the_same(self):

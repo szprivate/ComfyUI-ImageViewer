@@ -485,7 +485,7 @@ class AtlasCreateTests(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
 
-    def test_the_atlas_menu_has_every_atlas_tool_and_the_3d_bar_menu_has_it_as_a_submenu(self):
+    def test_the_world_menu_has_every_atlas_tool(self):
         pg = self.page()
         pg.evaluate("""async () => {
           const P = window.__panel;
@@ -507,27 +507,8 @@ class AtlasCreateTests(unittest.TestCase):
                                   "Auto-orient world", "\u2713 Show views", "Show as point cloud", "Camera from view",
                                   "Rebuild mesh", "Export Gaussian splat\u2026"])
         pg.keyboard.press("Escape")
-        # The bar's 3D menu: one "Atlas" row, whose submenu is the same list.
-        sub = pg.evaluate(f"""() => {{
-          const b = [...{root}.querySelectorAll('.bar-group')].find((x) => /^3D/.test(x.title || ''));
-          b.click();
-          const row = [...{root}.querySelectorAll('.bar-menu .previz-menu-item.has-sub')].find((x) => x.textContent.trim() === 'Atlas');
-          if (!row) return null;
-          row.click();
-          const menu = row.parentNode.querySelector('.previz-submenu');
-          return {{ shown: getComputedStyle(menu).display !== 'none',
-                    items: [...menu.querySelectorAll('.previz-menu-item')].map((x) => x.textContent.trim()) }};
-        }}""")
-        self.assertIsNotNone(sub)
-        self.assertTrue(sub["shown"])
-        self.assertEqual(sub["items"][0], "New Atlas world\u2026")
-        self.assertIn("Export Gaussian splat\u2026", sub["items"])
-        if SHOTS:
-            os.makedirs(SHOTS, exist_ok=True)
-            pg.screenshot(path=os.path.join(SHOTS, "atlas-submenu.png"))
-        # Old bar entries are gone: Atlas lives only in its submenu.
-        top = pg.evaluate(f"() => [...{root}.querySelectorAll('.bar-menu > .previz-menu-item')].map((x) => x.textContent.trim())")
-        self.assertNotIn("New Atlas world\u2026", top)
+        pg.evaluate("() => window.__panel.shadowRoot.querySelector('#bar-group-3d').click()")
+        self.assertEqual(pg.evaluate("() => window.__panel.tabOrder.filter(k => k.startsWith('previz:')).length"), 2)
         self.assertEqual(self.errors, [])
 
     def test_auto_orient_stands_the_world_up_and_carries_the_camera_along(self):

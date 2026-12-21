@@ -594,6 +594,7 @@ export const UIMixin = {
         } catch (e) {}
 
         this.activeTab = k;
+        this.barGroupsSync?.();
         // ...and the space entered brings its own layout up, before it shows its panels.
         if (this.dockSpaceEnter) this.dockSpaceEnter(k);
         if (this.dockViewTitleSync) this.dockViewTitleSync();

@@ -6,7 +6,7 @@ Edits motion graphics scenes (`*.mgscene.json`) written by an agent: text, shape
 
 ## Opening
 
-- **Open Motion…** in the lower bar's Motion menu: the open scene, otherwise the last one.
+- Click **Motion** in the lower bar for a fresh tab. Choose **File → Open recent…** to return to a scene.
 - Double-click a `*.mgscene.json` in the file browser, or have agentY open it.
 - A rendered video's poster `.png` contains its scene: right-click it in the file browser ▸ **Edit in Motion**.
 

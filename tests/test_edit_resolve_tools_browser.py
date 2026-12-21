@@ -633,8 +633,8 @@ class EditResolveToolsBrowserTests(Base):
         self.assertNotIn("Dual viewer", " ".join(items))
         self.assertIsNone(pg.evaluate("() => __panel._editTlUi.body.querySelector('.edit-srcview-btn')"))
         pg.evaluate("() => __panel._previzCloseAddMenu()")
-        # ... nor in the lower bar's Timeline menu.
-        tl = pg.evaluate("() => __panel.shadowRoot.querySelector('#bar-group-timeline').title")
+        # ... nor in the Window menu.
+        tl = pg.evaluate("() => __panel._spaceWindows('edit').map(e => e.label).join(' ')")
         self.assertIn("Mixer", tl)
         self.assertNotIn("Source viewer", tl)
         self.assertNotIn("Dual viewer", tl)

@@ -107,8 +107,8 @@ class ViewTabTests(unittest.TestCase):
 
     @staticmethod
     def bar_menu(pg, label):
-        """The lower bar's ComfyUI group button, then one of its menu entries - both with the real mouse."""
-        pg.locator("#bar-group-comfy:visible").click()
+        """The Window menu, then one of its menu entries - both with the real mouse."""
+        pg.locator(".space-window:visible").click()
         pg.locator(".previz-menu-item:visible", has_text=label).first.click()
 
     # ---- Agent code -----------------------------------------------------------------------------------------------
@@ -226,7 +226,7 @@ class ViewTabTests(unittest.TestCase):
         self.open_dataset(pg)
         card = pg.locator(".view-tab-dataset .lr-cap").first
         card.click()
-        pg.keyboard.press("Control+A")
+        pg.keyboard.press("ControlOrMeta+A")
         pg.keyboard.type("ohwx a very good cat")
         pg.wait_for_timeout(200)
         self.assertTrue(pg.evaluate("()=>__g._vtState().tabs['dataset:demo_cat'].editor.dirty"))

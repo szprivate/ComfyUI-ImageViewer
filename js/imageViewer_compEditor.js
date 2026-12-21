@@ -1185,7 +1185,7 @@ export function createCompEditor(host, opts = {}) {
         bar.append(
             ib("newDoc", "New comp…", () => o.newComp && o.newComp(), "cp-new"),
             ib("open", "Open… (Ctrl+O) a comp", () => o.open && o.open(), "cp-open"),
-            ib("save", "Save (Ctrl+S) - the menu: Save as, Render, Export to Nuke", (b) => popMenu(b, fileItems()), "cp-save" + (st.dirty ? " dirty" : "")),
+            ib("save", "Save (Ctrl+S) - the menu: Save as, Render, Export to Nuke", (b) => popMenu(b, fileItems(b)), "cp-save" + (st.dirty ? " dirty" : "")),
             el(doc, "span", "mg-sep"),
             tb("undo", "", "Undo (Ctrl+Z)", undo, "cp-undo"), tb("redo", "", "Redo (Ctrl+Shift+Z)", redo, "cp-redo"),
             // Everything that only changes how the picture is LOOKED AT, together on the right by Fit.
@@ -1197,13 +1197,14 @@ export function createCompEditor(host, opts = {}) {
             el(doc, "span", "mg-sep"),
             tb("fit", "", "Fit the picture (F on the picture)", () => { st.zoom.fit = true; layoutCanvas(); }, "cp-fit"));
     }
-    function fileItems() {
+    function fileItems(anchor) {
         return [["Save", save, !!st.path, "Ctrl+S"], ["Save as…", saveAs, !!o.saveAs, "Ctrl+Shift+S"], null,
             ["Render…", doRender, !!o.render], ["Render Write nodes…", () => doWrites(null), !!o.renderWrites && C.writeNodes(st.comp).length > 0],
             ["Send to the farm…", () => doPipe("farm"), !!o.farm && C.writeNodes(st.comp).length > 0],
             ["Export to Nuke…", doNuke, !!o.exportNuke], null,
             ["Relink footage…", () => doPipe("relink"), !!o.relink], ["Localise footage…", () => doPipe("localise"), !!o.localise], null,
-            ["Open…", () => o.open && o.open(), !!o.open, "Ctrl+O"], ["New comp", () => o.newComp && o.newComp(), !!o.newComp]];
+            ["Open…", () => o.open && o.open(), !!o.open, "Ctrl+O"],
+            anchor ? ["Open recent…", () => o.recent(anchor), !!o.recent] : o.recent(), ["New comp", () => o.newComp && o.newComp(), !!o.newComp]];
     }
     async function saveAs() { if (st.comp && o.saveAs) await o.saveAs(st.comp); }
     async function save() {
@@ -4993,6 +4994,9 @@ export function createCompEditor(host, opts = {}) {
         },
         addNode: (type, extra) => { let n; mutate(() => { const after = primary() && primary().id; const sr = type === "render3d" && after ? C.insertRender3dStarter(gc(), after, extra || {}) : null; n = sr ? sr.render : C.insertNode(gc(), type, after, extra || {}); st.sel = [n.id]; }); return n; },
         undo, redo, save,
+        fileMenu: () => fileItems().map(item => item?.sub ? item : item ? {
+            label: item[0], run: item[1], disabled: !item[2], keys: item[3],
+        } : "-"),
         /** What a picture may cost before it is drawn smaller while moving (ms; tests set it low). */
         setProxyBudget: (ms) => { PROXY_BUDGET_MS = Number(ms) || 0; },
         lastRender: () => ({ ms: lastMs, scale: lastScale, width: canvas.width, height: canvas.height, phases: lastPhases, draws: drawCount }),

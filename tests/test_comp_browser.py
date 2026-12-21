@@ -421,11 +421,12 @@ class CompBrowserTests(unittest.TestCase):
         path = self.new_comp(pg)
         bar = pg.evaluate("() => [...__panel.container.querySelectorAll('.mg-bar .cp-ibtn')].map((b) => [b.className.split(' ').find((c) => c.startsWith('cp-') && c !== 'cp-ibtn'), !!b.querySelector('svg.paint-icon')])")
         self.assertEqual(bar, [["cp-new", True], ["cp-open", True], ["cp-save", True]])
+        self.assertIn("Open recent…", pg.evaluate("() => __panel._spaceFile('comp').map(e => e.label)"))
         # Save opens Paint's kind of menu.
         pg.evaluate("() => __panel.container.querySelector('.mg-bar .cp-save').click()")
         rows = pg.evaluate("() => [...__panel.container.querySelectorAll('.cp-pop > div')].map((d) => d.firstChild.textContent)")
         self.assertEqual(rows, ["Save", "Save as…", "Render…", "Render Write nodes…", "Send to the farm…", "Export to Nuke…",
-                                "Relink footage…", "Localise footage…", "Open…", "New comp"])
+                                "Relink footage…", "Localise footage…", "Open…", "Open recent…", "New comp"])
         off = pg.evaluate("() => [...__panel.container.querySelectorAll('.cp-pop > div.off')].map((d) => d.firstChild.textContent)")
         self.assertEqual(off, ["Render Write nodes…", "Send to the farm…"])   # no Write node yet
         # Open: the file picker for comps; New: a new comp tab.

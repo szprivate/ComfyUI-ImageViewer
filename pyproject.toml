@@ -9,7 +9,7 @@ classifiers = [
     "Operating System :: Microsoft :: Windows"
 ]
 
-dependencies = ["Pillow", "numpy", "usd-core", "trimesh"]
+dependencies = ["Pillow", "numpy", "usd-core", "trimesh", "requests", "websockets>=12", "python-dotenv"]
 
 [project.urls]
 Repository = "https://github.com/szprivate/ComfyUI-ImageViewer"

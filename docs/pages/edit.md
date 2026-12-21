@@ -8,7 +8,7 @@ A multi-track editor. A cut is an OpenTimelineIO file (`.otio`) and plays in its
 
 ## Opening a cut
 
-- **Open Edit…** in the lower bar's Timeline menu.
+- Click **Edit** in the lower bar for a new cut or choose **File → Open recent…** to reopen a timeline.
 - **Open cut…** (<kbd>Ctrl</kbd>+<kbd>O</kbd> with the timeline focused, or the folder button on the Edit bar), or double-click a `.otio` in the file browser.
 - If a film has a `.otio` of the same name next to it, the timeline button in the transport lights up and opens that cut.
 

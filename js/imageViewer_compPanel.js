@@ -724,6 +724,11 @@ export const CompPanelMixin = {
             openFile: (cb, cur) => this._cpOpenFootage(rec, cb, cur),
             uploadFiles: (files) => this._cpUploadFootage(files),
             save: (path, c) => this._cpSave(path, c),
+            recent: anchor => {
+                if (!anchor) return this.spaceRecentEntry("comp");
+                const rect = anchor.getBoundingClientRect();
+                this._previzOpenMenu(this.spaceRecentEntry("comp").sub, rect.left, rect.bottom, anchor);
+            },
             newComp: () => this.compNew(),
             open: () => this.compPickFile(),
             saveAs: (c) => this.compSaveAs(rec, c),

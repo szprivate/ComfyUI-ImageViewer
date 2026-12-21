@@ -98,6 +98,7 @@ export const HistoryMixin = {
     /** The tab a snapshot opens in: the tab it was made in while that is open,
      *  else the History tab (made for it). */
     _historyTabFor(snapshot) {
+        if (String(this.activeTab).startsWith("viewer:")) return this.activeTab;
         const from = snapshotTab(snapshot);
         if (from && this.allTabs && this.allTabs[from] && !this.historyBorrows(from)) return from;
         return HISTORY_VIEW_TAB;
@@ -1525,7 +1526,8 @@ export const HistoryMixin = {
             if (this.isMotionTab && this.isMotionTab(key)) return "motion";
             if (this.isCompTab && this.isCompTab(key)) return "comp";
             if (this.isPrevizTab && this.isPrevizTab(key)) return "3d";
-            if (key === "farm:") return "farm";
+            if (String(key).startsWith("viewer:")) return "viewer";
+            if (String(key).startsWith("farm:")) return "farm";
         } catch (_) { /* a tab half made: no icon */ }
         return "";
     },

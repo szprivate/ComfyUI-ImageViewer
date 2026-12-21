@@ -215,6 +215,15 @@ class FarmBrowserTests(unittest.TestCase):
         self.assertEqual(pg.evaluate("() => window.__farmPosts.at(-1)"), {"action": "stop", "id": "m2"})
         self.assertEqual(self.errors, [])
 
+    def test_recent_job_opens_queue_without_submitting(self):
+        pg = self.page()
+        pg.locator(".space-file:visible").click()
+        pg.locator(".previz-menu-item:visible", has_text="Open recent").click()
+        pg.locator(".previz-submenu .previz-menu-item:visible").first.click(timeout=3000)
+        self.assertEqual(pg.evaluate("() => __panel._farmRec().view"), "queue")
+        self.assertEqual(pg.evaluate("() => __farmPosts"), [])
+        self.assertEqual(self.errors, [])
+
     def test_queue_and_render_dialog(self):
         pg = self.page()
         pg.evaluate("() => window.__panel.viewport.querySelector('.fm-tab[data-view=\"queue\"]').click()")
@@ -317,10 +326,10 @@ class FarmBrowserTests(unittest.TestCase):
         self.assertEqual(pg.evaluate("() => window.__farmPosts.at(-1)"), {"action": "delete_volume", "id": "runpod:nv1"})
         self.assertEqual(self.errors, [])
 
-    def test_a_host_that_is_down_says_so(self):
+    def test_an_unreachable_backend_says_so(self):
         pg = self.page()
         pg.evaluate("""() => { window.__fetchApi = async () => new Response(JSON.stringify({ok: false, offline: true,
-            error: 'the agentY host is not running (start it, then press the button again)'}), {status: 200}); }""")
+            error: 'the viewer backend did not answer'}), {status: 200}); }""")
         pg.wait_for_function("() => window.__panel.viewport.querySelector('.fm-root').classList.contains('offline')", timeout=6000)
         self.assertIn("not answering", pg.evaluate("() => window.__panel.viewport.querySelector('.fm-note').textContent"))
 

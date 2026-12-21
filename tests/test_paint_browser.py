@@ -389,9 +389,9 @@ class PaintBrowserTests(unittest.TestCase):
                          f" empty: !!e.wrap.querySelector('.paint-empty'), key: __panel.activeTab }}; }}")
         self.assertEqual((st["w"], st["h"], st["px"], st["empty"]), (1920, 1080, [255, 255, 255, 255], False))
         self.assertTrue(st["key"].startswith("paint:new-"), st)
-        # The bar again: the same tab, not a second one.
-        pg.evaluate("() => __panel.paintBarOpen()")
-        self.assertEqual(pg.evaluate("() => __panel.tabOrder.filter((k) => k.startsWith('paint:')).length"), 1)
+        self.assertIn("Open recent…", pg.evaluate("() => __panel._spaceFile('paint').map(e => e.label)"))
+        pg.evaluate("() => __panel.container.querySelector('#bar-group-paint').click()")
+        pg.wait_for_function("() => __panel.tabOrder.filter(k => k.startsWith('paint:')).length === 2", timeout=5000)
         # An editor with no picture shows the arrow (the brush hides the pointer only over a picture).
         cur = pg.evaluate("""async () => { const m = await import('/extensions/viewer/imageViewer_paintEditor.js');
             const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:200px'; document.body.append(d);

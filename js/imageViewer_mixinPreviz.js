@@ -1,3 +1,4 @@
+import { addRecentDoc } from "./imageViewer_recentDocs.js";
 // imageViewer_mixinPreviz.js
 // The previz side of a 3D tab: several models in one scene, a transform gizmo,
 // cameras you can look through, and keyframes on the viewer's own timeline.
@@ -2181,6 +2182,7 @@ export const PrevizMixin = {
         if (this.previzScene(key) === scene && data.path) {
             this._sceneFiles ??= new Map();
             this._sceneFiles.set(key, data.path);
+            addRecentDoc("3d", data.path);
         }
         const notes = [...(data.notes || []), ...extra.skipped.map((n) => `${n}: too big to send, kept as a path only`)];
         return { ok: true, where: shownWhere(data.relative || data.name), notes };
@@ -2250,18 +2252,22 @@ export const PrevizMixin = {
             exts: [".usda", ".usdc", ".usd", ".usdz", ".abc", ".json"],
             go: "Open",
             note: "Replaces the scene in this tab.",
-            onPick: async ([file]) => {
-                if (/\.(usdz|abc)$/i.test(file.path)) return this._previzOpenStage(file);
-                const res = await fetch(api.apiURL(`/imageviewer/scene?path=${encodeURIComponent(file.path)}`));
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok) return { ok: false, message: `Could not open ${file.name}: ${data.error || res.status}` };
-                this._previzOpenScene(data.scene);
-                if (data.editable) this._sceneFiles.set(this.activeTab, data.path);
-                this.previzChanged({ reload: true });
-                notice("info", "Scene opened", file.name);
-                return { ok: true };
-            },
+            onPick: ([file]) => this.previzOpenScenePath(file.path),
         });
+    },
+
+    async previzOpenScenePath(path) {
+        const file = { path, name: path.split(/[\\/]/).pop() };
+        if (/\.(usdz|abc)$/i.test(file.path)) return this._previzOpenStage(file);
+        const res = await fetch(api.apiURL(`/imageviewer/scene?path=${encodeURIComponent(file.path)}`));
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return { ok: false, message: `Could not open ${file.name}: ${data.error || res.status}` };
+        this._previzOpenScene(data.scene);
+        if (data.editable) this._sceneFiles.set(this.activeTab, data.path);
+        this.previzChanged({ reload: true });
+        addRecentDoc("3d", file.path);
+        notice("info", "Scene opened", file.name);
+        return { ok: true };
     },
 
     /** A packed .usdz or an Alembic cache, opened from File > Open scene… as the scene of this tab. */
@@ -2272,6 +2278,7 @@ export const PrevizMixin = {
         const scene = this._previzOpenScene(data.scene);
         await this.previzChanged({ reload: true });
         if (this._model3d) this._model3d.resetView();
+        addRecentDoc("3d", file.path);
         notice("info", "Scene opened", `${file.name}: ${scene.items.length} item${scene.items.length === 1 ? "" : "s"}`);
         return { ok: true };
     },

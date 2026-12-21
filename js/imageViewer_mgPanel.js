@@ -51,6 +51,7 @@ export const MgPanelMixin = {
      * history item is known by.
      */
     async mgOpenFile(ref) {
+        const source = this.activeTab;
         const st = this._mgState();
         let data;
         try {
@@ -77,7 +78,7 @@ export const MgPanelMixin = {
         if (this.requestPanelOpen) this.requestPanelOpen();
         this.switchTab(key);
         // The empty "Motion" tab was only a way to ask for a scene.
-        if (this.allTabs[MG_PREFIX]) this.closeTab(MG_PREFIX);
+        if (this.isMotionTab(source) && st.tabs[source] && !st.tabs[source].path) this.closeTab(source);
         return true;
     },
 

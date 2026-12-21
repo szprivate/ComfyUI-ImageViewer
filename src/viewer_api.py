@@ -4130,7 +4130,7 @@ try:
             render3d_ai.register(_safe_add, web=web, path_access=path_access, folder_paths=folder_paths)
         except Exception as e:  # noqa: BLE001 - the rest of the viewer works without it
             print(f"[ImageViewer] Render panel routes not registered: {e}")
-        # The Farm space: rented GPU machines rendering workflows, relayed to agentY's /agentY/pool (farm_routes.py).
+        # The Farm space: rented GPU machines rendering workflows, managed locally (farm_routes.py).
         try:
             from . import farm_routes
             farm_routes.register(_safe_add, web=web, path_access=path_access)

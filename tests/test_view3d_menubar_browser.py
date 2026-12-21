@@ -126,7 +126,7 @@ class MenuBarPaneTests(unittest.TestCase):
             mode = pg.evaluate("() => window.__panel._modelView().gizmoMode")
         finally:
             pg.close()
-        self.assertEqual(labels, ["File", "Edit", "Create", "Mesh", "Rig", "Animate", "Constrain", "World", "Terrain", "Matchmove", "View", "Windows"])
+        self.assertEqual(labels, ["File", "Edit", "Create", "Mesh", "Rig", "Animate", "Constrain", "World", "Terrain", "Matchmove", "View", "Window"])
         self.assertGreaterEqual(right, 3)
         self.assertTrue(inside)
         self.assertEqual(tools[:4], ["select", "translate", "rotate", "scale"])
@@ -197,7 +197,7 @@ class MenuBarPaneTests(unittest.TestCase):
             view = self._keys_of(pg, "view")
             anim = self._keys_of(pg, "animate")
             create = self._keys_of(pg, "create")
-            windows = self._keys_of(pg, "windows")
+            windows = self._keys_of(pg, "window")
             pg.evaluate("() => window.__panel._modelView().setPaneLayout('quad')")
             quad = self._keys_of(pg, "view")
             # Drawn at the row's right, out of its text.
@@ -274,7 +274,7 @@ class MenuBarPaneTests(unittest.TestCase):
                          ids: P.dockPanelEntries().map((x) => x.id),
                          alias: P.isPanelDocked('channels') === P.isPanelDocked('params') }; }""")
             # The Windows menu's Parameters puts the panel away and back.
-            pg.evaluate("() => { const P = window.__panel; P.previzMenuBarOpen('windows'); [...P.shadowRoot.querySelectorAll('button.previz-menu-item')].find((b) => /Parameters/.test(b.textContent)).click(); }")
+            pg.evaluate("() => { const P = window.__panel; P.previzMenuBarOpen('window'); [...P.shadowRoot.querySelectorAll('button.previz-menu-item')].find((b) => /Parameters/.test(b.textContent)).click(); }")
             off = pg.evaluate("() => window.__panel.isPanelDocked('params')")
             pg.evaluate("() => window.__panel.togglePanelDocked('channels')")
             on = pg.evaluate("() => window.__panel.isPanelDocked('params')")

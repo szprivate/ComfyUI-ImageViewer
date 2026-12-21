@@ -2,16 +2,7 @@
 // The Farm: GPU machines that render workflows like a render farm - rented on vast.ai or RunPod, or any ComfyUI
 // added by its address - in a tab of the main canvas ("farm:", imageViewer_viewTabs.js).
 //
-// The farm itself lives in agentY-core's gpu_pool, run by the agentY host; the page only draws its state and sends
-// actions: GET / POST /imageviewer/farm, relayed to the host's /agentY/pool (src/farm_routes.py). The provider keys
-// stay on the host (the page sees only whether one is set), nothing here starts a process or names a path, and
-// finished renders arrive in the History under "Farm" the way an Atlas render does.
-//
-// The tab: a spend bar (today against the daily cap, $/h of the machines up), the machines as cards (state, GPU,
-// $/h, uptime, cost, what it renders; Start / Stop / Terminate / Remove / Open ComfyUI / Check workflow), the
-// queue (each job's renders as chips; Cancel / Retry / Remove), and Setup (keys, cap, idle stop, image, limits).
-// Dialogs: Add machines (live offers to rent, or a ComfyUI by address) and Render on farm (this canvas's workflow
-// x N with its own seeds, on the machines picked). Polled every 2 s while the tab is up.
+// ComfyUI owns the queue and provider connections (src/farm_routes.py).
 import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 
@@ -78,8 +69,11 @@ export const FarmMixin = {
     },
 
     /** "Open Farm…": the Farm tab. */
-    farmOpen(view) {
-        const { rec } = this.vtOpen("farm", FARM_PREFIX, "Farm", { data: null, view: view || "machines" });
+    farmOpen(view, fresh = false) {
+        let key = !fresh && this.vtKindOf() === "farm" ? this.activeTab : FARM_PREFIX;
+        let n = 1;
+        if (fresh) while (this.allTabs[key]) key = FARM_PREFIX + ++n;
+        const { rec } = this.vtOpen("farm", key, n === 1 ? "Farm" : "Farm " + n, { data: null, view: view || "machines" });
         if (view && rec.ui) this._farmView(rec, view);
         return rec;
     },
@@ -91,9 +85,9 @@ export const FarmMixin = {
         this._farmRenderDlg(rec);
     },
 
-    _farmRec() { return this._vtState().tabs[FARM_PREFIX] || null; },
+    _farmRec() { return this._vtState().tabs[this.activeTab] || this._vtState().tabs[FARM_PREFIX] || null; },
 
-    // ── talking to the host ──────────────────────────────────────────────────
+    // ── talking to ComfyUI ──────────────────────────────────────────────────
 
     async _farmLoad(rec) {
         let data = null;
@@ -124,9 +118,9 @@ export const FarmMixin = {
         this._farmPollStop(rec);
         const tick = async () => {
             rec.pollTimer = null;
-            if (!rec.ui || this.activeTab !== FARM_PREFIX) return;
+            if (!rec.ui || this.activeTab !== rec.key) return;
             await this._farmLoad(rec);
-            if (rec.ui && this.activeTab === FARM_PREFIX) rec.pollTimer = this._viewerWindow().setTimeout(tick, POLL_MS);
+            if (rec.ui && this.activeTab === rec.key) rec.pollTimer = this._viewerWindow().setTimeout(tick, POLL_MS);
         };
         tick();
     },
@@ -212,7 +206,7 @@ export const FarmMixin = {
         if (!d) { ui.note.textContent = "Reading the farm…"; ui.note.className = "fm-note show"; return; }
         if (d.offline || d.ok === false) {
             ui.note.textContent = d.offline
-                ? `The farm is run by the agentY host, which is not answering: ${d.error || ""} Start agentY, and the farm comes back as it was.`
+                ? `ComfyUI’s farm is not answering. ${d.error || ""}`
                 : `The farm could not be read: ${d.error || "no answer"}`;
             ui.note.className = "fm-note show warn";
             ui.root.classList.add("offline");
@@ -429,8 +423,8 @@ export const FarmMixin = {
             ui.setup.append(s);
             return s;
         };
-        const k = sec("Provider keys", "The keys live in agentY's .env file on the machine that runs agentY, never in the viewer. "
-            + "Add a line, then restart the agentY host:");
+        const k = sec("Provider keys", "Set keys in ComfyUI’s environment or the linked agentY .env file. "
+            + "Add a line, then restart ComfyUI:");
         for (const [p, env] of [["vast", "VAST_API_KEY"], ["runpod", "RUNPOD_API_KEY"]]) {
             const r = h("div", "fm-keyrow");
             r.append(h("span", `fm-dot ${keys[p] ? "st-ready" : "st-stopped"}`), h("span", "fm-keyname", PROVIDER_LABEL[p]),
@@ -659,7 +653,7 @@ export const FarmMixin = {
             const pane = h("div", "fm-pane");
             panes[p] = pane;
             if (!keys[p]) {
-                pane.append(h("div", "fm-sec-text", `No ${p === "vast" ? "VAST_API_KEY" : "RUNPOD_API_KEY"} is set on the agentY host. Put it in agentY's .env (Setup says how) to rent ${PROVIDER_LABEL[p]} GPUs from here.`));
+                pane.append(h("div", "fm-sec-text", `No ${p === "vast" ? "VAST_API_KEY" : "RUNPOD_API_KEY"} is set in ComfyUI. Set it in the environment (Setup says how) to rent ${PROVIDER_LABEL[p]} GPUs from here.`));
                 d.body.append(pane);
                 continue;
             }
