@@ -583,6 +583,7 @@ NODE_TYPES = {
         "layout": {"kind": "enum", "def": "side by side", "choices": VIEW_LAYOUTS},
     }},
     "write": {"inputs": ["src"], "params": {
+        "save_in": {"kind": "enum", "def": "File path", "choices": ["File path", "Shot context"]},
         "file": {"kind": "outfile", "def": ""},
         "file_type": {"kind": "enum", "def": "exr", "choices": WRITE_FORMATS},
         "channels": {"kind": "enum", "def": "rgba", "choices": WRITE_CHANNELS},

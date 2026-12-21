@@ -738,6 +738,7 @@ export const CompPanelMixin = {
             track: (body, progress, cancelled) => this.compTrack(rec, body, progress, cancelled),
             notify: (m, sev) => notice(sev || "info", m),
             pickLut: (cb) => this._cpPickLut(rec, cb),
+            writeContext: () => this._cpWriteContext(),
             pickOutFile: (cur, type, cb) => this._cpPickOutFile(rec, cur, type, cb),
             cdlImport: (apply) => this._cpCdlImport(rec, apply),
             cdlExport: (n, values) => this._cpCdlExport(rec, n, values),
@@ -1684,7 +1685,7 @@ export const CompPanelMixin = {
 
     async _cpSave(path, comp) {
         const res = await api.fetchApi("/imageviewer/comp", {
-            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, comp }),
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, comp, context: this._cpWriteContext() }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -1704,7 +1705,7 @@ export const CompPanelMixin = {
             note: "The tab goes on with the new file; the file it came from stays as it is.",
             onSave: async ({ folder, name, overwrite }) => {
                 const res = await api.fetchApi("/imageviewer/comp_save_as", { method: "POST", headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ folder, name, comp, overwrite }) });
+                    body: JSON.stringify({ folder, name, comp, overwrite, context: this._cpWriteContext() }) });
                 const data = await res.json().catch(() => ({}));
                 if (res.status === 409 && data.exists) return { ok: false, exists: true, path: data.path };
                 if (!res.ok) return { ok: false, message: data.error || `HTTP ${res.status}` };

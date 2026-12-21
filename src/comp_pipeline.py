@@ -265,7 +265,8 @@ def farm_warnings(comp, comp_path, plans, sources):
 
     def local(p):
         p = str(p or "")
-        return p.startswith(("/tmp/", "/home/", "/Users/")) or (_LOCAL_DRIVE.match(p) and p[:1].upper() == "C")
+        return p.startswith(("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/", "/home/", "/Users/")) or (
+            _LOCAL_DRIVE.match(p) and p[:1].upper() == "C")
     if local(comp_path):
         out.append(f"the comp is on this machine's own disk ({comp_path}): the farm cannot read it")
     for n in comp.get("nodes") or []:

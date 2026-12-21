@@ -6,7 +6,10 @@
 // Routes: POST comp_write_plan, comp_write (a job), comp_metadata, comp_relink, comp_localise (a job), comp_farm
 // (relayed to agentY's /agentY/comp_farm), GET / POST comp_autosave.
 import { api } from "../../scripts/api.js";
-import { notice, openFilePicker } from "./imageViewer_exportUI.js";
+import { app } from "../../scripts/app.js";
+import { viewerContext } from "./imageViewer_stateContext.js";
+import { shotOf } from "./imageViewer_sendGroups.js";
+import { canvasContext, notice, openFilePicker } from "./imageViewer_exportUI.js";
 import { readNodes, usesEngine3d, writeNodes } from "./imageViewer_compModel.js";
 
 const AUTOSAVE_MS = 30 * 1000;
@@ -89,6 +92,10 @@ export const CompPipelineMixin = {
     },
 
     /** Checkboxes for the Write nodes (all on, or the ids given); returns () -> [ids]. */
+    _cpWriteContext() {
+        return shotOf(viewerContext(app.graph)) || canvasContext();
+    },
+
     _cpWriteList(d, comp, ids) {
         const list = d.el("div", "cp-wlist");
         const boxes = [];
@@ -99,7 +106,7 @@ export const CompPipelineMixin = {
             cb.checked = !n.disable && (!ids || ids.includes(n.id));
             cb.disabled = !!n.disable;
             cb.dataset.id = n.id;
-            lab.append(cb, d.el("span", "", ` ${n.name || n.id}${n.disable ? " (switched off)" : ""} · ${n.file || "beside the comp"} · ${n.file_type || "exr"}${n.channels === "all" ? ", all layers" : ""}`));
+            lab.append(cb, d.el("span", "", ` ${n.name || n.id}${n.disable ? " (switched off)" : ""} · ${n.save_in === "Shot context" ? "Shot context" : n.file || "beside the comp"} · ${n.file_type || "exr"}${n.channels === "all" ? ", all layers" : ""}`));
             lab.style.display = "block";
             list.append(lab);
             boxes.push(cb);
@@ -115,12 +122,14 @@ export const CompPipelineMixin = {
         const d = this._cpDlg(rec, ids && ids.length === 1 ? "Render this Write" : "Render Write nodes", "cp-writes");
         const picked = this._cpWriteList(d, ed.comp(), ids);
         const range = this._cpRangeRows(d, ed);
+        const context = this._cpWriteContext();
         const plan = d.el("div", "cp-note cp-plan");
+        plan.style.overflowWrap = "anywhere";
         d.box.append(plan);
         const showPlan = async () => {
             try {
-                const got = await post("/imageviewer/comp_write_plan", { path: rec.path, comp: ed.comp(), writes: picked(), ...range() });
-                plan.textContent = got.writes.map((w) => `${w.name}: ${w.count} ${w.film ? "frames into" : "files,"} ${baseOf(w.first_file)}${w.count > 1 && !w.film ? ` … ${baseOf(w.last_file)}` : ""}`).join("\n") + (got.refused ? `\n${got.refused}` : "");
+                const got = await post("/imageviewer/comp_write_plan", { path: rec.path, context, comp: ed.comp(), writes: picked(), ...range() });
+                plan.textContent = got.writes.map((w) => `${w.name}: ${w.count} ${w.film ? "frames into" : "files,"} ${w.first_file}${w.count > 1 && !w.film ? ` … ${baseOf(w.last_file)}` : ""}`).join("\n") + (got.refused ? `\n${got.refused}` : "");
                 plan.classList.toggle("error", !!got.refused);
             } catch (e) { plan.textContent = String(e.message || e); plan.classList.add("error"); }
         };
@@ -137,7 +146,7 @@ export const CompPipelineMixin = {
                 if (ed.isDirty()) throw new Error("The comp could not be saved, so it was not rendered.");
                 // Render3D through the 3D space: the job asks this page for each frame as it goes (no bake step).
                 const page3d = !!(ed.render3dFrame && usesEngine3d(ed.comp()) && await rec.editor.engineReady().catch(() => false));
-                const started = await post("/imageviewer/comp_write", { path: rec.path, writes, ...range(), page3d });
+                const started = await post("/imageviewer/comp_write", { path: rec.path, context, writes, ...range(), page3d });
                 jid = started.job;
                 const serve = page3d ? (need) => this._cpServe3d(rec, jid, need) : null;
                 const result = await this._cpWait("/imageviewer/comp_write", jid, (done, total) => this._cpSay(d.note, `Frame ${done} of ${total}`), serve);
@@ -268,9 +277,10 @@ export const CompPipelineMixin = {
             group: group.value.trim(), priority: prio.value === "" ? -1 : Math.round(+prio.value) });
         const check = async () => {
             try {
-                const got = await post("/imageviewer/comp_farm", { ...body(), dry_run: true });
+                const got = await post("/imageviewer/comp_farm", { ...body(), dry_run: true, comp: ed.comp(), context: this._cpWriteContext() });
                 const r = got.request;
                 warn.textContent = `Deadline frames ${r.frames}${r.frame_offset ? ` (comp frame + ${r.frame_offset})` : ""}, ${r.chunk} a task.`
+                    + got.writes.map((w) => "\n" + w.first_file).join("")
                     + (got.warnings.length ? "\n" + got.warnings.join("\n") : "");
                 warn.classList.toggle("error", got.warnings.length > 0);
             } catch (e) { warn.textContent = String(e.message || e); warn.classList.add("error"); }
@@ -285,6 +295,10 @@ export const CompPipelineMixin = {
             this._cpSay(d.note, "Submitting…");
             try {
                 if (ed.isDirty()) await ed.save();
+                else if (writeNodes(ed.comp()).some((n) => n.save_in === "Shot context")) {
+                    // Freeze the current version for every Deadline task, even on a clean graph.
+                    await this._cpSave(rec.path, ed.comp());
+                }
                 if (ed.isDirty()) throw new Error("The comp could not be saved, so it was not sent.");
                 const got = await post("/imageviewer/comp_farm", b);
                 if (got.ok === false || got.error) throw new Error(got.error || "agentY did not submit it");

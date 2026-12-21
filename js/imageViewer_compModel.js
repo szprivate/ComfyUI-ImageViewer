@@ -469,7 +469,8 @@ export const NODE_TYPES = {
         layout: { kind: "enum", def: "side by side", choices: VIEW_LAYOUTS, help: "The first two views next to each other (left first) or above each other (left on top)" },
     } },
     write: { label: "Write", cat: "Other", inputs: ["src"], params: {
-        file: { kind: "outfile", def: "", help: "Where it writes: shot.####.exr (one # per digit), or a film. Relative: beside the comp. Empty: <comp>_<name>/<name>.####.<type> beside the comp" },
+        save_in: { kind: "enum", def: "File path", choices: ["File path", "Shot context"], label: "Save in", help: "Shot context uses the Write name and the next available version in comps" },
+        file: { kind: "outfile", only: (n) => n.save_in !== "Shot context", def: "", help: "Where it writes: shot.####.exr (one # per digit), or a film. Relative: beside the comp. Empty: <comp>_<name>/<name>.####.<type> beside the comp" },
         file_type: { kind: "enum", def: "exr", choices: WRITE_FORMATS, label: "type", help: "The file type (a path's own ending wins)" },
         channels: { kind: "enum", def: "rgba", choices: WRITE_CHANNELS, help: "all: every extra channel too, as layers of one multi-layer EXR" },
         depth: { kind: "enum", def: "half", choices: WRITE_DEPTHS, help: "EXR: half or float; PNG / TIFF: 8 or 16 bits (TIFF float: 32 float)" },

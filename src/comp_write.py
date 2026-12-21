@@ -354,10 +354,55 @@ def file_type(node, path=""):
     return _EXT_TYPE.get(ext) or (node.get("file_type") if node.get("file_type") in M.WRITE_FORMATS else "exr")
 
 
+def bind_context(comp, output_dir, context):
+    """Pin versioned Write destinations on a request's graph for offline and farm renders."""
+    from . import export_rules, save_context
+
+    def writes(graph):
+        nodes = graph.get("nodes") if isinstance(graph, dict) else None
+        for n in nodes if isinstance(nodes, list) else ():
+            if isinstance(n, dict) and n.get("type") == "group":
+                yield from writes(n)
+            elif isinstance(n, dict) and n.get("type") == "write":
+                n.pop("context_file", None)
+                if n.get("save_in") == "Shot context":
+                    yield n
+
+    nodes = list(writes(comp))
+    if not nodes:
+        return
+    ctx = save_context.find({}, {"workflow": {"extra": {"imageViewerContext": context}}}) or {}
+    root = os.path.join(output_dir, ctx.get("base", ""))
+    shot = {k: ctx.get(k) for k in ("sequence", "shot")}
+    used = set()
+    for node in nodes:
+        ft = file_type(node)
+        name = stem = export_rules.slug(node.get("name") or node.get("id"))
+        i = 1
+        while name.lower() in used:
+            i += 1
+            suffix = f"_{i}"
+            name = stem[:80 - len(suffix)] + suffix
+        used.add(name.lower())
+        if ft in FILM_TYPES:
+            path = export_rules.target("comp", name, ft, root, shot)["path"]
+        else:
+            seq = export_rules.sequence_target("comp", name, ft, root, shot)
+            pad = "#" * max(1, min(9, _int_or(node.get("padding"), 4)))
+            path = os.path.join(seq["folder"], f"{seq['stem']}.{pad}.{ft}")
+        if os.path.commonpath([os.path.realpath(output_dir), os.path.realpath(path)]) != os.path.realpath(output_dir):
+            raise WriteError("Shot context must stay inside the output folder")
+        node["context_file"] = path
+
+
 def resolve_pattern(node, comp_path):
     """A Write's file as an absolute path pattern (``#`` / ``%0Nd`` for the frame), its tokens filled in:
     ``{comp}`` the comp file's name, ``{name}`` the Write's, ``{version}`` the comp's v### (or empty).
     Empty: ``<comp folder>/<comp>_<name>/<name>.####.<type>``."""
+    if node.get("save_in") == "Shot context":
+        if not node.get("context_file"):
+            raise WriteError("Save the comp in the viewer to resolve the Write shot context")
+        return node["context_file"], file_type(node)
     name = safe_name(node.get("name") or node.get("id"))
     stem = _stem(comp_path)
     folder = os.path.dirname(os.path.abspath(comp_path)) if comp_path else os.getcwd()

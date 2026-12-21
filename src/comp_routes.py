@@ -199,6 +199,12 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
         except Exception:  # noqa: BLE001
             pass
 
+    def save_with_context(path, body):
+        comp = body.get("comp")
+        if "context" in body:
+            CW.bind_context(comp, folder_paths.get_output_directory(), body["context"])
+        comp_io.write(path, comp)
+
     async def save_comp(request):
         body = await body_of(request)
         path = abspath(body.get("path"))
@@ -206,7 +212,7 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
         if why:
             return err(why, 403 if M.is_comp_path(path) else 400)
         try:
-            await off(comp_io.write, path, body.get("comp"))
+            await off(save_with_context, path, body)
         except ValueError as e:
             return err(e, 422)
         except OSError as e:
@@ -243,7 +249,7 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
             return web.json_response({"error": "there is a file of that name", "exists": True, "path": path}, status=409)
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            await off(comp_io.write, path, body.get("comp"))
+            await off(save_with_context, path, body)
         except ValueError as e:
             return err(e, 422)
         except OSError as e:
@@ -586,6 +592,8 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
             return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
         ids = body.get("writes")
         ids = None if ids in (None, "", "all") else [str(i) for i in ids] if isinstance(ids, list) else [str(ids)]
+        if "context" in body:
+            CW.bind_context(comp, folder_paths.get_output_directory(), body["context"])
         return CW.plan(comp, path, ids, num("first"), num("last"), num("handles"))
 
     def public_plan(plans):
@@ -603,7 +611,7 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
             return err(why, 403 if M.is_comp_path(path) else 400)
         try:
             comp, _ = M.normalize(body["comp"] if isinstance(body.get("comp"), dict) else await off(comp_io.read, path))
-            plans = plan_of(comp, path, body)
+            plans = await off(plan_of, comp, path, body)
         except (ValueError, OSError) as e:
             return err(e, 422)
         return web.json_response({"writes": public_plan(plans), "refused": write_refusal(plans)})
@@ -718,7 +726,7 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
             return err(why, 403 if M.is_comp_path(path) else 400)
         try:
             comp, _ = M.normalize(await off(comp_io.read, path))
-            plans = plan_of(comp, path, body)
+            plans = await off(plan_of, comp, path, body)
         except (ValueError, OSError) as e:
             return err(e, 422)
         if not plans:
@@ -982,8 +990,9 @@ def register(add, *, web, path_access, export_rules, folder_paths, resolve=None,
         if why:
             return err(why, 403 if M.is_comp_path(path) else 400)
         try:
-            comp, _ = M.normalize(await off(comp_io.read, path))
-            plans = plan_of(comp, path, body)
+            preview = body.get("comp") if body.get("dry_run") else None
+            comp, _ = M.normalize(preview if isinstance(preview, dict) else await off(comp_io.read, path))
+            plans = await off(plan_of, comp, path, body)
         except (ValueError, OSError) as e:
             return err(e, 422)
         if not plans:

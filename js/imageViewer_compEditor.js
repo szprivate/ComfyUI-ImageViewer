@@ -4307,10 +4307,15 @@ export function createCompEditor(host, opts = {}) {
             }).catch(() => { line.textContent = ""; });
         }
         if (n.type === "write") {
+            if (n.save_in === "Shot context") {
+                const ctx = o.writeContext?.();
+                const folder = ctx?.shot ? [ctx.base, ctx.sequence, ctx.shot].filter(Boolean).join("/") : "imageviewer";
+                pane.append(el(doc, "div", "mg-empty", `${ctx?.shot ? "" : "No shot selected. "}output/${folder}/comps · next version of ${n.name || n.id}`));
+            }
             const f0 = Number.isFinite(n.first) ? n.first : 0, f1 = Number.isFinite(n.last) ? n.last : fmt().frames - 1, h = n.handles || 0;
             const base = Number.isFinite(n.first_number) ? n.first_number : 1001;
             pane.append(el(doc, "div", "mg-empty", `Writes comp frames ${f0 - h}–${f1 + h} as files ${base + f0 - h}–${base + f1 + h}`
-                + `${h ? ` (${h} handle${h > 1 ? "s" : ""} each side)` : ""}. Render Write nodes… (the Save menu) writes them all.`));
+                + `${h ? ` (${h} handle${h > 1 ? "s" : ""} each side)` : ""}. Render Write nodes… (the File menu) writes them all.`));
             if (o.renderWrites) pane.append(field("", btn("Render this Write…", "Render only this Write node", () => doWrites([n.id]))));
         }
         if (o.metadata && (n.type === "read" || n.type === "write" || n.type === "metadata")) {

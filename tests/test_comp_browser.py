@@ -1717,6 +1717,25 @@ class CompBrowserTests(unittest.TestCase):
         self.assertEqual(len(baked), 2)
         self.assertEqual(self.errors, [])
 
+    def test_write_shot_context(self):
+        pg = self.page()
+        self.new_comp(pg)
+        pg.evaluate(f"""async () => {{
+            const {{app}} = await import('/scripts/app.js');
+            (app.graph.extra ??= {{}}).imageViewerContext = {{base:'show', sequence:'SQ', shot:'SH'}};
+            const e = {self.ED}, w = e.addNode('write');
+            w.name = 'main'; w.file = 'manual.####.png'; e.refresh();
+        }}""")
+        mode = pg.locator('select:visible:has(option[value="Shot context"])').first
+        mode.select_option("Shot context", timeout=4000)
+        self.assertEqual(pg.locator(".cp-outfile:visible").count(), 0)
+        mode.select_option("File path", timeout=4000)
+        self.assertEqual(pg.evaluate(f"() => {self.ED}.comp().nodes.find(n => n.type === 'write').file"), "manual.####.png")
+        mode.select_option("Shot context", timeout=4000)
+        pg.get_by_role("button", name="Render this Write…").click(timeout=4000)
+        pg.locator(".cp-writes .cp-plan", has_text="sh_v001_main.1001.exr").wait_for(timeout=5000)
+        self.assertIn(os.path.join("show", "SQ", "SH", "comps", "v001"), pg.locator(".cp-writes .cp-plan").inner_text())
+
     def test_write_nodes_render_their_own_files_and_the_farm_request_is_checked(self):
         """A Write node after the Constant: Render Write nodes… plans its files, renders a multi-layer EXR sequence
         with handles, and lands it in the History; Send to the farm… shows the Deadline frames before anything goes."""

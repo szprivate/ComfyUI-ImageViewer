@@ -275,6 +275,37 @@ class Routes(unittest.TestCase):
             self.assertEqual((await (await c.get("/imageviewer/comp_3d_pending")).json())["jobs"], [])
         self.run_c(go)
 
+    def test_context_write(self):
+        path = os.path.join(self.dirs["output"], "shot.comp.json")
+        ctx = {"base": "show/test", "sequence": "SQ", "shot": "SH"}
+        dest = os.path.join(self.dirs["output"], "show", "test", "SQ", "SH", "comps", "v001", "sh_v001_main.1001.exr")
+
+        async def go(c):
+            comp = self.comp(save_in="Shot context", name="main", file="ignored.mov")
+            st, d = await self.j(c, "/imageviewer/comp", {"path": path, "comp": comp, "context": ctx})
+            self.assertEqual(st, 200, d)
+            st, d = await self.j(c, "/imageviewer/comp_write", {"path": path, "context": ctx, "first": 0, "last": 0})
+            self.assertEqual(st, 200, d)
+            job = await self.wait(c, "/imageviewer/comp_write", d["job"])
+            self.assertEqual(job["state"], "done", job)
+            self.assertTrue(os.path.isfile(dest))
+            for route, opts, expected in [
+                ("comp_farm", {"dry_run": True}, dest),
+                ("comp_write_plan", {"context": ctx}, dest.replace("v001", "v002")),
+                ("comp_write_plan", {"context": None}, os.path.join(self.dirs["output"], "imageviewer", "comps",
+                                                                     "main_v001", "main_v001.1001.exr")),
+            ]:
+                st, d = await self.j(c, "/imageviewer/" + route, {"path": path, **opts})
+                self.assertEqual(st, 200, d)
+                self.assertEqual(d["writes"][0]["first_file"], expected)
+            movie = self.comp(save_in="Shot context", name="review", file_type="mov")
+            st, d = await self.j(c, "/imageviewer/comp_write_plan", {"path": path, "context": ctx, "comp": movie})
+            self.assertEqual(st, 200, d)
+            self.assertEqual(d["writes"][0]["first_file"], os.path.join(os.path.dirname(dest), "sh_v001_review.mov"))
+            st, d = await self.j(c, "/imageviewer/comp_write_plan", {"path": path, "context": dict(ctx, base="../bad")})
+            self.assertEqual(st, 422, d)
+        self.run_c(go)
+
     def test_writes_planned_and_rendered(self):
         path = os.path.join(self.dirs["output"], "w.comp.json")
 
