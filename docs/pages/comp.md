@@ -201,7 +201,7 @@ Over its own degrained plate with nothing changed, Regrain gives the plate back 
 
 AI nodes send the image coming into them through a ComfyUI workflow and keep the answer. Each node has its own short list of workflows, picked because they do that node's job and behave the same on every frame, so they suit footage as well as stills:
 
-- **AI Matte**: background removal (BiRefNet, RMBG, BEN2, InSPyReNet and two API removers). Its answer becomes the alpha.
+- **AI Matte**: background removal (BiRefNet, RMBG, BEN2, InSPyReNet and two API removers). Its answer becomes the alpha. For **SAM3 Video Segmentation (from Text)**, enter a short subject prompt such as “red car” and run a range. Matching objects share one matte. Tracking restarts at each job, so keep **frames per job** at 0 for continuous tracking across the range.
 - **AI Depth**: the depth models ComfyUI runs with its own nodes, no node pack needed:
   - *Depth Anything 3* Metric, Mono, Base and Small. Metric gives depth in the same scale from frame to frame, Mono the finest detail per frame, Base and Small are lighter and faster. These write raw depth as float EXR, and the whole job is mapped through one range (the 1st to the 99th percentile of every frame), so a depth keeps its grey across the frames.
   - *MoGe 3* Large and Giant, *MoGe 2* Large: sharp edges and fine structure.

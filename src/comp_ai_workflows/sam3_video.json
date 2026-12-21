@@ -1,0 +1,12 @@
+{
+ "1": {"class_type": "LoadImage", "_meta": {"title": "paint:image"}, "inputs": {"image": "frame.png"}},
+ "2": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sam3.1_multiplex_fp16.safetensors"}},
+ "3": {"class_type": "CLIPTextEncode", "_meta": {"title": "paint:prompt"}, "inputs": {"clip": ["2", 1], "text": ""}},
+ "4": {"class_type": "SAM3_VideoTrack", "_meta": {"title": "paint:tune"}, "inputs": {
+  "images": ["1", 0], "model": ["2", 0], "conditioning": ["3", 0],
+  "detection_threshold": 0.5, "max_objects": 4, "detect_interval": 1
+ }},
+ "5": {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": ["4", 0], "object_indices": ""}},
+ "6": {"class_type": "MaskToImage", "inputs": {"mask": ["5", 0]}},
+ "7": {"class_type": "SaveImage", "_meta": {"title": "paint:output"}, "inputs": {"images": ["6", 0], "filename_prefix": "comp/ai"}}
+}

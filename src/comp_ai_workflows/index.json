@@ -13,7 +13,8 @@
     "rmbg_birefnet_general",
     "rmbg_birefnet_portrait",
     "bria_rmbg",
-    "recraft_rmbg"
+    "recraft_rmbg",
+    "comp_sam3_video"
    ]
   },
   "depth": {
@@ -74,6 +75,39 @@
   }
  },
  "entries": [
+  {
+   "id": "comp_sam3_video",
+   "label": "SAM3 Video Segmentation (from Text)",
+   "file": "sam3_video.json",
+   "api": false,
+   "format": "api",
+   "actions": [
+    "background"
+   ],
+   "size": {
+    "mp": null,
+    "mult": 1,
+    "max": 8192
+   },
+   "nodes": [
+    "CLIPTextEncode",
+    "CheckpointLoaderSimple",
+    "ImageBatch",
+    "ImageFromBatch",
+    "LoadImage",
+    "MaskToImage",
+    "SAM3_TrackToMask",
+    "SAM3_VideoTrack",
+    "SaveImage"
+   ],
+   "models": [
+    {
+     "name": "sam3.1_multiplex_fp16.safetensors",
+     "url": "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
+     "directory": "checkpoints"
+    }
+   ]
+  },
   {
    "id": "comp_da3_metric",
    "label": "Depth Anything 3 Metric (steady from frame to frame)",

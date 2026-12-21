@@ -111,6 +111,8 @@ def pick_workflow(kind, prompt, wanted, node_classes=None):
         e, _g = G._builtin(wid)
         if e and action in e.get("actions") and G.installed(e, node_classes):
             usable.append(wid)
+    if kind == "matte" and wanted == "comp_sam3_video" and wanted not in usable:
+        raise AiError("SAM3 video tracking nodes are unavailable in this ComfyUI")
     if wanted and wanted in usable:
         return wanted
     if not usable:
@@ -160,6 +162,10 @@ def _generate(kind, n, pic, sel, input_dir, *, wid, graph, tune, models, folder_
     w, h = pic.shape[1], pic.shape[0]
     action, words = action_of(kind, n.get("prompt"))
     wid = pick_workflow(kind, n.get("prompt"), wid, node_classes)
+    if wid == "comp_sam3_video":
+        words = str(n.get("prompt") or "").strip()
+        if not words:
+            raise AiError("Enter a subject prompt for SAM3, for example red car")
     k = max(1, int(float(n.get("factor") or 2))) if kind == "upscale" else 2
     s = SimpleNamespace(doc=SimpleNamespace(w=w, h=h, selection=sel))
     res = G.prepare(s, None, action, input_dir, wid=wid, prompt=words, k=k, folder_paths=folder_paths,
@@ -260,6 +266,37 @@ def merge_graphs(graphs, outputs):
     return merged, outs
 
 
+def _sam3_batch(graphs, outputs):
+    """Feed ordered plates into one tracker and keep a separate save for each frame."""
+    graph = dict(graphs[0])
+    tracker = next(n["inputs"] for n in graph.values() if n["class_type"] == "SAM3_VideoTrack")
+    image_id = tracker["images"][0]
+    masks = graph.pop(outputs[0])["inputs"]["images"]
+
+    def batch(start, end):
+        # A balanced tree avoids copying a growing batch once for every frame.
+        if end - start == 1:
+            key = image_id if start == 0 else f"plate_{start}"
+            graph[key] = graphs[start][image_id]
+        else:
+            mid = (start + end) // 2
+            key = f"batch_{start}_{end}"
+            graph[key] = {"class_type": "ImageBatch", "inputs": {
+                "image1": batch(start, mid), "image2": batch(mid, end)}}
+        return [key, 0]
+
+    tracker["images"] = batch(0, len(graphs))
+    saves = []
+    for i, (frame, output) in enumerate(zip(graphs, outputs)):
+        pick, save = f"mask_{i}", f"save_{i}"
+        graph[pick] = {"class_type": "ImageFromBatch", "inputs": {
+            "image": masks, "batch_index": i, "length": 1}}
+        graph[save] = frame[output]
+        graph[save]["inputs"]["images"] = [pick, 0]
+        saves.append(save)
+    return graph, saves
+
+
 def prepare_batch(comp, comp_path, node_id, frames, sources, input_dir, *, ocio=None, wid=None, graph=None,
                   tune=None, folder_paths=None, node_classes=None, models=None):
     """A frame range of an AI node as one ComfyUI job: {run, graph, outputs {frame: output node id}, frames,
@@ -307,7 +344,8 @@ def prepare_batch(comp, comp_path, node_id, frames, sources, input_dir, *, ocio=
         done.append(f)
     if not graphs:
         raise AiError(skipped[0]["why"] if skipped else "no frames to run")
-    merged, out_ids = merge_graphs(graphs, outs)
+    merge = _sam3_batch if wid == "comp_sam3_video" else merge_graphs
+    merged, out_ids = merge(graphs, outs)
     if len(json.dumps(merged)) > MAX_BATCH_BYTES:
         raise AiError("the job is too large: set frames per job lower")
     rec = {"comp": os.path.abspath(comp_path), "node": node_id, "kind": kind, "frames": per, "at": time.time(),
