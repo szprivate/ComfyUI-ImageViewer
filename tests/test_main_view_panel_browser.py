@@ -64,6 +64,14 @@ class MainViewPanelTests(unittest.TestCase):
         self.assertEqual(pg.evaluate("()=>__panel.dockViewEl.querySelector('.pt-name').textContent"), "pic_b")
         self.assertEqual(self.errors, [])
 
+    def assert_panel_menu(self, pg):
+        self.assertTrue(pg.evaluate("""() => {
+            const p = __panel, menu = p.dockViewEl.querySelector(':scope > .view-titlebar + .space-menubar');
+            return menu && menu.nextElementSibling === p.dockViewBody &&
+                p.container.querySelectorAll('.space-menubar').length === 1;
+        }"""))
+        self.assertAlmostEqual(self.rect(pg, ".space-menubar")["w"], self.rect(pg, "view")["w"], delta=2)
+
     def test_the_main_view_is_dragged_beside_a_panel(self):
         pg = self.page()
         p = self.rect(pg, "#params-panel")
@@ -73,6 +81,7 @@ class MainViewPanelTests(unittest.TestCase):
         v = self.rect(pg, "view")
         self.assertGreater(v["w"], 200)
         self.assertGreater(v["h"], 120)
+        self.assert_panel_menu(pg)
         self.shot(pg, "2-view-under-the-parameters")
         # and to the left edge of everything
         m = self.rect(pg, "#dock-root")
@@ -99,6 +108,7 @@ class MainViewPanelTests(unittest.TestCase):
         big, c = self.rect(pg, "view"), self.rect(pg, ".panel-container")
         self.assertAlmostEqual(big["w"], c["w"], delta=2)
         self.assertGreater(big["w"], before["w"] + 100)
+        self.assert_panel_menu(pg)
         self.shot(pg, "4-view-maximised")
         pg.click("comfyui-image-viewer-panel >> #view-max-btn")
         pg.wait_for_timeout(100)

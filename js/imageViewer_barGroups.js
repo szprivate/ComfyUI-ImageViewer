@@ -342,12 +342,15 @@ export const BarGroupsMixin = {
     },
 
     _syncSpaceMenus() {
-        if (!this.tabBar || !this.previzBuildMenuBar) return;
+        if (!this.dockViewBody || !this.previzBuildMenuBar) return;
         const kind = this._tabSpaceKind(this.activeTab) || "viewer";
         if (!this._spaceBar) {
-            this._spaceBar = this.tabBar.ownerDocument.createElement("div");
+            this._spaceBar = this.dockViewBody.ownerDocument.createElement("div");
             this._spaceBar.className = "space-menubar model-mb-menus";
-            this.tabBar.after(this._spaceBar);
+        }
+        // Keep the menus with the main panel, above its viewport and optional Source view.
+        if (this._spaceBar.nextElementSibling !== this.dockViewBody) {
+            this.dockViewBody.before(this._spaceBar);
         }
         if (this._spaceBar.dataset.space === kind) return;
         this._spaceBar.dataset.space = kind;
