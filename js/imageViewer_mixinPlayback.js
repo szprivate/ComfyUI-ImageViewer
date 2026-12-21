@@ -420,8 +420,6 @@ export const PlaybackMixin = {
         const rangeEl   = this.shadowRoot.getElementById('timeline-range');
 
         // Right-click: set or clear the in and the out (imageViewer_timelineRange.js).
-        container.onpointerenter = container.onpointermove = (e) => { this._timelinePointerX = e.clientX; };
-        container.onpointerleave = container.onpointercancel = () => { this._timelinePointerX = null; };
         container.oncontextmenu = (e) => this._tlRangeMenu(e);
 
         // Ctrl-drag (Cmd-drag on a Mac too) draws the range. A Mac's Ctrl-click is kept from

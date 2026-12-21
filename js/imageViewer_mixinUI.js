@@ -76,10 +76,11 @@ export const UIMixin = {
         const isTyping = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
             || target.isContentEditable;
         if ((!isTyping || target === this.shadowRoot.getElementById("timeline")) &&
-            this._timelinePointerX != null && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
-            /^[io]$/i.test(e.key) && this.isViewerVisible()) {
-            const box = this.shadowRoot.getElementById("timeline-container");
-            if (box?.matches(":hover") && this._tlMarkHere(e.key.toLowerCase() === "i" ? "in" : "out", box)) {
+            !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[io]$/i.test(e.key) &&
+            this.isViewerVisible() && this.shadowRoot.getElementById("timeline-container")?.matches(":hover")) {
+            const { min, max } = this._tlRangeFrame();
+            if (max > min) {
+                this.timelineSetMark(e.key.toLowerCase() === "i" ? "in" : "out");
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 return;
