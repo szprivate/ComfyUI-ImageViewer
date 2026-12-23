@@ -29,7 +29,7 @@ test("a colour writes its rules into its group, by key or by setting id", () => 
 
 test("the colours reach Paint and the Dependencies tab", () => {
     const css = themeCss({ ...PRESETS.midnight.values }).chrome;
-    for (const s of [".paint-root", ".paint-panel", ".paint-bar", ".paint-wrap", ".paint-btn:hover", ".dp-view", ".dp-node", ".dp-bar"]) {
+    for (const s of [".paint-root", ".paint-panel", ".paint-tools", ".paint-wrap", ".paint-btn:hover", ".dp-view", ".dp-node", ".dp-bar"]) {
         assert.equal(css.includes(s + " {"), true, s);
     }
     assert.match(css, /\.paint-btn:hover \{ border-color: #4c9aff; \}/);
@@ -122,4 +122,19 @@ test("Follow ComfyUI: every colour from its palette, the newer tokens before the
     assert.equal(light.playhead, "171718");
     assert.equal(matchPreset(light), "custom");
     for (const list of Object.values(COMFY_VARS)) assert.ok(list.length > 0);
+});
+
+test("the shader dock follows ComfyUI and viewer palettes through shadow CSS properties", () => {
+    const light = comfyValues(key => ({
+        background: "#f1f3fc", foreground: "#181922", primary: "#315ccc", secondary: "#dee4f7",
+    })[key]);
+    for (const [values, scheme] of [[light, "light"], [PRESETS.midnight.values, "dark"]]) {
+        const { chrome, edit } = themeCss(values);
+        const dock = chrome.match(/\.shader-dock \{([^}]+)\}/)[1];
+        for (const key of ["panel", "text", "button", "accent", "border"]) {
+            assert.ok(dock.includes(`--iv-shader-${key}: #${values[key]};`), key);
+        }
+        assert.ok(dock.includes(`--iv-shader-scheme: ${scheme};`));
+        assert.ok(!edit.includes(".shader-dock"));
+    }
 });

@@ -311,6 +311,19 @@ export function cleanColor(v) {
     return null;
 }
 
+// Custom properties cross the shader editor's shadow boundary. Its :host uses
+// the classic palette when the viewer's chrome stylesheet is switched off.
+export function shaderPalette(v = Object.fromEntries(THEME.map(t => [t.key, "#" + t.base]))) {
+    const colors = {
+        panel: v.panel, canvas: v.window, bar: v.title, button: v.button, text: v.text,
+        border: v.border, accent: v.accent, scheme: lightness(v.panel) > .5 ? "light" : "dark",
+        card: mix(v.panel, v.text, .055), grid: mix(v.window, v.text, .18),
+        hover: mix(v.button, v.text, .12), selected: mix(v.panel, v.accent, .24),
+        muted: mix(v.text, v.panel, .25),
+    };
+    return Object.entries(colors).map(([name,value]) => `--iv-shader-${name}: ${value};`).join(" ");
+}
+
 /** The CSS for the colours: {edit, chrome}. `values` maps a THEME key (or its
  *  setting id) to a colour; one missing or not a colour is its default. */
 export function themeCss(values) {
@@ -320,6 +333,7 @@ export function themeCss(values) {
     for (const t of THEME) {
         for (const [s, d] of t.rules(v[t.key], v)) out[t.group] += `${s} { ${d}; }\n`;
     }
+    out.chrome += `.shader-dock { ${shaderPalette(v)} }\n`;
     return out;
 }
 
