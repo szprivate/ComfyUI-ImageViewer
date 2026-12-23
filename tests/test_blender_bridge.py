@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,6 +10,25 @@ from src import blender_bridge as bridge
 
 
 class BlenderTests(unittest.TestCase):
+    def test_detection(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(bridge.sys, "platform", "darwin"):
+            with patch.object(bridge.shutil, "which", side_effect=lambda p: p if p.startswith("/Applications/") else None):
+                self.assertEqual(bridge.executable(), "/Applications/Blender.app/Contents/MacOS/Blender")
+                os.environ["IMAGEVIEWER_BLENDER"] = "/missing"
+                self.assertIsNone(bridge.executable())
+                self.assertIn("runnable", bridge.missing_reason())
+                os.environ["IMAGEVIEWER_BLENDER"] = ""
+                self.assertIsNone(bridge.executable())
+                self.assertIn("disabled", bridge.missing_reason())
+
+    def test_windows_versions(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, ProgramFiles=root):
+            base = Path(root) / "Blender Foundation"
+            for version in ("4.9", "4.10"):
+                (base / ("Blender " + version)).mkdir(parents=True)
+            with patch.object(bridge.sys, "platform", "win32"):
+                self.assertEqual(next(bridge.install_paths()), base / "Blender 4.10" / "blender.exe")
+
     def test_absent(self):
         with patch.object(bridge, "executable", return_value=None):
             with self.assertRaises(RuntimeError):

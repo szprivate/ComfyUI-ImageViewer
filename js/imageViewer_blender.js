@@ -9,7 +9,13 @@ export async function blenderJob(job) {
     const response = await fetch(endpoint(), {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(job),
     });
-    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || "Blender unavailable");
+    if (!response.ok) {
+        const { error } = await response.json().catch(() => ({}));
+        const missing = response.status === 404 || response.status === 405;
+        throw new Error(error || (missing
+            ? "Blender bridge missing. Update Image Viewer on the ComfyUI host, restart ComfyUI and reload this page."
+            : `Blender request failed (HTTP ${response.status}). Check the ComfyUI server log.`));
+    }
     return response;
 }
 

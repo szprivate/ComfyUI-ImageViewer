@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import re
+import sys
 import tempfile
 
 WORKER = Path(__file__).with_name("blender_worker.py")
@@ -71,13 +73,46 @@ async def execute(binary, root, keep):
 
 
 def executable():
-    return shutil.which(os.environ.get("IMAGEVIEWER_BLENDER", "blender"))
+    configured = os.getenv("IMAGEVIEWER_BLENDER")
+    if configured is not None:
+        return shutil.which(os.path.expanduser(configured)) if configured else None
+    binary = shutil.which("blender")
+    if binary:
+        return binary
+    for candidate in install_paths():
+        binary = shutil.which(str(candidate))
+        if binary:
+            return binary
+    return None
+
+
+def install_paths():
+    if sys.platform == "win32":
+        root = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Blender Foundation"
+        def version(path):
+            return tuple(map(int, re.findall(r"[0-9]+", path.name)))
+        for folder in sorted(root.glob("Blender *"), key=version, reverse=True):
+            yield folder / "blender.exe"
+    elif sys.platform == "darwin":
+        for folder in (Path("/Applications"), Path.home() / "Applications"):
+            yield folder / "Blender.app/Contents/MacOS/Blender"
+    else:
+        for folder in ("/usr/bin", "/usr/local/bin", "/snap/bin", "/opt/blender"):
+            yield Path(folder) / "blender"
+
+
+def missing_reason():
+    if os.getenv("IMAGEVIEWER_BLENDER") == "":
+        return "Blender is disabled. Unset IMAGEVIEWER_BLENDER on the ComfyUI host and restart ComfyUI."
+    reason = ("IMAGEVIEWER_BLENDER does not point to a runnable executable." if "IMAGEVIEWER_BLENDER" in os.environ
+              else "Blender was not found on the ComfyUI host.")
+    return reason + " Set IMAGEVIEWER_BLENDER to the full executable path and restart ComfyUI."
 
 
 async def run(job):
     binary = executable()
     if not binary:
-        raise RuntimeError("Blender unavailable")
+        raise RuntimeError(missing_reason())
     op = job["op"]
     name = OUTPUT[op]
     if op in ("asset", "assets", "sockets", "diffuse") and not os.getenv("IMAGEVIEWER_BLENDER_LIBRARY"):
@@ -166,7 +201,9 @@ async def remote_frame(job):
 async def handle(request):
     from aiohttp import web
     if request.method == "GET":
-        return web.json_response({"available": bool(executable())})
+        if executable():
+            return web.json_response({"available": True})
+        return web.json_response({"available": False, "error": missing_reason()})
     if request.content_type != "application/json":
         raise web.HTTPUnsupportedMediaType()
     try:
