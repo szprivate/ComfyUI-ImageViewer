@@ -80,7 +80,9 @@ export const PrevizShadeMixin = {
         row("Base colour").append(colour);
         ui.rows.set("shade:color", { row: colour.parentElement, input: colour, kind: "shade", field: "color" });
 
-        for (const [field, label, cls] of [["roughness", "Roughness", "cb-shade-rough"], ["metalness", "Metalness", "cb-shade-metal"]]) {
+        for (const [field, label, cls] of [["roughness", "Roughness", "cb-shade-rough"], ["metalness", "Metalness", "cb-shade-metal"],
+            ["transmission", "Transmission", "cb-shade-transmission"], ["clearcoat", "Clearcoat", "cb-shade-coat"],
+            ["sheen", "Sheen", "cb-shade-sheen"]]) {
             const r = row(label);
             const slider = Object.assign(doc.createElement("input"), { type: "range", min: "0", max: "1", step: "0.01", className: `cb-shade-slider ${cls}` });
             const num = Object.assign(doc.createElement("input"), { type: "number", min: "0", max: "1", step: "0.05", className: `cb-val ${cls}-num` });
@@ -108,7 +110,7 @@ export const PrevizShadeMixin = {
         }
         if (!sh) return;
         if (r.field === "color") { if (focused !== r.input) r.input.value = sh.color; return; }
-        if (focused !== r.input) r.input.value = String(sh[r.field]);
-        if (r.num && focused !== r.num) r.num.value = pct(sh[r.field]);
+        if (focused !== r.input) r.input.value = String(sh[r.field] || 0);
+        if (r.num && focused !== r.num) r.num.value = pct(sh[r.field] || 0);
     },
 };

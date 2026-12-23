@@ -1,5 +1,7 @@
 """Optional, serial Blender jobs. Only server-owned scripts and output paths."""
 import asyncio
+import atexit
+import subprocess
 import json
 import os
 from pathlib import Path
@@ -14,6 +16,58 @@ OUTPUT = {"cycles": "frame.png", "eevee": "frame.png", "blend": "scene.blend",
           "inflate": "result.json", "remesh": "result.json", "ao": "result.json"}
 
 
+OUTPUT.update({op: "result.json" for op in (
+    "stack", "sockets", "assets", "asset", "return", "normal", "diffuse", "cloth", "soft", "rigid")})
+OUTPUT["exr"] = "frame.exr"
+SESSION = None
+IDLE = None
+
+
+def stop():
+    global SESSION, IDLE
+    if IDLE:
+        IDLE.cancel()
+        IDLE = None
+    if SESSION:
+        SESSION.stdin.close()
+        if SESSION.poll() is None:
+            SESSION.kill()
+        SESSION.wait()
+        SESSION = None
+
+
+atexit.register(stop)
+
+
+async def execute(binary, root, keep):
+    global SESSION, IDLE
+    if IDLE:
+        IDLE.cancel()
+    if SESSION is None or SESSION.poll() is not None or SESSION.args[0] != binary:
+        stop()
+        SESSION = subprocess.Popen(
+            [binary, "-b", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
+             "--python", str(WORKER.with_name("blender_session.py").resolve())],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        SESSION.stdin.write((json.dumps(str(root)) + "\n").encode())
+        SESSION.stdin.flush()
+        marker = root / "finished"
+        while not marker.exists() or not marker.stat().st_size:
+            if SESSION.poll() is not None:
+                raise RuntimeError("Blender exited unexpectedly")
+            await asyncio.sleep(.05)
+        if marker.read_text() != "ok":
+            raise RuntimeError("Blender could not evaluate this job")
+    except BaseException:
+        stop()
+        raise
+    if keep:
+        IDLE = asyncio.get_running_loop().call_later(90, stop)
+    else:
+        stop()
+
+
 def executable():
     return shutil.which(os.environ.get("IMAGEVIEWER_BLENDER", "blender"))
 
@@ -24,23 +78,21 @@ async def run(job):
         raise RuntimeError("Blender unavailable")
     op = job["op"]
     name = OUTPUT[op]
+    if op in ("asset", "assets", "sockets", "diffuse") and not os.getenv("IMAGEVIEWER_BLENDER_LIBRARY"):
+        raise RuntimeError("Set IMAGEVIEWER_BLENDER_LIBRARY to a trusted .blend on the ComfyUI host.")
+    if op == "return":
+        path = LIVE.with_name("return.json")
+        if not path.is_file():
+            raise RuntimeError("Run Send to Image Viewer in Blender first.")
+        return path.read_bytes()
     if LOCK.locked():
         raise RuntimeError("Blender busy")
     async with LOCK:
         with tempfile.TemporaryDirectory(prefix="viewer-blender-") as directory:
             root = Path(directory)
             (root / "job.json").write_text(json.dumps(job, allow_nan=False), encoding="utf8")
-            proc = await asyncio.create_subprocess_exec(
-                binary, "-b", "--factory-startup", "--disable-autoexec",
-                "--python-exit-code", "1", "--python", str(WORKER.resolve()), "--", directory,
-                cwd=directory, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-            try:
-                await asyncio.wait_for(proc.wait(), 600)
-            finally:
-                if proc.returncode is None:
-                    proc.kill()
-                    await proc.wait()
-            if proc.returncode or not (root / name).is_file():
+            await asyncio.wait_for(execute(binary, root, job.get("keep", True)), 600)
+            if not (root / name).is_file():
                 raise RuntimeError("Blender failed to process this scene or engine")
             if op == "live":
                 LIVE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -52,6 +104,39 @@ async def run(job):
             return (root / name).read_bytes()
 
 
+def comp_file(data):
+    """Keep the original multilayer file. Provide conventional RGBA reads for Comp."""
+    import folder_paths
+    dest = Path(folder_paths.get_output_directory()) / "blender"
+    dest.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(dir=dest, prefix="passes_"))
+    path = directory / "Multilayer.exr"
+    path.write_bytes(data)
+    files = {}
+    try:
+        import OpenEXR
+        import numpy as np
+        with OpenEXR.File(str(path), separate_channels=True) as src:
+            channels = {k: c.pixels for k, c in src.channels().items()}
+            for layer, suffixes in (("Combined", "RGBA"), ("Normal", "XYZ"), ("Position", "XYZ"),
+                                    ("Depth", "ZZZ"), ("UV", "UVA"), ("Vector", "XYZW"),
+                                    ("AO", "RGB"), ("DiffCol", "RGB"), ("DiffDir", "RGB"),
+                                    ("GlossDir", "RGB"), ("TransDir", "RGB"), ("Emit", "RGB")):
+                keys = [f"ViewLayer.{layer}.{s}" for s in suffixes]
+                if not all(k in channels for k in keys):
+                    continue
+                rgba = {c: channels[k] for c, k in zip("RGBA", keys)}
+                if "A" not in rgba:
+                    rgba["A"] = np.ones_like(rgba["R"])
+                target = directory / (layer + ".exr")
+                with OpenEXR.File({}, rgba) as output:
+                    output.write(str(target))
+                files[layer] = str(target)
+    except (ImportError, AttributeError):
+        pass
+    return {"path": files.pop("Combined", str(path)), "passes": files, "multilayer": str(path)}
+
+
 async def handle(request):
     from aiohttp import web
     if request.method == "GET":
@@ -60,10 +145,19 @@ async def handle(request):
         raise web.HTTPUnsupportedMediaType()
     try:
         job = await request.json()
+        if not isinstance(job, dict):
+            raise ValueError()
+        if job.get("op") == "stop":
+            if LOCK.locked():
+                raise RuntimeError("Blender busy")
+            stop()
+            return web.json_response({})
         data = await run(job)
+        if job["op"] == "exr" and job.get("comp"):
+            return web.json_response(await asyncio.to_thread(comp_file, data))
         ext = OUTPUT[job["op"]].split(".")[-1]
         return web.Response(body=data, content_type={"png": "image/png", "json": "application/json",
-                                                     "blend": "application/octet-stream"}[ext])
+                                                     "blend": "application/octet-stream", "exr": "image/x-exr"}[ext])
     except (ValueError, KeyError, TypeError):
         raise web.HTTPBadRequest()
     except (RuntimeError, OSError, asyncio.TimeoutError) as exc:

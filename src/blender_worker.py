@@ -2,6 +2,7 @@
 import base64
 import json
 import math
+import os
 from pathlib import Path
 import sys
 import bpy
@@ -46,18 +47,220 @@ def unwrap():
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
+def packed(mesh):
+    if not 0 < len(mesh.vertices) <= 200000 or not 0 < len(mesh.polygons) <= 200000:
+        raise ValueError("editable mesh limit")
+    return {"v": [list(v.co) for v in mesh.vertices], "f": [list(p.vertices) for p in mesh.polygons]}
+
+
+def library():
+    # Only the administrator's explicitly trusted library. Never accept a path over HTTP.
+    path = os.environ.get("IMAGEVIEWER_BLENDER_LIBRARY")
+    if not path:
+        raise ValueError("No asset library")
+    return bpy.data.libraries.load(path, link=False)
+
+
+def assets():
+    with library() as (src, dst):
+        if op == "sockets":
+            dst.node_groups = [job["asset"]]
+        elif op == "assets":
+            return {"objects": list(src.objects), "nodes": list(src.node_groups),
+                    "materials": list(src.materials), "actions": list(src.actions)}
+        else:
+            dst.objects = [job["asset"]]
+        if job.get("action"):
+            dst.actions = [job["action"]]
+    if op == "sockets":
+        group = dst.node_groups[0]
+        if group.type != "GEOMETRY":
+            raise ValueError("Not a geometry node group")
+        return {"inputs": {socket.name: socket.default_value for socket in group.interface.items_tree
+                           if socket.item_type == "SOCKET" and socket.in_out == "INPUT"
+                           and socket.socket_type in ("NodeSocketFloat", "NodeSocketInt")}}
+    obj = dst.objects[0]
+    if obj is None or obj.type != "MESH":
+        raise ValueError("Select a mesh asset")
+    collection.objects.link(obj)
+    rig = obj.find_armature()
+    if rig and rig.name not in collection.objects:
+        collection.objects.link(rig)
+    start, count = 1, 1
+    if job.get("action"):
+        action = dst.actions[0]
+        (rig or obj).animation_data_create().action = action
+        start = int(action.frame_range[0])
+        count = int(action.frame_range[1])-start+1
+        if not 1 <= count <= 120:
+            raise ValueError("Action length")
+    frames = []
+    for frame in range(start, start + count):
+        scene.frame_set(frame)
+        ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        sample = packed(ev.data)
+        if not frames:
+            result = sample
+        if count*len(sample["v"]) > 500000 or sample["f"] != result["f"] or len(sample["v"]) != len(result["v"]):
+            raise ValueError("Unstable or large action")
+        transform = axis.inverted() @ ev.matrix_world
+        frames.append([round(c, 6) for vertex in ev.data.vertices for c in transform @ vertex.co])
+    result["v"] = [frames[0][i:i+3] for i in range(0, len(frames[0]), 3)]
+    if count > 1:
+        result["frames"] = frames
+    return result
+
+
+def nodes(mod, spec, amount):
+    if spec.get("asset"):
+        with library() as (_, dst):
+            dst.node_groups = [spec["asset"]]
+        group = mod.node_group = dst.node_groups[0]
+        for socket in group.interface.items_tree:
+            if socket.item_type == "SOCKET" and socket.in_out == "INPUT" and socket.name in spec.get("inputs", {}):
+                value = spec["inputs"][socket.name]
+                if socket.socket_type in ("NodeSocketFloat", "NodeSocketInt"):
+                    mod[socket.identifier] = int(value) if socket.socket_type.endswith("Int") else float(value)
+        return
+    tree = mod.node_group = bpy.data.node_groups.new("Surface scatter", "GeometryNodeTree")
+    for direction in ("INPUT", "OUTPUT"):
+        tree.interface.new_socket(name="Geometry", in_out=direction, socket_type="NodeSocketGeometry")
+    new, link = tree.nodes.new, tree.links.new
+    source, target = new("NodeGroupInput"), new("NodeGroupOutput")
+    points, ball = new("GeometryNodeDistributePointsOnFaces"), new("GeometryNodeMeshIcoSphere")
+    instances, realize = new("GeometryNodeInstanceOnPoints"), new("GeometryNodeRealizeInstances")
+    join = new("GeometryNodeJoinGeometry")
+    points.inputs["Density"].default_value = min(100, amount)
+    points.inputs["Seed"].default_value = int(spec.get("seed", 0))
+    ball.inputs["Radius"].default_value = float(spec.get("radius", .04))
+    ball.inputs["Subdivisions"].default_value = 1
+    link(source.outputs[0], points.inputs["Mesh"])
+    link(points.outputs["Points"], instances.inputs["Points"])
+    link(ball.outputs[0], instances.inputs["Instance"])
+    link(instances.outputs[0], realize.inputs[0])
+    link(realize.outputs[0], join.inputs[0])
+    link(source.outputs[0], join.inputs[0])
+    link(join.outputs[0], target.inputs[0])
+
+
+def stack(obj):
+    types = {"array": "ARRAY", "bevel": "BEVEL", "mirror": "MIRROR", "subdivision": "SUBSURF",
+             "decimate": "DECIMATE", "solidify": "SOLIDIFY", "smooth": "SMOOTH",
+             "displace": "DISPLACE", "scatter": "NODES", "nodes": "NODES"}
+    if len(job["stack"]) > 16:
+        raise ValueError("stack limit")
+    for spec in job["stack"]:
+        if spec.get("enabled") is False:
+            continue
+        kind = spec["kind"]
+        n = max(-100, min(100, float(spec["amount"])))
+        mod = obj.modifiers.new(kind, types[kind])
+        if kind == "array":
+            mod.count = max(2, min(32, int(n)))
+            if len(obj.data.vertices)*mod.count > 200000 or len(obj.data.polygons)*mod.count > 200000:
+                raise ValueError("array limit")
+            mod.relative_offset_displace[0] = 1.15
+        elif kind == "bevel":
+            mod.width, mod.segments = abs(n), 3
+        elif kind == "mirror":
+            mod.use_axis = [i == int(n) % 3 for i in range(3)]
+        elif kind == "subdivision":
+            mod.levels = max(1, min(3, int(n)))
+            if len(obj.data.loops)*4**(mod.levels-1) > 200000:
+                raise ValueError("subdivision limit")
+        elif kind == "decimate":
+            mod.ratio = max(.01, min(1, n))
+        elif kind == "solidify":
+            mod.thickness = n
+        elif kind == "smooth":
+            mod.iterations = max(1, int(n))
+        elif kind == "displace":
+            mod.strength = n
+        elif kind in ("nodes", "scatter"):
+            if kind == "scatter":
+                area = sum(p.area for p in obj.data.polygons)
+                if area * max(0, n) > 8000:
+                    raise ValueError("scatter density")
+            nodes(mod, spec, n)
+        if 'FINISHED' not in bpy.ops.object.modifier_apply(modifier=mod.name):
+            raise ValueError("modifier failed")
+        if len(obj.data.vertices) > 200000 or len(obj.data.polygons) > 200000:
+            raise ValueError("mesh limit")
+    return packed(obj.data)
+
+
+def simulate(obj):
+    count = min(120, max(2, int(job.get("frames", 48))))
+    if len(obj.data.vertices)*count > 500000:
+        raise ValueError("cache limit")
+    scene.gravity = (0, -9.81, 0)
+    scene.render.fps = min(120, max(1, int(job.get("fps", 24))))
+    if op == "rigid":
+        bpy.ops.rigidbody.object_add()
+        obj.location.y = 2
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -.5, 0))
+        plane = bpy.context.object
+        plane.scale = (10, 1, 10)
+        bpy.ops.rigidbody.object_add()
+        plane.rigid_body.type = 'PASSIVE'
+    else:
+        mod = obj.modifiers.new(op, "CLOTH" if op == "cloth" else "SOFT_BODY")
+        group = obj.vertex_groups.new(name="Pins")
+        top = max(v.co.y for v in obj.data.vertices)
+        pins = job.get("vertices") or [v.index for v in obj.data.vertices if v.co.y >= top - .0001]
+        group.add(pins, 1, "REPLACE")
+        if op == "cloth":
+            mod.settings.vertex_group_mass = group.name
+        else:
+            mod.settings.vertex_group_goal = group.name
+            mod.settings.goal_default = 0
+    frames = []
+    for frame in range(1, count+1):
+        scene.frame_set(frame)
+        ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        frames.append([round(c, 6) for v in ev.data.vertices for c in ev.matrix_world @ v.co])
+    return {"frames": frames}
+
+
+def configure_cycles():
+    scene.render.engine = "CYCLES"
+    scene.cycles.use_denoising = bool(job.get("denoise", False))
+    scene.cycles.use_adaptive_sampling = True
+    if job.get("device") == "auto":
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        for backend in ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):
+            try:
+                prefs.compute_device_type = backend
+                prefs.refresh_devices()
+                devices = [d for d in prefs.devices if d.type == backend]
+                if devices:
+                    for d in devices:
+                        d.use = True
+                    scene.cycles.device = "GPU"
+                    break
+            except (TypeError, RuntimeError):
+                continue
+
+
 def edit():
+    if op in ("asset", "assets", "sockets"):
+        return assets()
     obj = geometry(job)
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
     mesh = obj.data
+    bpy.context.view_layer.update()
+    if op == "stack":
+        return stack(obj)
+    if op in ("cloth", "soft", "rigid"):
+        return simulate(obj)
     size = max(obj.dimensions)
-    if op in ("unwrap", "ao"):
+    if op in ("unwrap", "ao", "normal", "diffuse"):
         unwrap()
         result = {"corners": [[list(mesh.uv_layers.active.data[i].uv) for i in p.loop_indices]
                               for p in mesh.polygons]}
-        if op == "ao":
-            scene.render.engine = "CYCLES"
+        if op != "unwrap":
+            configure_cycles()
             scene.cycles.samples = 8
             mat = bpy.data.materials.new("Baked AO")
             mesh.materials.append(mat)
@@ -66,7 +269,19 @@ def edit():
             tex = nodes.new("ShaderNodeTexImage")
             tex.image = bpy.data.images.new("AO", 512, 512)
             nodes.active = tex
-            bpy.ops.object.bake(type="AO", margin=2)
+            if op == "diffuse":
+                with library() as (_, dst):
+                    dst.materials = [job["asset"]]
+                mat = mesh.materials[0] = dst.materials[0]
+                mat.use_nodes = True
+                nodes = mat.node_tree.nodes
+                target = nodes.new("ShaderNodeTexImage")
+                target.image = tex.image
+                nodes.active = target
+                bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, margin=2)
+            else:
+                bpy.ops.object.bake(type=op.upper(), margin=2)
+            scene.view_settings.view_transform = "Standard"
             path = root / "ao.png"
             tex.image.save_render(str(path))
             result["bake"] = "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
@@ -99,15 +314,26 @@ def material(part, index):
                        ("Emission Color", [*m["emission"], 1])):
         shader.inputs[key].default_value = value
     shader.inputs["Emission Strength"].default_value = 1
-    if m.get("map"):
-        path = root / f"map{index}.png"
-        raw = base64.b64decode(m["map"], validate=True)
+    for key, socket in (("transmission", "Transmission Weight"), ("clearcoat", "Coat Weight"), ("sheen", "Sheen Weight")):
+        shader.inputs[socket].default_value = m.get(key, 0)
+    shader.inputs["Sheen Tint"].default_value = [*m["color"], 1]
+    for key in ("map", "normalMap"):
+        if not m.get(key):
+            continue
+        path = root / f"{key}{index}.png"
+        raw = base64.b64decode(m[key], validate=True)
         if raw[:8] != b"\x89PNG\r\n\x1a\n" or any(not 0 < int.from_bytes(raw[i:i+4], "big") <= 4096 for i in (16, 20)):
             raise ValueError("texture")
         path.write_bytes(raw)
         tex = nodes.new("ShaderNodeTexImage")
         tex.image = bpy.data.images.load(str(path))
         tex.image.pack()
+        if key == "normalMap":
+            tex.image.colorspace_settings.name = "Non-Color"
+            normal = nodes.new("ShaderNodeNormalMap")
+            mat.node_tree.links.new(tex.outputs[0], normal.inputs["Color"])
+            mat.node_tree.links.new(normal.outputs[0], shader.inputs["Normal"])
+            continue
         mix = nodes.new("ShaderNodeMixRGB")
         mix.blend_type = "MULTIPLY"
         mix.inputs[0].default_value = 1
@@ -115,6 +341,45 @@ def material(part, index):
         mat.node_tree.links.new(tex.outputs[0], mix.inputs[2])
         mat.node_tree.links.new(mix.outputs[0], shader.inputs["Base Color"])
     return mat
+
+
+def animate(obj, samples, camera=False):
+    if not samples:
+        return
+    if len(samples) > 120:
+        raise ValueError("animation limit")
+    scene.frame_start = 1
+    scene.frame_end = len(samples)
+    scene.render.fps = min(120, max(1, int(job.get("fps", 24))))
+    obj.rotation_mode = "QUATERNION"
+    if not camera and any("v" in sample for sample in samples):
+        obj.shape_key_add(name="Basis")
+    for frame, sample in enumerate(samples, 1):
+        m = sample["matrix"]
+        obj.matrix_world = axis @ Matrix([m[i:i+4] for i in range(0, 16, 4)]).transposed()
+        for prop in ("location", "rotation_quaternion", "scale"):
+            obj.keyframe_insert(data_path=prop, frame=frame)
+        if camera:
+            data = obj.data
+            if sample["ortho"]:
+                data.ortho_scale = 2 / sample["x"]
+                data.keyframe_insert(data_path="ortho_scale", frame=frame)
+            else:
+                data.lens = data.sensor_width * sample["x"] / 2
+                data.keyframe_insert(data_path="lens", frame=frame)
+            data.shift_x = sample["sx"]/2
+            data.shift_y = sample["sy"]*scene.render.resolution_y/(2*scene.render.resolution_x)
+            for prop in ("shift_x", "shift_y"):
+                data.keyframe_insert(data_path=prop, frame=frame)
+        elif "v" in sample:
+            key = obj.shape_key_add(name=f"Pose {frame}", from_mix=False)
+            if len(sample["v"]) != len(key.data):
+                raise ValueError("changing topology")
+            for point, co in zip(key.data, sample["v"]):
+                point.co = co
+            for offset, weight in ((-1, 0), (0, 1), (1, 0)):
+                key.value = weight
+                key.keyframe_insert(data_path="value", frame=frame+offset)
 
 
 def render():
@@ -137,10 +402,12 @@ def render():
     else:
         data.lens = data.sensor_width * cam["x"] / 2
     data.shift_x, data.shift_y = cam["sx"]/2, cam["sy"]*h/(2*w)
+    animate(scene.camera, cam.get("frames"), camera=True)
     for i, part in enumerate(job["meshes"]):
         obj = geometry(part)
         mesh = obj.data
         mesh.materials.append(material(part, i))
+        animate(obj, part.get("frames"))
         if part.get("uv"):
             layer = mesh.uv_layers.new()
             for loop in mesh.loops:
@@ -155,21 +422,33 @@ def render():
         obj.location = axis @ Vector(light["position"])
         obj.rotation_euler = (axis.to_3x3() @ Vector(light["direction"])).to_track_quat("-Z", "Y").to_euler()
     if op in ("blend", "live"):
+        scene.frame_set(1)
         bpy.ops.wm.save_as_mainfile(filepath=str(root / "scene.blend"))
         return
     r.engine = "CYCLES" if op == "cycles" else "BLENDER_EEVEE_NEXT"
     samples = max(1, min(1024, int(job["samples"])))
-    if op == "cycles":
+    if op in ("cycles", "exr"):
+        configure_cycles()
         scene.cycles.samples = samples
         scene.cycles.max_bounces = max(1, min(32, int(job["bounces"])))
-        scene.cycles.use_denoising = False
+
     elif hasattr(scene, "eevee"):
         scene.eevee.taa_render_samples = samples
     r.filepath = str(root / "frame.png")
+    if op == "exr":
+        layer = scene.view_layers[0]
+        for key in ("z", "normal", "position", "vector", "uv", "diffuse_color", "diffuse_direct",
+                    "glossy_direct", "transmission_direct", "emit", "ambient_occlusion",
+                    "cryptomatte_object", "cryptomatte_material"):
+            if hasattr(layer, "use_pass_" + key):
+                setattr(layer, "use_pass_" + key, True)
+        r.image_settings.file_format = "OPEN_EXR_MULTILAYER"
+        r.image_settings.color_depth = "32"
+        r.filepath = str(root / "frame.exr")
     bpy.ops.render.render(write_still=True)
 
 
-if op in ("cycles", "eevee", "blend", "live"):
+if op in ("cycles", "eevee", "blend", "live", "exr"):
     render()
 else:
     (root / "result.json").write_text(json.dumps(edit()))

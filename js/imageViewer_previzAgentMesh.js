@@ -10,6 +10,7 @@
 // same one the Mesh menu takes. Distances are in scene units.
 
 import * as S from "./imageViewer_scene3d.js";
+import { evaluateStack } from "./imageViewer_blenderTools.js";
 import * as MD from "./imageViewer_meshData.js";
 import * as MX from "./imageViewer_meshModel.js";
 
@@ -76,6 +77,11 @@ export const PrevizAgentMeshMixin = {
     async _asa_mesh_edit(scene, a) {
         const it = this._asaMesh(scene, a.item);
         const op = String(a.op || "");
+        if (op === "blender_stack" || ["cloth", "soft", "rigid", "ao", "normal", "unwrap", "inflate", "remesh", "smooth"].includes(op)) {
+            if (op === "blender_stack") await evaluateStack(this, it, a.stack || []);
+            else await this.previzBlenderMesh(it, op, { agent: true });
+            return this._asaMeshInfo(it);
+        }
         if (!MESH_EDIT_OPS.includes(op)) throw new Error(`op is one of ${MESH_EDIT_OPS.join(", ")}`);
         const mode = ["vertex", "edge", "face"].includes(a.mode) ? a.mode : OP_MODE[op];
         const work = MD.unpack(it.mesh);
@@ -124,6 +130,7 @@ export const PrevizAgentMeshMixin = {
         if (!packed) throw new Error("the moved mesh could not be kept");
         this.previzSnapshot(`move ${it.name}'s vertices`);
         it.mesh = packed;
+        delete it.blenderCache; delete it.blenderStack;
         await this.previzChanged({ reload: true });
         return { op: "move", moved: w.size, mesh: this._asaMeshInfo(it) };
     },

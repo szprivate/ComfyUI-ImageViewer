@@ -183,6 +183,8 @@ export function renderSettings(scene) {
         helpers: !!raw.helpers,
         addNode: raw.addNode !== false,
         renderer: pick(raw.renderer, RENDERERS, d.renderer),
+        device: raw.device === "auto" ? "auto" : "cpu",
+        denoise: !!raw.denoise,
         samples: int(raw.samples, 1, 16384, d.samples),
         bounces: int(raw.bounces, 1, 32, d.bounces),
     };
@@ -1905,6 +1907,13 @@ export function parseScene(raw) {
                 ? raw.color : DEFAULT_COLOR;
         } else if (isMesh) {
             item.mesh = cleanMesh(raw.mesh);
+            const stack = raw.blenderStack;
+            if (stack && cleanMesh(stack.base) && Array.isArray(stack.stack) && stack.stack.length <= 16)
+                item.blenderStack = { base: cleanMesh(stack.base), uv: cleanUv(stack.uv), stack: stack.stack };
+            const cache = raw.blenderCache;
+            if (Array.isArray(cache) && cache.length && cache.length <= 120 &&
+                cache.every(f => Array.isArray(f) && f.length === item.mesh.v.length && f.every(Number.isFinite)))
+                item.blenderCache = cache;
             item.smooth = raw.smooth === true;
             // Drawn subdivided (the cage is what is kept and edited) and with a UV projection.
             if (cleanSubdiv(raw.subdiv)) item.subdiv = cleanSubdiv(raw.subdiv);

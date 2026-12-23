@@ -146,7 +146,8 @@ export const View3DMeshEditMixin = {
             color: new THREE.Color(item.color || "#9a9a9a"), roughness: 0.85, metalness: 0,
             // An open mesh (a plane, a box with a face taken out) is looked into from behind as often as not.
             side: THREE.DoubleSide,
-            map: uv?.checker ? this._meCheckerTexture() : uv?.bake
+            normalMap: uv?.normal && uv.bake && !uv.checker ? new THREE.TextureLoader().load(uv.bake, () => this.requestRender()) : null,
+            map: uv?.checker ? this._meCheckerTexture() : uv?.bake && !uv.normal
                 ? new THREE.TextureLoader().load(uv.bake, () => this.requestRender()) : null,
         });
         const mesh = new THREE.Mesh(geometry, material);
@@ -169,6 +170,19 @@ export const View3DMeshEditMixin = {
     },
 
     /** True when the item's mesh or shading is not what is drawn any more. */
+    _meshSimulation(entry, item, frame) {
+        const cache = item.blenderCache;
+        const vertices = cache && !item.subdiv && this.meshEditing() !== item.id
+            ? cache[Math.min(cache.length - 1, Math.max(0, Math.round(frame)))] : null;
+        if ((entry.simVertices || null) === (vertices || null)) return;
+        const mesh = entry.editMesh;
+        if (vertices && vertices.length !== item.mesh.v.length) return;
+        const old = mesh.geometry;
+        mesh.geometry = this._meshItemGeometry(vertices ? { ...item, mesh: { ...item.mesh, v: vertices } } : item);
+        old.dispose();
+        entry.simVertices = vertices;
+    },
+
     _meshStale(entry, item) {
         return entry.meshRef !== item.mesh || entry.smooth !== !!item.smooth || entry.meshLook !== this._meshLookKey(item);
     },

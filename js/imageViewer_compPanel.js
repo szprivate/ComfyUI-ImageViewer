@@ -21,7 +21,7 @@ import { canvasContext, notice, openExportDialog, openFilePicker, openSaveAsDial
 import { uploadPicture } from "./imageViewer_atlasDrops.js";
 import { addRecentDoc } from "./imageViewer_recentDocs.js";
 import * as C from "./imageViewer_compModel.js";
-import { COMP_SUFFIX, addLayer, isCompPath, makeNode, sourceName } from "./imageViewer_compModel.js";
+import { COMP_SUFFIX, addNode, addLayer, isCompPath, makeNode, sourceName } from "./imageViewer_compModel.js";
 import { decodeDeep } from "./imageViewer_compDeep.js";
 import { cameraKeys, sceneCameraSamples, sceneCameras } from "./imageViewer_compCamImport.js";
 import { showInstallLog } from "./imageViewer_installLog.js";
@@ -202,7 +202,7 @@ export const CompPanelMixin = {
      * sequence: its format is the file's size, rate and length, and the file is a
      * Read merged over the Background. Saved, then opened in a Comp tab.
      */
-    async compEditMedia(item) {
+    async compEditMedia(item, passes = {}) {
         const [file] = await this.compPathsOf([item]);
         if (!file) { notice("error", "Cannot edit in Comp", "The file was not found on the server."); return null; }
         let info = {};
@@ -228,6 +228,10 @@ export const CompPanelMixin = {
             if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
             const comp = data.comp;
             addLayer(comp, makeNode(comp, "read", { file }));
+            Object.entries(passes).forEach(([name, path], i) => {
+                addNode(comp, makeNode(comp, "read", { name, file: path, colorspace: "linear",
+                    x: 370 + 170 * (i % 4), y: 130 + Math.floor(i / 4) * 100 }));
+            });
             await this._cpSave(data.path, comp);
             this._cpShowDoc(data.path, comp);
             return data.path;

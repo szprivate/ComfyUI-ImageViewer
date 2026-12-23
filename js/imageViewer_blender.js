@@ -33,7 +33,7 @@ function texture(view, map) {
     return canvas.toDataURL().split(",")[1];
 }
 
-export function snapshot(view, cam, width, height) {
+export function snapshot(view, cam, width, height, skipMaps = false) {
     const { Vector3, Matrix4 } = view.libs.THREE;
     view.scene.updateMatrixWorld(true);
     cam.updateWorldMatrix(true, false);
@@ -50,8 +50,10 @@ export function snapshot(view, cam, width, height) {
             const m = Array.isArray(obj.material) ? obj.material[group.materialIndex] : obj.material;
             if (!m?.visible) continue;
             const material = { color: m.color.toArray(), roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0,
+                transmission: m.transmission || 0, clearcoat: m.clearcoat || 0, sheen: m.sheen || 0,
                 opacity: m.opacity, emission: m.emissive?.clone().multiplyScalar(m.emissiveIntensity ?? 1).toArray() || [0,0,0],
-                map: texture(view, m.map) };
+                normalMap: skipMaps ? null : texture(view, m.normalMap),
+                map: skipMaps ? null : texture(view, m.map) };
             const v = [], f = [], coords = [], normals = [], ids = new Map();
             const end = Math.min(group.start + group.count, g.drawRange.start + g.drawRange.count, g.index?.count ?? position.count);
             for (let i = Math.max(group.start, g.drawRange.start); i + 2 < end; i += 3) {
@@ -77,7 +79,7 @@ export function snapshot(view, cam, width, height) {
                     obj.getMatrixAt(i, instance);
                     world.multiply(instance);
                 }
-                meshes.push({ name: obj.name || obj.parent?.name || "Mesh", matrix: world.toArray(), v, f,
+                meshes.push({ key: obj.uuid + "/" + i + "/" + group.start, name: obj.name || obj.parent?.name || "Mesh", matrix: world.toArray(), v, f,
                     uv: coords, normals, material });
             }
         }
@@ -95,11 +97,45 @@ export function snapshot(view, cam, width, height) {
         ? view.scene.background.toArray() : [0.2,0.2,0.2], transparent: view._rendering?.opts.background === "transparent" };
 }
 
+export function animation(view, width, height) {
+    const current = view.sceneFrame, count = view.scene3d.length;
+    if (!(count > 0 && count <= 120)) throw new Error("Export 1–120 frames at a time.");
+    let shot;
+    try {
+        for (let frame = 0; frame < count; frame++) {
+            view.applyFrame(frame);
+            const sample = snapshot(view, view.activeCameraObject(), width, height, !!shot);
+            if (!shot) {
+                shot = sample;
+                shot.fps = view.scene3d.fps;
+                shot.camera.frames = [];
+                if (shot.meshes.reduce((n, m) => n + m.v.length, 0) * count > 1000000)
+                    throw new Error("Reduce the frame count or geometry for animated export.");
+                for (const mesh of shot.meshes) mesh.frames = [];
+            }
+            if (sample.meshes.length !== shot.meshes.length) throw new Error("Animated export needs stable visibility.");
+            const { frames, ...cam } = sample.camera;
+            shot.camera.frames.push(cam);
+            sample.meshes.forEach((mesh, i) => {
+                const base = shot.meshes[i];
+                if (base.key !== mesh.key || base.v.length !== mesh.v.length || JSON.stringify(base.f) !== JSON.stringify(mesh.f))
+                    throw new Error("Animated export needs stable mesh topology.");
+                const pose = { matrix: mesh.matrix };
+                if (mesh.v.some((v, j) => v.some((x, k) => x !== base.v[j][k]))) pose.v = mesh.v;
+                base.frames.push(pose);
+            });
+        }
+        return shot;
+    } finally { view.applyFrame(current); }
+}
+
 export async function sendScene(view, op) {
     try {
         const cam = view.activeCameraObject();
         const width = view.canvas.width, height = view.canvas.height;
-        const result = await blenderJob({ op, ...snapshot(view, cam, width, height) });
+        const result = await blenderJob(op === "animation"
+            ? { op: "blend", ...animation(view, width, height) }
+            : { op, ...snapshot(view, cam, width, height) });
         if (op === "live") {
             notice("info", "Snapshot sent", "Run scripts/blender_live.py in Blender on the ComfyUI host to receive updates.");
             return;
@@ -116,7 +152,7 @@ export async function blenderFrame(view, frame, width, height, settings) {
     // Prepare the same camera gate, animation and native fallback as the viewport.
     const fallback = view.renderFrame(frame, width, height);
     try {
-        const result = await blenderJob({ op: settings.renderer, samples: settings.samples, bounces: settings.bounces,
+        const result = await blenderJob({ op: settings.renderer, device: settings.device, denoise: settings.denoise, samples: settings.samples, bounces: settings.bounces,
             ...snapshot(view, view._rendering.cam, width, height) });
         const blob = await result.blob();
         return await new Promise((resolve, reject) => {

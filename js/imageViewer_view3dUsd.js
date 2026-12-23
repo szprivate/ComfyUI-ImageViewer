@@ -14,6 +14,7 @@
 //
 // The arithmetic is imageViewer_usdData.js.
 
+import * as MD from "./imageViewer_meshData.js";
 import { editsKey, hiddenByOvers, isUnloaded, isUsdSrc, usdEdits } from "./imageViewer_usdData.js";
 
 /** Kinds whose geometry only the page has. */
@@ -192,6 +193,19 @@ export const View3DUsdMixin = {
                 else if (mat && mat.color) mesh.color = `#${mat.color.getHexString()}`;
                 if (g.index) mesh.indices = b64(Uint32Array.from(g.index.array));
                 if (n.isInstancedMesh) mesh.instances = b64(n.instanceMatrix.array.slice(0, n.count * 16));
+                if (n === e.editMesh && e.item.blenderCache && !e.item.subdiv) {
+                    const order = MD.meshTriangles(MD.unpack(e.item.mesh)).tris.flat();
+                    if (order.length === pos.count) {
+                        mesh.pointSamples = e.item.blenderCache.map(frame => {
+                            const points = new Float32Array(order.length * 3);
+                            order.forEach((j, i) => {
+                                for (let k = 0; k < 3; k++) points[3*i+k] = frame[3*j+k];
+                            });
+                            return b64(points);
+                        });
+                        delete mesh.normals;
+                    }
+                }
                 meshes.push(mesh);
             });
             if (total > MAX_VERTICES) { skipped.push(e.item.name); continue; }

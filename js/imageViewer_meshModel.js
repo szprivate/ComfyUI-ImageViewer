@@ -36,7 +36,7 @@ export function cleanUv(raw) {
         raw.corners.every(face => Array.isArray(face) && face.every(pair =>
             Array.isArray(pair) && pair.length === 2 && pair.every(Number.isFinite)))) {
         const bake = typeof raw.bake === "string" && raw.bake.startsWith("data:image/png;base64,") ? raw.bake : null;
-        return { type: "unwrap", corners: raw.corners, checker: !!raw.checker, bake };
+        return { type: "unwrap", corners: raw.corners, checker: !!raw.checker, bake, normal: !!raw.normal };
     }
     if (!raw || typeof raw !== "object" || !UV_TYPES.includes(raw.type) || raw.type === "none") return null;
     const s = Number(raw.scale);

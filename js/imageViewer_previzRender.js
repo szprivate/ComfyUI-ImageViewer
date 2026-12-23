@@ -202,6 +202,11 @@ export const PrevizRenderMixin = {
         const bounces = number(st.bounces, 1, 32);
         const ptWrap = el("span", "rd-inline");
         ptWrap.append(el("span", "rd-sub", "Samples"), samples, el("span", "rd-sub", "Bounces"), bounces);
+        const device = select([["cpu", "CPU"], ["auto", "GPU if available"]], st.device);
+        const denoise = check("Denoise", st.denoise);
+        const cyclesWrap = el("span", "rd-inline");
+        cyclesWrap.append(device, denoise.wrap);
+        const cyclesRow = row("Cycles", cyclesWrap);
         const grid = check("Grid", st.grid);
         const helpers = check("Camera frustums & helpers", st.helpers);
         const includeWrap = el("span", "rd-inline");
@@ -235,7 +240,7 @@ export const PrevizRenderMixin = {
             row("Scale", scale, outSize),
             section("Look"),
             row("Renderer", renderer),
-            ptRow,
+            ptRow, cyclesRow,
             shadingRow,
             row("Background", bgWrap),
             aaRow,
@@ -265,6 +270,7 @@ export const PrevizRenderMixin = {
             shading: shading.value, background: background.value, color: color.value,
             aa: Number(aa.value) || 1, grid: grid.box.checked, helpers: helpers.box.checked,
             addNode: addNode.box.checked,
+            device: device.value, denoise: denoise.box.checked,
             renderer: renderer.value, samples: Number(samples.value) || 256, bounces: Number(bounces.value) || 6,
         });
 
@@ -284,6 +290,7 @@ export const PrevizRenderMixin = {
             qualityRow.style.display = isVideo ? "" : "none";
             // A traced frame has its own look and needs no supersampling (each sample is jittered).
             const traced = s.renderer === "pathtraced" || blenderEngine(s.renderer);
+            cyclesRow.style.display = s.renderer === "cycles" ? "" : "none";
             ptRow.style.display = traced ? "" : "none";
             // Clay draws in the Clay look, so the Shading row has nothing to pick then.
             shadingRow.style.display = traced || s.renderer === "clay" ? "none" : "";
@@ -328,7 +335,7 @@ export const PrevizRenderMixin = {
         };
         for (const n of [name, format, quality, codec, camera, width, height, scale, start, end, fps,
                          shading, background, color, aa, useCam.box, grid.box, helpers.box, addNode.box,
-                         renderer, samples, bounces]) {
+                         renderer, samples, bounces, device, denoise.box]) {
             n.addEventListener("input", sync);
             n.addEventListener("change", () => { sync(); keep(); });
         }

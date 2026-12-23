@@ -70,7 +70,11 @@ export const View3DShadeMixin = {
         const mats = this._shadeMats || (this._shadeMats = new Map());
         let mat = mats.get(key);
         if (!mat) {
-            mat = new THREE.MeshStandardMaterial({
+            const physical = shade.transmission || shade.clearcoat || shade.sheen;
+            const Material = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+            mat = new Material({
+                ...(physical ? { transmission: shade.transmission || 0, clearcoat: shade.clearcoat || 0,
+                    sheen: shade.sheen || 0, sheenColor: new THREE.Color(shade.color) } : {}),
                 color: new THREE.Color(shade.color), roughness: shade.roughness, metalness: shade.metalness,
                 flatShading: flat, side });
             mat.name = "imageViewerShade";

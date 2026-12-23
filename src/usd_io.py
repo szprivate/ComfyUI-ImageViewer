@@ -698,6 +698,42 @@ def shade_rgb(color):
     return tuple(lin(int(color[i:i + 2], 16)) for i in (1, 3, 5))
 
 
+def _bind_texture(stage, mat, item, layer_dir):
+    """Use a portable, content-addressed PNG and the native primvars:st."""
+    import base64
+    import hashlib
+    from pxr import Sdf, UsdShade, Gf
+    uv = item["uv"]
+    raw = base64.b64decode(uv["bake"].split(",", 1)[1], validate=True)
+    if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return
+    relative = "assets/texture_" + hashlib.sha256(raw).hexdigest()[:24] + ".png"
+    path = os.path.join(layer_dir, relative)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if not os.path.exists(path):
+        with open(path, "xb") as out:
+            out.write(raw)
+    root = mat.GetPath()
+    st = UsdShade.Shader.Define(stage, root.AppendChild("Coordinates"))
+    st.CreateIdAttr("UsdPrimvarReader_float2")
+    st.CreateInput("varname", Sdf.ValueTypeNames.String).Set("st")
+    tex = UsdShade.Shader.Define(stage, root.AppendChild("Texture"))
+    tex.CreateIdAttr("UsdUVTexture")
+    tex.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(Sdf.AssetPath(relative))
+    tex.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set("raw")
+    tex.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(st.CreateOutput("result", Sdf.ValueTypeNames.Float2))
+    shader = UsdShade.Shader.Get(stage, root.AppendChild("Surface"))
+    if uv.get("normal"):
+        tex.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(Gf.Vec4f(2, 2, 2, 1))
+        tex.CreateInput("bias", Sdf.ValueTypeNames.Float4).Set(Gf.Vec4f(-1, -1, -1, 0))
+        target = shader.CreateInput("normal", Sdf.ValueTypeNames.Normal3f)
+    else:
+        color = shader.GetInput("diffuseColor").Get()
+        tex.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(Gf.Vec4f(*color, 1))
+        target = shader.GetInput("diffuseColor")
+    target.ConnectToSource(tex.CreateOutput("rgb", Sdf.ValueTypeNames.Float3))
+
+
 def _bind_shade(stage, root_path, prim, item, shade):
     """A UsdPreviewSurface under <root>/ViewerLooks, bound to the item's prim."""
     Gf, Sdf, _Usd, UsdGeom, _Vt = _pxr()
@@ -711,6 +747,9 @@ def _bind_shade(stage, root_path, prim, item, shade):
     shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*shade_rgb(shade["color"])))
     shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(float(shade["roughness"]))
     shader.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(float(shade["metalness"]))
+    coat = (item.get("shade") or {}).get("clearcoat")
+    if isinstance(coat, (float, int)):
+        shader.CreateInput("clearcoat", Sdf.ValueTypeNames.Float).Set(min(1., max(0., coat)))
     mat.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
     UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat, UsdShade.Tokens.strongerThanDescendants)
     return mat
@@ -763,6 +802,14 @@ def write_mesh(stage, path, mesh):
     m.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
     lo, hi = pts.min(axis=0), pts.max(axis=0)
     m.CreateExtentAttr(Vt.Vec3fArray([Gf.Vec3f(*map(float, lo)), Gf.Vec3f(*map(float, hi))]))
+    samples = mesh.get("pointSamples") or []
+    for frame, encoded in enumerate(samples[:120]):
+        positions = _array(encoded, np.float32, 3)
+        if positions is None or positions.shape != pts.shape or not np.isfinite(positions).all():
+            raise ValueError("invalid point sample")
+        m.GetPointsAttr().Set(Vt.Vec3fArray.FromNumpy(positions), frame)
+        bounds = np.array([positions.min(axis=0), positions.max(axis=0)])
+        m.GetExtentAttr().Set(Vt.Vec3fArray.FromNumpy(bounds), frame)
     nrm = _array(mesh.get("normals"), np.float32, 3)
     if nrm is not None and len(nrm) == len(pts):
         m.CreateNormalsAttr(Vt.Vec3fArray.FromNumpy(nrm))
@@ -1023,8 +1070,16 @@ def export_scene(scene, path, bake=True, payloads=None, geometry=None, item_json
         prim = xformable.GetPrim()
         prim.SetCustomDataByKey(f"{_CUSTOM_KEY}:item", json.dumps(item_json.get(item.get("id")) or item))
         shade = clean_shade(item.get("shade"))
+        original = item_json.get(item.get("id")) or item
+        uv = original.get("uv")
+        texture = (kind == "mesh" and not shade and isinstance(uv, dict)
+                   and str(uv.get("bake")).startswith("data:image/png;base64,"))
+        if texture:
+            shade = clean_shade({"color": original.get("color"), "roughness": .85})
         if shade and kind in SHADED_KINDS:
-            _bind_shade(stage, root.GetPath(), prim, item, shade)
+            mat = _bind_shade(stage, root.GetPath(), prim, original, shade)
+            if texture:
+                _bind_texture(stage, mat, original, layer_dir)
         if item.get("visible") is False:
             UsdGeom.Imageable(prim).CreateVisibilityAttr(UsdGeom.Tokens.invisible)
 

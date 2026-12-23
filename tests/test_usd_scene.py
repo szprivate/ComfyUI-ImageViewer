@@ -149,10 +149,16 @@ class UsdSceneTests(unittest.TestCase):
         item = dict(self.scene()["items"][-1], id="edit", name="Editable", kind="mesh",
                     uv={"type": "unwrap", "corners": [[[0, 0], [1, 0], [1, 1], [0, 1]]]},
                     mesh={"v": [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], "f": [4, 0, 1, 2, 3]})
-        self.us.save({"items": [item]}, path, geometry={"edit": {"meshes": [_quad()]}})
+        item["uv"]["bake"] = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+        quad = _quad()
+        quad["pointSamples"] = [quad["positions"], _b64(np.ones((4, 3)), np.float32)]
+        self.us.save({"items": [item]}, path, geometry={"edit": {"meshes": [quad]}})
         stage = Usd.Stage.Open(path)
         mesh = next(p for p in stage.Traverse() if p.IsA(UsdGeom.Mesh))
         self.assertEqual(len(mesh.GetAttribute("primvars:st").Get()), 4)
+        self.assertEqual(mesh.GetAttribute("points").GetTimeSamples(), [0., 1.])
+        texture = next(p for p in stage.Traverse() if p.GetName() == "Texture")
+        self.assertTrue(os.path.isfile(texture.GetAttribute("inputs:file").Get().resolvedPath))
         self.assertEqual(self.us.load(path)["items"][0]["uv"], item["uv"])
 
     def test_meshes_are_referenced_from_the_scene_not_written_into_it(self):

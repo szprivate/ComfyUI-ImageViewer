@@ -2129,6 +2129,7 @@ export class Model3DView {
         for (const item of this.scene3d.items || []) {
             const entry = this._entries.get(item.id);
             if (!entry) continue;
+            if (entry.editMesh && (item.blenderCache || entry.simVertices)) this._meshSimulation(entry, item, frame);
             // Set-driven keys add to the channels, and a model's blendshapes go on (imageViewer_rig3dExtras.js).
             const base = evaluateIn(this.scene3d, item, frame);
             const at = this._rigDriven ? this._rigDriven(item, base, frame, entry) : base;

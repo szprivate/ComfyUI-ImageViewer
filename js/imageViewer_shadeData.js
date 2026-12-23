@@ -37,6 +37,8 @@ export function cleanShade(raw) {
         color: /^#[0-9a-f]{6}$/.test(c) ? c : SHADE_DEFAULT.color,
         roughness: unit(raw.roughness, SHADE_DEFAULT.roughness),
         metalness: unit(raw.metalness, SHADE_DEFAULT.metalness),
+        ...Object.fromEntries(["transmission", "clearcoat", "sheen"].filter(k => unit(raw[k], 0) > 0)
+            .map(k => [k, unit(raw[k], 0)])),
     };
 }
 
@@ -76,5 +78,8 @@ export function setShade(item, patch) {
 /** A key for a shade (what the view shares one material by). */
 export function shadeKey(shade) {
     const s = cleanShade(shade);
-    return s ? `${s.color}|${s.roughness.toFixed(3)}|${s.metalness.toFixed(3)}` : "";
+    if (!s) return "";
+    const key = `${s.color}|${s.roughness.toFixed(3)}|${s.metalness.toFixed(3)}`;
+    return s.transmission || s.clearcoat || s.sheen
+        ? `${key}|${s.transmission || 0}|${s.clearcoat || 0}|${s.sheen || 0}` : key;
 }
