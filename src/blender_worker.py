@@ -2,12 +2,14 @@
 import base64
 import json
 import math
+import runpy
 import os
 from pathlib import Path
 import sys
 import bpy
 from mathutils import Matrix, Vector
 
+shader_api = runpy.run_path(str(Path(__file__).with_name("blender_shader.py")))
 root = Path(sys.argv[-1])
 job = json.loads((root / "job.json").read_text(encoding="utf8"))
 op = job["op"]
@@ -243,6 +245,9 @@ def configure_cycles():
 
 
 def edit():
+    if op == "solve":
+        solver = runpy.run_path(str(Path(__file__).with_name("blender_tracking.py")))
+        return solver["solve"](job, root)
     if op in ("asset", "assets", "sockets"):
         return assets()
     obj = geometry(job)
@@ -307,6 +312,8 @@ def material(part, index):
     m = part["material"]
     mat = bpy.data.materials.new("Surface")
     mat.use_nodes = True
+    if m.get("graph"):
+        return shader_api["build"](mat, m["graph"], root)
     nodes = mat.node_tree.nodes
     shader = nodes.get("Principled BSDF")
     for key, value in (("Base Color", [*m["color"], 1]), ("Roughness", m["roughness"]),
@@ -448,7 +455,11 @@ def render():
     bpy.ops.render.render(write_still=True)
 
 
-if op in ("cycles", "eevee", "blend", "live", "exr"):
+if op == "shader_catalog":
+    (root / "result.json").write_text(json.dumps(shader_api["catalog"](job.get("variants", []))))
+elif op == "shader_preview":
+    shader_api["preview"](job, root)
+elif op in ("cycles", "eevee", "blend", "live", "exr"):
     render()
 else:
     (root / "result.json").write_text(json.dumps(edit()))

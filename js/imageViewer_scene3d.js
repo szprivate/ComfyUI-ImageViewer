@@ -91,6 +91,7 @@ import { pruneConstraints, readConstraints, readWeightStatic, writeWeightStatic 
 import { readDrivers } from "./imageViewer_rigDrivers.js";
 import { readAim, readAimStatic, writeAimStatic } from "./imageViewer_cameraAim.js";
 import { readUsdFields } from "./imageViewer_usdData.js";
+import { validGraph } from "./imageViewer_shaderGraph.js";
 import { cleanShade, SHADED_KINDS } from "./imageViewer_shadeData.js";
 import { readCameraMask, readLensFields } from "./imageViewer_cameraLens.js";
 import { readCameraDisplay } from "./imageViewer_cameraGlyph.js";
@@ -1955,6 +1956,7 @@ export function parseScene(raw) {
         // A simple shader in place of its own materials (imageViewer_shadeData.js).
         const shade = SHADED_KINDS.includes(item.kind) ? cleanShade(raw.shade) : null;
         if (shade) item.shade = shade;
+        if (SHADED_KINDS.includes(item.kind) && validGraph(raw.blenderGraph)) item.blenderGraph = raw.blenderGraph;
 
         // Custom attributes (on controls) and blendshape weights (on models).
         if (raw.attrs && typeof raw.attrs === "object" && !Array.isArray(raw.attrs)) {

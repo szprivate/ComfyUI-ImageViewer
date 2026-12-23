@@ -384,7 +384,7 @@ export const PrevizRenderMixin = {
      * from the scene's saved ones). Returns { ok, frames, stopped, error,
      * message }. `onProgress(done, total)` is told as each frame goes up.
      */
-    async previzRender(settings = {}, { onProgress = null, frameFilter = null, label = "Shot rendered" } = {}) {
+    async previzRender(settings = {}, { workerCount = 0, onProgress = null, frameFilter = null, label = "Shot rendered" } = {}) {
         const scene = this.previzScene();
         if (!scene || this._previzRendering) return null;
         const st = { ...S.renderSettings(scene), ...settings };
@@ -409,12 +409,27 @@ export const PrevizRenderMixin = {
                 background: isVideo && st.background === "transparent" ? "viewer" : st.background,
                 color: st.color, grid: st.grid, helpers: st.helpers, aa: traced ? 1 : st.aa,
             })) throw new Error("the 3D view is not ready");
+            let batch = [];
             for (let f = start; f <= end; f++) {
                 if (this._previzRenderStop) { result.stopped = true; break; }
                 if (onProgress) onProgress(done, count);
                 // Films on image planes seeked to this frame first.
-                if (view.prepareVideoPlanes) { view.applyFrame(f); await view.prepareVideoPlanes(f); }
-                const drawn = blenderEngine(st.renderer) ? await blenderFrame(view, f, w, h, st) : traced
+                if (workerCount && !batch.length) {
+                    const pending = [];
+                    for (let k = 0; k < workerCount && f+k <= end; k++) {
+                        if (this._previzRenderStop) break;
+                        if (view.prepareVideoPlanes) { view.applyFrame(f+k); await view.prepareVideoPlanes(f+k); }
+                        // blenderFrame captures the scene synchronously before its first await.
+                        pending.push(blenderFrame(view, f+k, w, h, st, k)
+                            .catch(error => ({ error })));
+                    }
+                    batch = await Promise.all(pending);
+                    const failure = batch.find(frame => frame?.error);
+                    if (failure) throw failure.error;
+                    if (this._previzRenderStop) { result.stopped = true; break; }
+                }
+                if (!workerCount && view.prepareVideoPlanes) { view.applyFrame(f); await view.prepareVideoPlanes(f); }
+                const drawn = workerCount ? batch.shift() : blenderEngine(st.renderer) ? await blenderFrame(view, f, w, h, st) : traced
                     ? await view.renderFramePathTraced(f, w, h, {
                         samples: st.samples, bounces: st.bounces,
                         shouldStop: () => this._previzRenderStop,

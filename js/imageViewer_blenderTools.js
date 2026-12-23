@@ -1,4 +1,5 @@
 // Blender jobs return portable geometry. Keep the input cage separately for re-evaluation.
+import { editShader } from "./imageViewer_shaderEditor.js";
 import { blenderJob, snapshot } from "./imageViewer_blender.js";
 import * as MD from "./imageViewer_meshData.js";
 import * as S from "./imageViewer_scene3d.js";
@@ -179,12 +180,25 @@ export function blenderMenu(p, item) {
     const action = (label, run, mesh = false) => ({ label, disabled: mesh && item?.kind !== "mesh",
         run: async () => { try { await run(); } catch (e) { error(e); } } });
     return [
+        { label: "Shader nodes…", disabled: !["mesh", "model", "primitive"].includes(item?.kind), run: () => editShader(p, item) },
         action("Sculpt and paint…", () => brush(p, item), true),
         action("Project AI result from active view", () => project(p, item, true), true),
         action("Project beauty from active view", () => project(p, item, false), true),
         action("Modifier stack & scatter…", () => modifiers(p, item), true),
         action("Browse Blender library…", () => browse(p, item)),
         action("Receive from Blender as new item", () => insert(p, { op: "return" })),
+        action("Render shot on configured workers…", async () => {
+            const { count } = await request({ op: "workers" });
+            if (!count) throw new Error("Configure IMAGEVIEWER_BLENDER_WORKERS on the server first.");
+            const settings = S.renderSettings(p.previzScene());
+            const engine = settings.renderer === "eevee" ? "eevee" : "cycles";
+            const { box, make, button } = dialog(p, "Distributed rendering");
+            make(box, "p", `Send visible scene geometry, textures, lights and camera for the render range to ${count} configured workers using ${engine}. Output uses the shot settings.`);
+            button(box, "Send and render", async () => {
+                box.close();
+                await p.previzRender({ renderer: engine }, { workerCount: count });
+            });
+        }),
         action("Cycles passes to Comp", async () => {
             const v = p._model3d, s = S.renderSettings(p.previzScene());
             const data = await request({ ...snapshot(v, v.activeCameraObject(), v.canvas.width, v.canvas.height),

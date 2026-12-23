@@ -5,6 +5,7 @@
 // a saved USD stage binds it as a UsdPreviewSurface (usd_io._bind_shade).
 
 import * as S from "./imageViewer_scene3d.js";
+import { editShader } from "./imageViewer_shaderEditor.js";
 import { SHADE_PRESETS, canShade, shadeOf, setShade } from "./imageViewer_shadeData.js";
 
 const pct = (v) => String(Math.round(v * 100) / 100);
@@ -38,6 +39,7 @@ export const PrevizShadeMixin = {
         if (!items.length) return [];
         const hit = items.map((it) => it.id);
         const sub = [
+            { label: "Blender shader nodes…", disabled: items.length !== 1, run: () => editShader(this, items[0]) },
             { label: items.some((it) => it.shade) ? "Simple shader (keep)" : "Simple shader",
               title: "A base colour, a roughness and a metalness in place of the item's own materials",
               run: () => this.previzSetShade(hit, {}) },
@@ -71,6 +73,10 @@ export const PrevizShadeMixin = {
             this.previzSetShade(ids(), v === "own" ? null : v === "custom" ? {} : { ...SHADE_PRESETS[v] });
         };
         row("Look").append(mode);
+        const nodes = Object.assign(doc.createElement("button"), { type: "button", className: "previz-btn",
+            textContent: item.blenderGraph ? "Edit nodes…" : "Shader nodes…" });
+        nodes.onclick = () => editShader(this, item);
+        row("Blender").append(nodes);
         ui.rows.set("shade:mode", { row: mode.parentElement, input: mode, kind: "shade", field: "mode" });
         if (!item.shade) return;
 

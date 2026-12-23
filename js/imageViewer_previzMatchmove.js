@@ -17,6 +17,7 @@ import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
 import * as D from "./imageViewer_matchmoveData.js";
 import * as MS from "./imageViewer_maskShape.js";
+import { blenderJob } from "./imageViewer_blender.js";
 import { openFilePicker, notice, canvasContext } from "./imageViewer_exportUI.js";
 import { openLensChart } from "./imageViewer_lensChart.js";
 import { createMmGuideInstance, createMmPlateInstance } from "./imageViewer_previzMatchmoveInstance.js";
@@ -1268,6 +1269,22 @@ export const PrevizMatchmoveMixin = {
         return mm.camera.focalKnown && fpx ? fpx : null;
     },
 
+    async matchmoveBlenderSolve() {
+        const st = this._mmCur(), mm = st.mm, plate = mm.plate;
+        if (!plate || D.pixelAspect(mm) !== 1) throw new Error("Blender solve needs a square-pixel plate.");
+        const { width, height } = plate, lens = this._mmLens(mm);
+        const tracks = mm.tracks.filter(t => t.on && t.group === "camera" && t.keys.length >= 2)
+            .map(t => ({ id: t.id, keys: t.keys.map(([f,x,y]) => [f,...D.lensPoint(x,y,"undistort",lens,width,height)]) }));
+        if (tracks.length < 8) throw new Error("Enable at least eight camera tracks.");
+        const before = JSON.stringify(mm);
+        const response = await blenderJob({ op: "solve", width, height, tracks, focal: this._mmFocalFor(mm),
+            refine: mm.settings.refine !== "off", tripod: mm.settings.mode === "tripod" });
+        const result = await response.json();
+        if (this._mmCur()?.mm !== mm || JSON.stringify(mm) !== before) throw new Error("Tracks changed during solve.");
+        this._mmEdit("Blender solve", m => { m.solve = result; m.objectSolves = {}; });
+        notice("info", "Blender camera solved", `${Object.keys(result.frames).length} frames · ${result.rms.toFixed(3)} px. Choose Build in the scene.`);
+    },
+
     async matchmoveSolve({ ask = true } = {}) {
         const st = this._mmCur();
         // AI depth chosen but not run yet: run it first (the solve takes its frames as key frames)
@@ -1585,6 +1602,8 @@ export const PrevizMatchmoveMixin = {
             { label: "New points on the thin frames", disabled: !(mm && mm.tracks.length), run: () => this.matchmoveFillThin().catch((e) => notice("error", "Tracking", e.message)) },
             { label: "Carry tracks on", disabled: !(mm && mm.tracks.length), run: () => this.matchmoveExtendTracks().catch((e) => notice("error", "Tracking", e.message)) },
             { label: "Solve the camera", disabled: !(mm && mm.tracks.length >= 8), run: () => this.matchmoveSolve().catch((e) => notice("error", "Solve", e.message)) },
+            { label: "Solve camera with Blender", disabled: !(mm?.plate && mm.tracks.length >= 8),
+              run: () => this.matchmoveBlenderSolve().catch(e => notice("error", "Blender solve", e.message)) },
             { label: "Build in the scene", disabled: !(mm && mm.solve), run: () => this.matchmoveBuild().catch((e) => notice("error", "Build", e.message)) },
             { label: "Lens into Comp", disabled: !(mm && mm.plate), run: () => this.matchmoveLensToComp("undistort").catch((e) => notice("error", "Comp", e.message)) },
             { label: "Lens chart, full screen…", title: "A checkerboard to film with the shot's lens; the lens step reads that film", run: () => this.matchmoveLensChart() },

@@ -1,0 +1,295 @@
+import { blenderJob } from "./imageViewer_blender.js";
+import { initialGraph, linkSockets, linearColor, displayColor, validGraph } from "./imageViewer_shaderGraph.js";
+import { notice } from "./imageViewer_notice.js";
+
+const css = `
+dialog {color:#e5e9ef;background:#1b1e23;border:1px solid #474c56;border-radius:10px;padding:0;
+ width:min(1220px,94vw);height:min(820px,91vh);font:13px system-ui;overflow:hidden}
+dialog[open]{display:grid;grid-template-rows:auto 1fr auto}
+dialog::backdrop{background:#0009}
+header,footer,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,footer{padding:12px;background:#252930}
+strong{margin-right:auto}button,select,input{font:inherit;background:#30353e;color:inherit;border:1px solid #505662;border-radius:5px;padding:5px 8px;min-width:0}
+button,select{cursor:pointer}button:hover{background:#424a59}button:disabled{opacity:.45}
+.primary{background:#eb8837;color:#15171a;font-weight:600}
+main{display:grid;grid-template-columns:minmax(0,1fr) 290px;min-height:0}
+.canvas{overflow:auto;background:radial-gradient(#393e46 1px,transparent 1px) 0 0/18px 18px}
+.board{width:3600px;height:2400px;position:relative;transform-origin:top left}
+svg{position:absolute;inset:0;pointer-events:none}
+article{position:absolute;width:213px;border-radius:8px;background:#2c3037;box-shadow:0 6px 16px #0005;border:1px solid #50555d}
+article.active{outline:2px solid #ed9748}
+h3{margin:0;padding:9px 10px;font-size:13px;cursor:move;touch-action:none;user-select:none;border-radius:7px 7px 0 0}
+.port{border:none;background:none;width:100%;display:flex;align-items:center;gap:8px;padding:5px 8px;text-align:left}
+.port.out{justify-content:flex-end}.chosen{background:#635132}
+i{border-radius:50%;width:10px;height:10px;display:inline-block;border:1px solid #181b20}
+aside{overflow:auto;padding:12px;background:#22262c}
+img.preview{width:100%;border-radius:6px;display:block;margin-bottom:8px}
+.row{margin:8px 0}.row>label{flex:1}
+input[type=number]{width:65px}input[type=color]{width:65px;height:28px;padding:1px}
+aside select,aside input[type=file]{max-width:100%}small{color:#bdc6d0}
+.status{flex:1;font-size:12px}h4{margin:16px 0 8px;font-size:14px}
+`;
+
+export async function editShader(p, item) {
+    const variants = new Map();
+    const variantKey = n => JSON.stringify([n.kind, n.settings]);
+    const schemaFor = n => variants.get(variantKey(n)) || catalog[n.kind];
+    async function loadVariants(nodes) {
+        const specs = nodes.filter(n => n.settings && !variants.has(variantKey(n)))
+            .map(({id,kind,settings}) => ({id,kind,settings}));
+        if (!specs.length) return;
+        const schemas = await (await blenderJob({ op: "shader_catalog", variants: specs })).json();
+        for (const spec of specs) variants.set(variantKey(spec), schemas[spec.id]);
+    }
+    let catalog;
+    try { catalog = await (await blenderJob({ op: "shader_catalog" })).json(); }
+    catch (e) { notice("error", "Shader editor unavailable", e.message); return; }
+    const graph = structuredClone(item.blenderGraph || initialGraph(item));
+    if (!validGraph(graph) || graph.nodes.some(n => !Object.hasOwn(catalog, n.kind))) {
+        notice("error", "Shader unavailable", "This Blender version lacks a node in the saved material."); return;
+    }
+    try { await loadVariants(graph.nodes); }
+    catch (e) { notice("error", "Shader settings unavailable", e.message); return; }
+    const doc = p.container.ownerDocument, host = doc.createElement("div");
+    doc.body.append(host);
+    const shadow = host.attachShadow({mode:"open"});
+    function add(parent, tag, text="", cls="") {
+        const el = doc.createElement(tag);
+        el.className = cls; el.textContent = text; parent.append(el); return el;
+    }
+    function button(parent, label, fn, cls) {
+        const b = add(parent,"button",label,cls);
+        b.onclick = async () => {
+            try { await fn(); } catch (e) { status.textContent = e.message; }
+        };
+        return b;
+    }
+    add(shadow,"style",css);
+    const box = add(shadow,"dialog"), head = add(box,"header");
+    add(head,"strong","Shader nodes · " + item.name);
+    const pick = add(head,"select");
+    const groups = new Map();
+    for (const [kind, schema] of Object.entries(catalog)) {
+        if (kind === "OutputMaterial") continue;
+        if (!groups.has(schema.group)) {
+            const group = add(pick,"optgroup"); group.label = schema.group; groups.set(schema.group,group);
+        }
+        add(groups.get(schema.group),"option",schema.label).value = kind;
+    }
+    const main = add(box,"main"), canvas = add(main,"div","","canvas"), board = add(canvas,"div","","board");
+    const aside = add(main,"aside"), preview = add(aside,"img","","preview");
+    const inspector = add(aside,"div"), foot = add(box,"footer"), status = add(foot,"div","","status");
+    let selected = graph.nodes[0], pending = null, zoom = 1, previewUrl = "", revision = 0;
+    const expanded = new Set(), history = [], redo = [];
+    function changed() {
+        revision++;
+        status.textContent = "Changes pending · Preview to check the material.";
+    }
+    function record() {
+        history.push(structuredClone(graph)); if (history.length > 25) history.shift();
+        redo.length = 0; changed();
+    }
+    function undo(from,to) {
+        if (!from.length) return;
+        to.push(structuredClone(graph)); Object.assign(graph,from.pop());
+        selected = graph.nodes[0]; pending = null; changed(); draw();
+    }
+    function select(node) {
+        selected = node;
+        for (const el of board.querySelectorAll("article")) el.classList.toggle("active", +el.dataset.id === node.id);
+        inspect();
+    }
+    function resetZoom(v) { zoom = Math.min(1.5, Math.max(.45,v)); board.style.transform = "scale("+zoom+")"; }
+    pick.value = "TexNoise";
+    button(head,"+ Add", () => {
+        if (graph.nodes.length >= 64) throw new Error("Limit of 64 nodes.");
+        record();
+        selected = { id: Math.max(...graph.nodes.map(n => n.id))+1, kind: pick.value,
+            x: Math.round(canvas.scrollLeft/zoom)+28, y: Math.round(canvas.scrollTop/zoom)+45+(graph.nodes.length-2)%5*54 };
+        graph.nodes.push(selected); draw();
+    });
+    button(head,"Undo",()=>undo(history,redo)); button(head,"Redo",()=>undo(redo,history));
+    button(head,"−",()=>resetZoom(zoom-.1)); button(head,"+",()=>resetZoom(zoom+.1));
+    button(head,"Cancel",()=>box.close());
+    const colors = {SHADER:"#82d599",RGBA:"#e8c358",VECTOR:"#9093ff",VALUE:"#b8c2ca",BOOLEAN:"#df92d6"};
+    const ports = new Map();
+    const idOf = (id,side,key) => JSON.stringify([id,side,key]);
+    function wires() {
+        const svg = board.querySelector("svg"); svg.replaceChildren();
+        const origin = board.getBoundingClientRect();
+        for (const [a,out,b,input] of graph.links) {
+            const start = ports.get(idOf(a,1,out)), end = ports.get(idOf(b,0,input));
+            if (!start || !end) continue;
+            const xy = dot => {
+                const r = dot.getBoundingClientRect();
+                return [(r.left-origin.left+r.width/2)/zoom,(r.top-origin.top+r.height/2)/zoom];
+            };
+            const [x,y] = xy(start), [u,v] = xy(end), d = Math.max(50,Math.abs(u-x)/2);
+            const path = doc.createElementNS(svg.namespaceURI,"path");
+            path.setAttribute("d",`M${x},${y} C${x+d},${y} ${u-d},${v} ${u},${v}`);
+            path.setAttribute("stroke",start.style.backgroundColor);
+            path.setAttribute("stroke-width","2.5"); path.setAttribute("fill","none"); svg.append(path);
+        }
+    }
+    function draw() {
+        board.replaceChildren(); ports.clear();
+        const svg = doc.createElementNS("http://www.w3.org/2000/svg","svg");
+        svg.setAttribute("width","3600"); svg.setAttribute("height","2400"); board.append(svg);
+        for (const n of graph.nodes) {
+            const schema = schemaFor(n), card = add(board,"article");
+            card.dataset.id = n.id;
+            const place = () => { card.style.left=n.x+"px"; card.style.top=n.y+"px"; };
+            place();
+            const bar = add(card,"h3",schema.label);
+            bar.style.background = ({Shader:"#38684c",Output:"#88453f",Texture:"#84552f",Color:"#796737",Vector:"#484e83"})[schema.group] || "#43546d";
+            bar.onpointerdown = e => {
+                select(n); bar.setPointerCapture(e.pointerId);
+                const x=n.x, y=n.y; let moved=false;
+                bar.onpointermove = ev => {
+                    if (!moved) { record(); moved=true; }
+                    n.x=Math.round(Math.max(0,Math.min(3370,x+(ev.clientX-e.clientX)/zoom)));
+                    n.y=Math.round(Math.max(0,Math.min(2000,y+(ev.clientY-e.clientY)/zoom)));
+                    place(); wires();
+                };
+                bar.onlostpointercapture=()=>bar.onpointermove=null;
+            };
+            function socket(s, side) {
+                const key=idOf(n.id,side,s.id);
+                const b=button(card,s.name,()=>{
+                    select(n);
+                    if (side) {
+                        pending=pending?.key===key ? null : {key,id:n.id,s};
+                        status.textContent=pending ? "Choose an input socket to connect." : "Link cancelled.";
+                    } else if (pending) {
+                        if ((pending.s.type==="SHADER") !== (s.type==="SHADER")) throw new Error("Choose compatible socket types.");
+                        const proposed={links:graph.links};
+                        linkSockets(proposed,pending.id,pending.s.id,n.id,s.id);
+                        record(); graph.links=proposed.links; pending=null;
+                    } else {
+                        const link=graph.links.findIndex(l=>l[2]===n.id && l[3]===s.id);
+                        if (link<0) return;
+                        record(); graph.links.splice(link,1);
+                    }
+                    draw();
+                },"port"+(side?" out":"")+(pending?.key===key?" chosen":""));
+                const dot=add(b,"i"); if (!side) b.prepend(dot);
+                dot.style.backgroundColor=colors[s.type]||"#aaa"; ports.set(key,dot);
+                b.title=s.id+" · "+s.type;
+            }
+            schema.outputs.forEach(s=>socket(s,1));
+            schema.inputs.forEach((s,i)=>{
+                if (i<6 || expanded.has(n.id) || graph.links.some(l=>l[2]===n.id && l[3]===s.id)) socket(s,0);
+            });
+            if (schema.inputs.length>6) button(card,expanded.has(n.id)?"Fewer inputs":"All inputs",()=>{
+                if (expanded.has(n.id)) expanded.delete(n.id); else expanded.add(n.id); draw();
+            },"port");
+        }
+        select(selected); wires();
+    }
+    function inspect() {
+        inspector.replaceChildren();
+        const n = selected, schema = schemaFor(n);
+        add(inspector,"h4",schema.label);
+        const row = label => { const r=add(inspector,"div","","row"); add(r,"label",label); return r; };
+        function field(label, value, type, save) {
+            const r=row(label);
+            function input(kind,v,fn) {
+                const el=add(r,"input"); el.type=kind;
+                if (kind==="checkbox") el.checked=v; else el.value=v;
+                if (kind==="number") el.step=type==="INT"?"1":"any";
+                el.onchange=()=>{
+                    if (!el.checkValidity()) return;
+                    record(); fn(kind==="checkbox"?el.checked:kind==="number"?Number(el.value):el.value);
+                };
+            }
+            if (type==="RGBA") {
+                input("color",displayColor(value),hex=>{ value=linearColor(hex); save(value); });
+            } else if (Array.isArray(value)) {
+                value.forEach((v,i)=>input("number",v,x=>{ value=value.slice(); value[i]=x; save(value); }));
+            } else input(type==="BOOLEAN"?"checkbox":"number",value,save);
+        }
+        for (const [key,setting] of Object.entries(schema.settings)) {
+            const el=add(row(key.replaceAll("_"," ")),"select");
+            for (const [id,label] of setting.choices) add(el,"option",label).value=id;
+            el.value=n.settings?.[key]??setting.value;
+            el.onchange=async()=>{
+                const next = {...n, settings:{...n.settings,[key]:el.value}};
+                const rev = revision;
+                el.disabled = true;
+                try {
+                    await loadVariants([next]);
+                    if (!box.open || rev !== revision) return;
+                    record(); n.settings=next.settings; pending=null;
+                    const {inputs,outputs}=schemaFor(n);
+                    graph.links=graph.links.filter(([a,out,b,input])=>
+                        (a!==n.id || outputs.some(s=>s.id===out)) && (b!==n.id || inputs.some(s=>s.id===input)));
+                } catch (e) { status.textContent=e.message; }
+                finally { if (box.open) draw(); }
+            };
+        }
+        if (n.kind==="Value" || n.kind==="RGB") {
+            const out=schema.outputs[0];
+            field(out.name,n.constant??out.value,out.type,x=>n.constant=x);
+        }
+        if (n.kind==="TexImage") {
+            const file=add(row(n.png?"Replace image":"Load image"),"input");
+            file.type="file"; file.accept="image/png,image/jpeg,image/webp";
+            file.onchange=async()=>{
+                if (!file.files[0]) return;
+                try {
+                    const image=await createImageBitmap(file.files[0]);
+                    const c=doc.createElement("canvas"), k=Math.min(1,4096/Math.max(image.width,image.height));
+                    c.width=image.width*k; c.height=image.height*k;
+                    c.getContext("2d").drawImage(image,0,0,c.width,c.height); image.close();
+                    record(); n.png=c.toDataURL().split(",")[1]; inspect();
+                } catch { status.textContent="The texture could not be decoded."; }
+            };
+            field("Non-color data",!!n.linear,"BOOLEAN",v=>n.linear=v);
+        }
+        if (n.kind==="ValToRGB") {
+            n.ramp??=[[0,[0,0,0,1]],[1,[1,1,1,1]]];
+            n.ramp.forEach((stop,i)=>{
+                field("Position "+(i+1),stop[0],"VALUE",x=>stop[0]=Math.max(0,Math.min(1,x)));
+                field("Color "+(i+1),stop[1],"RGBA",x=>stop[1]=x);
+                if (n.ramp.length>2) button(inspector,"Remove stop "+(i+1),()=>{record(); n.ramp.splice(i,1);inspect();});
+            });
+            if (n.ramp.length<32) button(inspector,"Add stop",()=>{record();n.ramp.push([.5,[.5,.5,.5,1]]);inspect();});
+        }
+        for (const s of schema.inputs) {
+            if (s.value===undefined || graph.links.some(l=>l[2]===n.id && l[3]===s.id)) continue;
+            field(s.name,n.values?.[s.id]??s.value,s.type,x=>(n.values??={})[s.id]=x);
+        }
+        if (n.kind!=="OutputMaterial") button(inspector,"Delete node",()=>{
+            record(); graph.nodes=graph.nodes.filter(v=>v!==n);
+            graph.links=graph.links.filter(l=>l[0]!==n.id && l[2]!==n.id);
+            pending=null; selected=graph.nodes[0]; draw();
+        });
+    }
+    function check() {
+        if (!graph.links.some(l=>l[2]===graph.nodes.find(n=>n.kind==="OutputMaterial").id))
+            throw new Error("Connect a shader to Material Output first.");
+        if (graph.nodes.some(n=>n.kind==="TexImage" && !n.png)) throw new Error("Load an image for each Image Texture node.");
+    }
+    const render=button(foot,"Preview in Cycles",async()=>{
+        check();
+        const rev=revision; render.disabled=true; status.textContent="Rendering preview…";
+        try {
+            const blob=await (await blenderJob({op:"shader_preview",graph})).blob();
+            if (!box.open) return;
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            preview.src=previewUrl=URL.createObjectURL(blob);
+            aside.scrollTop=0; status.textContent=revision===rev?"Cycles preview ready.":"Preview is out of date.";
+        } finally { render.disabled=false; }
+    });
+    async function commit(value) {
+        if (!p.previzScene()?.items.includes(item)) throw new Error("The item is no longer in this scene.");
+        p.previzSnapshot("Blender shader");
+        if (value) item.blenderGraph=value; else delete item.blenderGraph;
+        box.close(); await p.previzChanged({reload:true});
+    }
+    if (item.blenderGraph) button(foot,"Remove graph",()=>commit(null));
+    button(foot,"Apply shader",async()=>{ check(); await commit(graph); },"primary");
+    box.onclose=()=>{ if (previewUrl) URL.revokeObjectURL(previewUrl); host.remove(); };
+    status.textContent="Click an output, then an input. Click a linked input to disconnect. Drag headers to move nodes.";
+    box.showModal(); draw();
+}

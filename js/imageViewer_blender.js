@@ -43,13 +43,16 @@ export function snapshot(view, cam, width, height, skipMaps = false) {
     const meshes = [], lights = [];
     let count = 0;
     for (const obj of view._ptContent(cam)) {
+        let owner = obj;
+        while (owner && !owner.userData.imageViewerItemId) owner = owner.parent;
+        const graph = owner && view._entries?.get(owner.userData.imageViewerItemId)?.item?.blenderGraph;
         const g = obj.geometry, { position, uv, normal } = g.attributes;
         const groups = Array.isArray(obj.material) ? g.groups : [{ start: 0, count: g.index?.count ?? position.count }];
         if (obj.isSkinnedMesh) obj.skeleton.update();
         for (const group of groups) {
             const m = Array.isArray(obj.material) ? obj.material[group.materialIndex] : obj.material;
             if (!m?.visible) continue;
-            const material = { color: m.color.toArray(), roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0,
+            const material = { graph: graph || undefined, color: m.color.toArray(), roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0,
                 transmission: m.transmission || 0, clearcoat: m.clearcoat || 0, sheen: m.sheen || 0,
                 opacity: m.opacity, emission: m.emissive?.clone().multiplyScalar(m.emissiveIntensity ?? 1).toArray() || [0,0,0],
                 normalMap: skipMaps ? null : texture(view, m.normalMap),
@@ -148,11 +151,11 @@ export async function sendScene(view, op) {
     } catch (e) { notice("error", "Blender export failed", e.message); }
 }
 
-export async function blenderFrame(view, frame, width, height, settings) {
+export async function blenderFrame(view, frame, width, height, settings, worker) {
     // Prepare the same camera gate, animation and native fallback as the viewport.
     const fallback = view.renderFrame(frame, width, height);
     try {
-        const result = await blenderJob({ op: settings.renderer, device: settings.device, denoise: settings.denoise, samples: settings.samples, bounces: settings.bounces,
+        const result = await blenderJob({ op: settings.renderer, worker, device: settings.device, denoise: settings.denoise, samples: settings.samples, bounces: settings.bounces,
             ...snapshot(view, view._rendering.cam, width, height) });
         const blob = await result.blob();
         return await new Promise((resolve, reject) => {
@@ -162,6 +165,7 @@ export async function blenderFrame(view, frame, width, height, settings) {
             reader.readAsDataURL(blob);
         });
     } catch (e) {
+        if (worker !== undefined) throw e;
         notice("warn", "Using native renderer", e.message);
         return fallback;
     }

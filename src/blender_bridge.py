@@ -17,7 +17,9 @@ OUTPUT = {"cycles": "frame.png", "eevee": "frame.png", "blend": "scene.blend",
 
 
 OUTPUT.update({op: "result.json" for op in (
-    "stack", "sockets", "assets", "asset", "return", "normal", "diffuse", "cloth", "soft", "rigid")})
+    "solve", "stack", "sockets", "assets", "asset", "return", "normal", "diffuse", "cloth", "soft", "rigid")})
+OUTPUT["shader_catalog"] = "result.json"
+OUTPUT["shader_preview"] = "frame.png"
 OUTPUT["exr"] = "frame.exr"
 SESSION = None
 IDLE = None
@@ -137,6 +139,30 @@ def comp_file(data):
     return {"path": files.pop("Combined", str(path)), "passes": files, "multilayer": str(path)}
 
 
+def workers():
+    """Only admins choose destinations. Clients may select a configured slot."""
+    return [s.strip().rstrip("/") for s in os.getenv("IMAGEVIEWER_BLENDER_WORKERS", "").split(",")
+            if s.strip().startswith(("http://", "https://"))][:8]
+
+
+async def remote_frame(job):
+    import aiohttp
+    targets = workers()
+    slot = job.pop("worker")
+    if type(slot) is not int or not 0 <= slot < len(targets) or job["op"] not in ("cycles", "eevee"):
+        raise ValueError("Invalid render slot")
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=610)) as client:
+            async with client.post(targets[slot] + "/imageviewer/blender", json=job, allow_redirects=False) as res:
+                if res.status == 200 and res.content_type == "image/png":
+                    data = await res.read()
+                    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                        return data
+    except (aiohttp.ClientError, asyncio.TimeoutError):
+        pass
+    raise RuntimeError(f"Render worker {slot+1} unavailable")
+
+
 async def handle(request):
     from aiohttp import web
     if request.method == "GET":
@@ -152,6 +178,10 @@ async def handle(request):
                 raise RuntimeError("Blender busy")
             stop()
             return web.json_response({})
+        if job.get("op") == "workers":
+            return web.json_response({"count": len(workers())})
+        if "worker" in job:
+            return web.Response(body=await remote_frame(job), content_type="image/png")
         data = await run(job)
         if job["op"] == "exr" and job.get("comp"):
             return web.json_response(await asyncio.to_thread(comp_file, data))
