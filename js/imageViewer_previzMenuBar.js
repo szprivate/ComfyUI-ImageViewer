@@ -8,6 +8,7 @@
 // menus in here (hooks.buildMenuBar). Every menu is built when it opens, from
 // the same entry lists the old buttons used, so what is enabled is always
 // what is true now. Once one menu is open, moving onto another opens that one.
+import { sendScene } from "./imageViewer_blender.js";
 import { rigMenuOf } from "./imageViewer_previzRig.js";
 import * as S from "./imageViewer_scene3d.js";
 import { viewerActionKeyLabel } from "./imageViewer_keymap.js";
@@ -138,6 +139,8 @@ export const PrevizMenuBarMixin = {
               run: () => this.previzSaveScene() },
             { label: "Save scene as new version…", cmd: "PrevizSaveSceneVersion",
               run: () => this.previzSaveScene(true) },
+            { label: "Export current frame as .blend…", run: () => sendScene(this._model3d, "blend") },
+            { label: "Send current frame to Blender Live", run: () => sendScene(this._model3d, "live") },
             { label: "Save scene as…", cmd: "PrevizSaveScene", run: () => this.previzSaveSceneFile() },
             "-",
             ...(exports.length ? [{ label: "Export character", sub: exports }, "-"] : []),

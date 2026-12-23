@@ -3922,6 +3922,10 @@ try:
         _safe_add("GET", "/api/imageviewer/scene_ref", _imageviewer_scene_ref)
         _safe_add("POST", "/imageviewer/scene", _imageviewer_scene_save)
         _safe_add("POST", "/api/imageviewer/scene", _imageviewer_scene_save)
+        from . import blender_bridge
+        for path in ("/imageviewer/blender", "/api/imageviewer/blender"):
+            for method in ("GET", "POST"):
+                _add(method, path, blender_bridge.handle)
         _safe_add("POST", "/imageviewer/previz_frame", _imageviewer_previz_frame)
         _safe_add("POST", "/api/imageviewer/previz_frame", _imageviewer_previz_frame)
         _safe_add("POST", "/imageviewer/previz_encode", _imageviewer_previz_encode)

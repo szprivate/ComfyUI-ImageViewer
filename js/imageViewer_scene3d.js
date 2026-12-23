@@ -118,7 +118,7 @@ export function cameraResolution(item) {
 // camera being looked through, else the first one"; `end` null is the last
 // frame of the shot; `fps` null is the shot's own rate.
 export const RENDER_FORMATS = ["mp4", "mov", "webm", "png"];
-export const RENDERERS = ["raster", "clay", "pathtraced"];
+export const RENDERERS = ["raster", "clay", "pathtraced", "cycles", "eevee"];
 
 /**
  * How a render draws with these settings: the shading the frames use, and whether they are
@@ -128,6 +128,7 @@ export const RENDERERS = ["raster", "clay", "pathtraced"];
  */
 export function renderLook(s) {
     const r = s && s.renderer;
+    if (r === "cycles" || r === "eevee") return { traced: false, shading: "original" };
     if (r === "pathtraced") return { traced: true, shading: "original" };
     if (r === "clay") return { traced: false, shading: s.shading === "clay_wire" ? "clay_wire" : "clay" };
     return { traced: false, shading: (s && s.shading) || "original" };

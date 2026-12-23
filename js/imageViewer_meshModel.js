@@ -32,6 +32,12 @@ export function cleanSubdiv(v) {
 
 /** An item's UV projection: {type, axis, scale, checker}, or null for none. */
 export function cleanUv(raw) {
+    if (raw?.type === "unwrap" && Array.isArray(raw.corners) && raw.corners.length &&
+        raw.corners.every(face => Array.isArray(face) && face.every(pair =>
+            Array.isArray(pair) && pair.length === 2 && pair.every(Number.isFinite)))) {
+        const bake = typeof raw.bake === "string" && raw.bake.startsWith("data:image/png;base64,") ? raw.bake : null;
+        return { type: "unwrap", corners: raw.corners, checker: !!raw.checker, bake };
+    }
     if (!raw || typeof raw !== "object" || !UV_TYPES.includes(raw.type) || raw.type === "none") return null;
     const s = Number(raw.scale);
     return {
@@ -460,6 +466,14 @@ export function projectUVs(mesh, tris, uv) {
     const n = tris.tris.length;
     const out = new Float32Array(n * 6);
     if (!o) return out;
+    if (o.type === "unwrap") {
+        for (let i = 0; i < n; i++) {
+            const fi = tris.triFace[i], face = mesh.f[fi], coords = o.corners[fi];
+            if (coords?.length !== face.length) continue;
+            tris.tris[i].forEach((id, k) => out.set(coords[face.indexOf(id)], i * 6 + k * 2));
+        }
+        return out;
+    }
     const ax = AXES.indexOf(o.axis);
     const [u0, v0] = ax === 0 ? [2, 1] : ax === 1 ? [0, 2] : [0, 1];
     const s = 1 / o.scale;

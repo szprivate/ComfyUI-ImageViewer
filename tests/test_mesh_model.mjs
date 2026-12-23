@@ -99,3 +99,15 @@ test("UV projections and the options an item keeps", () => {
     assert.equal(X.cleanSubdiv(9), X.MAX_SUBDIV);
     assert.equal(X.cleanSubdiv("x"), 0);
 });
+
+test("unwrapped face corners survive triangulation and preserve seams", () => {
+    const mesh = box(), tris = M.meshTriangles(mesh);
+    const corners = mesh.f.map((face, i) => face.map((_, j) => [i / 8, j / 4]));
+    const uv = X.cleanUv({ type: "unwrap", corners });
+    const data = X.projectUVs(mesh, tris, uv);
+    tris.tris.forEach((tri, i) => tri.forEach((id, k) => {
+        const fi = tris.triFace[i], start = i * 6 + k * 2;
+        assert.deepEqual([...data.slice(start, start + 2)], corners[fi][mesh.f[fi].indexOf(id)]);
+    }));
+    assert.equal(X.cleanUv({ type: "unwrap", corners: [[[NaN, 0]]] }), null);
+});

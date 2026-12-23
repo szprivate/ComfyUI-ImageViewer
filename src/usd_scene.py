@@ -38,7 +38,7 @@ SCENE_EXTS = (".usda", ".usdc", ".usd")
 # Meshes the server converts itself (trimesh); the rest come from the page.
 CONVERTIBLE = {".glb", ".gltf", ".obj", ".ply", ".stl"}
 # Kinds whose geometry only the page has: it is built from their settings.
-BUILT_KINDS = ("terrain", "scatter", "depthmesh")
+BUILT_KINDS = ("terrain", "scatter", "depthmesh", "mesh")
 _VDIR = re.compile(r"^v\d{3,}$", re.I)
 
 

@@ -643,7 +643,7 @@ export const PrevizAgentSceneMixin = {
         if (a.shading) st.shading = cleanShading(a.shading, "original");
         for (const k of ["scale", "aa", "fps"]) if (Number(a[k]) > 0) st[k] = Number(a[k]);
         // "raster", "clay" (raster in the Clay look) or "pathtraced" (imageViewer_view3dPathTrace.js).
-        if (["raster", "clay", "pathtraced"].includes(a.renderer)) st.renderer = a.renderer;
+        if (S.RENDERERS.includes(a.renderer)) st.renderer = a.renderer;
         for (const k of ["samples", "bounces"]) if (Number(a[k]) > 0) st[k] = Math.round(Number(a[k]));
         if (a.add_node !== undefined) st.addNode = !!a.add_node;
         if (a.grid !== undefined) st.grid = !!a.grid;

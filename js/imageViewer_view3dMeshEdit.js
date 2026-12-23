@@ -146,7 +146,8 @@ export const View3DMeshEditMixin = {
             color: new THREE.Color(item.color || "#9a9a9a"), roughness: 0.85, metalness: 0,
             // An open mesh (a plane, a box with a face taken out) is looked into from behind as often as not.
             side: THREE.DoubleSide,
-            map: uv && uv.checker ? this._meCheckerTexture() : null,
+            map: uv?.checker ? this._meCheckerTexture() : uv?.bake
+                ? new THREE.TextureLoader().load(uv.bake, () => this.requestRender()) : null,
         });
         const mesh = new THREE.Mesh(geometry, material);
         mesh.name = "editmesh";
@@ -175,6 +176,8 @@ export const View3DMeshEditMixin = {
     /** Subdivision level and UVs as drawn; editing shows the cage (level 0), so that counts too. */
     _meshLookKey(item) {
         const cage = !!(this._me && this._me.id === item.id);
+        // Unwrap data is replaced as a unit. Avoid serializing a baked PNG on each frame.
+        if (item.uv?.type === "unwrap" && !item.subdiv) return item.uv;
         return JSON.stringify([cage ? 0 : MX.cleanSubdiv(item.subdiv), MX.cleanUv(item.uv)]);
     },
 

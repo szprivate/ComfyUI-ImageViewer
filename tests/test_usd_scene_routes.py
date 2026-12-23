@@ -109,6 +109,16 @@ class UsdSceneRoutes(unittest.TestCase):
              "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "tracks": {}},
         ]}
 
+    def test_optional_blender_routes(self):
+        from unittest.mock import patch
+        async def go(client):
+            status = await client.get("/imageviewer/blender")
+            self.assertEqual(await status.json(), {"available": False})
+            failed = await client.post("/api/imageviewer/blender", json={"op": "cycles"})
+            self.assertEqual(failed.status, 503)
+        with patch.object(sys.modules[self.pkg + ".blender_bridge"], "executable", return_value=None):
+            self.run_async(go)
+
     def test_failed_write_preserves_current_scene(self):
         from pathlib import Path
         previz = sys.modules[self.pkg + ".previz"]

@@ -8,7 +8,7 @@ test("a shot renders raster unless it says otherwise", () => {
     assert.equal(st.renderer, "raster");
     assert.equal(st.samples, RENDER_DEFAULTS.samples);
     assert.equal(st.bounces, RENDER_DEFAULTS.bounces);
-    assert.deepEqual(RENDERERS, ["raster", "pathtraced"]);
+    assert.deepEqual(RENDERERS, ["raster", "clay", "pathtraced", "cycles", "eevee"]);
 });
 
 test("path traced settings are kept and held in range", () => {
@@ -16,7 +16,7 @@ test("path traced settings are kept and held in range", () => {
     assert.equal(st.renderer, "pathtraced");
     assert.equal(st.samples, 512);
     assert.equal(st.bounces, 32);
-    const bad = renderSettings({ render: { renderer: "cycles", samples: -4, bounces: "x" } });
+    const bad = renderSettings({ render: { renderer: "invalid", samples: -4, bounces: "x" } });
     assert.equal(bad.renderer, "raster");
     assert.equal(bad.samples, 1);
     assert.equal(bad.bounces, RENDER_DEFAULTS.bounces);

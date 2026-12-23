@@ -144,6 +144,17 @@ class UsdSceneTests(unittest.TestCase):
         out = self.us.save(self.scene(), path, geometry=self.geometry())
         return path, out
 
+    def test_editable_mesh_uvs_are_native_and_reopen(self):
+        path = os.path.join(self.tmp, "editable.usda")
+        item = dict(self.scene()["items"][-1], id="edit", name="Editable", kind="mesh",
+                    uv={"type": "unwrap", "corners": [[[0, 0], [1, 0], [1, 1], [0, 1]]]},
+                    mesh={"v": [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], "f": [4, 0, 1, 2, 3]})
+        self.us.save({"items": [item]}, path, geometry={"edit": {"meshes": [_quad()]}})
+        stage = Usd.Stage.Open(path)
+        mesh = next(p for p in stage.Traverse() if p.IsA(UsdGeom.Mesh))
+        self.assertEqual(len(mesh.GetAttribute("primvars:st").Get()), 4)
+        self.assertEqual(self.us.load(path)["items"][0]["uv"], item["uv"])
+
     def test_meshes_are_referenced_from_the_scene_not_written_into_it(self):
         path, out = self.save()
         stage = Usd.Stage.Open(path, load=Usd.Stage.LoadNone)

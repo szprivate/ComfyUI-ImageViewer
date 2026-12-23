@@ -21,6 +21,7 @@
 //
 // The server fills the workflow in (POST /imageviewer/render3d_ai, render3d_ai.py), the page queues it as Paint's
 // Generate does (_paintQueue, with the sign-in) and waits for its outputs (_cpAiWaitNodes). One `this` with the panel.
+import { blenderEngine, blenderFrame } from "./imageViewer_blender.js";
 import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import * as S from "./imageViewer_scene3d.js";
@@ -950,7 +951,9 @@ export const PrevizRenderPanelMixin = {
             };
             begin({ shading: look, background: s.background, color: s.color, aa: traced ? 1 : preview ? 1 : s.aa });
             if (view.prepareVideoPlanes) { view.applyFrame(f); await view.prepareVideoPlanes(f); }
-            out.beauty = traced
+            out.beauty = blenderEngine(s.renderer)
+                ? await blenderFrame(view, f, RW, RH, { ...s, samples: preview ? Math.min(16, s.samples) : s.samples })
+                : traced
                 ? await view.renderFramePathTraced(f, RW, RH, {
                     samples: preview ? Math.min(s.samples || 16, 16) : s.samples, bounces: s.bounces, shouldStop: () => this._previzRenderStop,
                     onSample: (n, want) => { st.busy.text = `Path tracing frame ${f}${region ? " (region)" : ""}: sample ${n} of ${want}`; st.draw && st.draw(); },

@@ -11,6 +11,7 @@
 // after success. PNG keeps the stills,
 // numbered by their frame in the shot. The Image Viewer 3D Scene node reads back
 // whichever is there.
+import { blenderEngine, blenderFrame, checkBlender } from "./imageViewer_blender.js";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
@@ -194,7 +195,9 @@ export const PrevizRenderMixin = {
         const aa = select([[1, "Off"], [2, "2× supersampling"], [4, "4× supersampling"]], st.aa);
         // The second renderer: the scene's own materials and lights, path traced
         // in this browser (imageViewer_view3dPathTrace.js).
-        const renderer = select([["raster", "Raster (as the viewport draws it)"], ["clay", "Clay"], ["pathtraced", "Pathtracer"]], st.renderer);
+        const renderer = select([["raster", "Raster (as the viewport draws it)"], ["clay", "Clay"], ["pathtraced", "Pathtracer"],
+            ["cycles", "Blender Cycles"], ["eevee", "Blender EEVEE"]], st.renderer);
+        checkBlender(renderer);
         const samples = number(st.samples, 1, 16384);
         const bounces = number(st.bounces, 1, 32);
         const ptWrap = el("span", "rd-inline");
@@ -280,7 +283,7 @@ export const PrevizRenderMixin = {
             width.disabled = height.disabled = fromCam;
             qualityRow.style.display = isVideo ? "" : "none";
             // A traced frame has its own look and needs no supersampling (each sample is jittered).
-            const traced = s.renderer === "pathtraced";
+            const traced = s.renderer === "pathtraced" || blenderEngine(s.renderer);
             ptRow.style.display = traced ? "" : "none";
             // Clay draws in the Clay look, so the Shading row has nothing to pick then.
             shadingRow.style.display = traced || s.renderer === "clay" ? "none" : "";
@@ -312,7 +315,7 @@ export const PrevizRenderMixin = {
                 + ` · ${FORMATS.find(([v]) => v === s.format)[1]}`
                 + (s.format === "mov" ? ` (${MOV_CODECS.find(([v]) => v === s.codec)[1]})` : "")
                 + (isVideo ? ` · ${secs.toFixed(secs < 10 ? 2 : 1)} s at ${s.fps} fps` : "")
-                + (s.renderer === "pathtraced" ? ` · path traced, ${s.samples} samples`
+                + (blenderEngine(s.renderer) ? ` · Blender ${s.renderer}, ${s.samples} samples` : s.renderer === "pathtraced" ? ` · path traced, ${s.samples} samples`
                    : (s.renderer === "clay" ? " · clay" : "") + (s.aa > 1 ? ` · ${s.aa}× AA` : ""));
         };
         // Every change is kept on the scene at once (no undo step), so the panel's Render, the next
@@ -404,14 +407,14 @@ export const PrevizRenderMixin = {
                 if (onProgress) onProgress(done, count);
                 // Films on image planes seeked to this frame first.
                 if (view.prepareVideoPlanes) { view.applyFrame(f); await view.prepareVideoPlanes(f); }
-                const drawn = traced
+                const drawn = blenderEngine(st.renderer) ? await blenderFrame(view, f, w, h, st) : traced
                     ? await view.renderFramePathTraced(f, w, h, {
                         samples: st.samples, bounces: st.bounces,
                         shouldStop: () => this._previzRenderStop,
                         onSample: (n, want) => { if (onProgress) onProgress(done, count, n, want); },
                     })
                     : view.renderFrame(f, w, h);
-                if (this._previzRenderStop && traced) { result.stopped = true; break; }
+                if (this._previzRenderStop && (traced || blenderEngine(st.renderer))) { result.stopped = true; break; }
                 if (!drawn) throw new Error(traced ? "the path tracer produced no image" : "the renderer produced no image");
                 // A playblast writes its heads-up display over each frame (imageViewer_previzPlayblast.js).
                 const dataurl = frameFilter ? await frameFilter(drawn, f, { w, h, start, end, fps, cameraId }) : drawn;

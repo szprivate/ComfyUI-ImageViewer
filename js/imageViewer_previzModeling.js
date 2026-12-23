@@ -11,6 +11,7 @@ import * as MD from "./imageViewer_meshData.js";
 import * as MO from "./imageViewer_meshOps.js";
 import * as MX from "./imageViewer_meshModel.js";
 import * as MT from "./imageViewer_meshTools.js";
+import { blenderJob } from "./imageViewer_blender.js";
 import { notice } from "./imageViewer_exportUI.js";
 
 const SHAPES = [
@@ -195,6 +196,7 @@ export const PrevizModelingMixin = {
             await this.previzChanged({ reload: true });
             return false;
         }
+        if (item.uv?.type === "unwrap" && JSON.stringify(item.mesh.f) !== JSON.stringify(packed.f)) delete item.uv;
         item.mesh = packed;
         await this.previzChanged({ reload: true });
         if (view.meshEditing() === item.id) view.meshEditSetSelection(res.ids || [], "replace", res.mode);
@@ -279,7 +281,12 @@ export const PrevizModelingMixin = {
         if (!list.length) return false;
         const n = MX.cleanSubdiv(level);
         this.previzSnapshot(`subdivision ${n}`);
-        for (const it of list) { if (n) it.subdiv = n; else delete it.subdiv; }
+        for (const it of list) {
+            if (n) {
+                it.subdiv = n;
+                if (it.uv?.type === "unwrap") delete it.uv;
+            } else delete it.subdiv;
+        }
         this.previzChanged({ reload: true });
         return true;
     },
@@ -345,6 +352,7 @@ export const PrevizModelingMixin = {
             if (state.past.length) this.previzUndo();
             return false;
         }
+        if (a.uv?.type === "unwrap") delete a.uv;
         a.mesh = packed;
         a.smooth = false;
         for (const b of rest) b.visible = false;
@@ -368,6 +376,31 @@ export const PrevizModelingMixin = {
 
     // ── The Mesh menu ───────────────────────────────────────────────────────
 
+    async previzBlenderMesh(item, op) {
+        const before = JSON.stringify(item);
+        const mesh = MD.unpack(item.mesh);
+        const view = this._model3d;
+        const sel = view.meshEditing() === item.id && view.meshEditSelection();
+        const vertices = sel && sel.ids.length ? [...MD.convertSel(mesh, sel.mode, "vertex", sel.ids)] : [];
+        try {
+            const response = await blenderJob({ op, ...mesh, vertices });
+            const result = await response.json();
+            if (item !== this._previzMeshItem(item.id) || JSON.stringify(item) !== before)
+                throw new Error("Mesh changed while Blender was working. Result discarded.");
+            const uv = result.corners && MX.cleanUv({ type: "unwrap", ...result, checker: !result.bake });
+            const packed = !uv && result.v?.length <= MD.MAX_VERTS && result.f?.length <= MD.MAX_FACES
+                && MD.cleanMesh(MD.pack(result));
+            if (!uv && !packed) throw new Error("Result exceeds the editable mesh limits or is invalid.");
+            this.previzSnapshot("Blender " + op);
+            if (uv) item.uv = uv;
+            else {
+                item.mesh = packed;
+                if (op === "remesh") { delete item.uv; delete item.subdiv; }
+            }
+            await this.previzChanged({ reload: true });
+        } catch (e) { notice("error", "Blender mesh operation failed", e.message); }
+    },
+
     _previzMeshMenuEntries() {
         const view = this._model3d;
         const editing = !!(view && view.meshEditing && view.meshEditing());
@@ -383,6 +416,12 @@ export const PrevizModelingMixin = {
               title: "Select a shape or a model", run: () => this.previzConvertToMesh() },
             { label: tick(editing, "Edit mesh"), cmd: "View3DMeshEdit", disabled: !editing && !this.previzCanEditMesh(),
               title: "Select a mesh or a shape", run: () => this.previzMeshEditToggle() },
+            { label: "Blender", disabled: kind !== "mesh", title: "Select an editable mesh", sub: () => [
+                ["Smart UV unwrap", "unwrap"], ["Unwrap and bake ambient occlusion", "ao"],
+                ["Smooth selection or whole mesh", "smooth"], ["Inflate selection or whole mesh", "inflate"],
+                ["Voxel remesh (clears UVs)", "remesh"],
+            ].map(([label, op]) => ({ label, disabled: !!item?.subdiv || (editing && op === "remesh"),
+                title: "Apply subdivision first. Leave edit mode to remesh.", run: () => this.previzBlenderMesh(item, op) })) },
             { label: "Create mesh", sub: () => SHAPES.map(([type, label]) => ({ label, run: () => this.previzAddMesh(type) })) },
             "-",
             { label: tick(mode === "vertex", "Vertices"), cmd: "MeshVertexMode", disabled: !editing, title: why, run: () => this.previzMeshMode("vertex") },
@@ -474,10 +513,10 @@ export const PrevizModelingMixin = {
         };
         pick("Subdivision", "cb-mesh-subdiv", [["0", "off"], ["1", "1"], ["2", "2"], ["3", "3"]], String(item.subdiv || 0),
              (v) => this.previzMeshSetSubdiv(Number(v)));
-        pick("UVs", "cb-mesh-uv", MX.UV_TYPES.map((u) => [u, u]), (item.uv && item.uv.type) || "none",
+        pick("UVs", "cb-mesh-uv", (item.uv?.type === "unwrap" ? [...MX.UV_TYPES, "unwrap"] : MX.UV_TYPES).map((u) => [u, u]), (item.uv && item.uv.type) || "none",
              (v) => this.previzMeshSetUv({ type: v }));
         if (item.uv) {
-            pick("UV axis", "cb-mesh-uvaxis", MX.AXES.map((a) => [a, a.toUpperCase()]), item.uv.axis, (v) => this.previzMeshSetUv({ axis: v }));
+            if (item.uv.type !== "unwrap") pick("UV axis", "cb-mesh-uvaxis", MX.AXES.map((a) => [a, a.toUpperCase()]), item.uv.axis, (v) => this.previzMeshSetUv({ axis: v }));
             pick("Checker", "cb-mesh-checker", [["off", "off"], ["on", "on"]], item.uv.checker ? "on" : "off",
                  (v) => this.previzMeshSetUv({ checker: v === "on" }));
         }
