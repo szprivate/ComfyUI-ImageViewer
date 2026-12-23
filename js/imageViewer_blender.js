@@ -39,19 +39,28 @@ function texture(view, map) {
     return canvas.toDataURL().split(",")[1];
 }
 
-export function snapshot(view, cam, width, height, skipMaps = false) {
+export function snapshot(view, cam, width, height, skipMaps = false, wholeScene = false) {
     const { Vector3, Matrix4 } = view.libs.THREE;
     view.scene.updateMatrixWorld(true);
-    cam.updateWorldMatrix(true, false);
-    const p = cam.projectionMatrix.elements, ortho = !!cam.isOrthographicCamera;
-    const camera = { matrix: cam.matrixWorld.toArray(), x: p[0], ortho, near: cam.near, far: cam.far,
-        sx: ortho ? -p[12] : p[8], sy: ortho ? -p[13] : p[9] };
+    function cameraData(cam, name) {
+        cam.updateWorldMatrix(true, false);
+        const p = cam.projectionMatrix.elements, ortho = !!cam.isOrthographicCamera;
+        return { name, matrix: cam.matrixWorld.toArray(), x: p[0], ortho, near: cam.near, far: cam.far,
+            sx: ortho ? -p[12] : p[8], sy: ortho ? -p[13] : p[9] };
+    }
+    const camera = cameraData(cam, "Viewport"), cameras = [];
+    if (wholeScene) for (const entry of view._entries?.values() || []) {
+        if (!entry.camera) continue;
+        if (entry.camera === cam) camera.name = entry.item.name;
+        else cameras.push(cameraData(entry.camera, entry.item.name));
+    }
     const meshes = [], lights = [];
     let count = 0;
-    for (const obj of view._ptContent(cam)) {
+    for (const obj of view._ptContent(wholeScene ? null : cam)) {
         let owner = obj;
         while (owner && !owner.userData.imageViewerItemId) owner = owner.parent;
-        const graph = owner && view._entries?.get(owner.userData.imageViewerItemId)?.item?.blenderGraph;
+        const item = owner && view._entries?.get(owner.userData.imageViewerItemId)?.item;
+        const graph = item?.blenderGraph;
         const g = obj.geometry, { position, uv, normal } = g.attributes;
         const groups = Array.isArray(obj.material) ? g.groups : [{ start: 0, count: g.index?.count ?? position.count }];
         if (obj.isSkinnedMesh) obj.skeleton.update();
@@ -88,13 +97,13 @@ export function snapshot(view, cam, width, height, skipMaps = false) {
                     obj.getMatrixAt(i, instance);
                     world.multiply(instance);
                 }
-                meshes.push({ key: obj.uuid + "/" + i + "/" + group.start, name: obj.name || obj.parent?.name || "Mesh", matrix: world.toArray(), v, f,
+                meshes.push({ key: obj.uuid + "/" + i + "/" + group.start, name: item?.name || obj.name || obj.parent?.name || "Mesh", matrix: world.toArray(), v, f,
                     uv: coords, normals, material });
             }
         }
     }
     view.scene.traverseVisible(o => {
-        if (!o.isLight || !o.layers.test(cam.layers)) return;
+        if (!o.isLight || (!wholeScene && !o.layers.test(cam.layers))) return;
         const type = o.isDirectionalLight ? "SUN" : o.isPointLight ? "POINT" : o.isSpotLight ? "SPOT" : o.isRectAreaLight ? "AREA" : null;
         if (!type) return;
         const pos = o.getWorldPosition(new Vector3());
@@ -102,7 +111,7 @@ export function snapshot(view, cam, width, height, skipMaps = false) {
         lights.push({ type, color: o.color.toArray(), energy: o.intensity * (type === "SUN" ? 1 : 4*Math.PI),
             position: pos.toArray(), direction: dir.toArray() });
     });
-    return { meshes, lights, camera, width, height, background: view.scene.background?.isColor
+    return { meshes, lights, camera, cameras, width, height, background: view.scene.background?.isColor
         ? view.scene.background.toArray() : [0.2,0.2,0.2], transparent: view._rendering?.opts.background === "transparent" };
 }
 
@@ -113,18 +122,25 @@ export function animation(view, width, height) {
     try {
         for (let frame = 0; frame < count; frame++) {
             view.applyFrame(frame);
-            const sample = snapshot(view, view.activeCameraObject(), width, height, !!shot);
+            const sample = snapshot(view, view.activeCameraObject(), width, height, !!shot, true);
             if (!shot) {
                 shot = sample;
                 shot.fps = view.scene3d.fps;
                 shot.camera.frames = [];
+                for (const extra of shot.cameras) extra.frames = [];
                 if (shot.meshes.reduce((n, m) => n + m.v.length, 0) * count > 1000000)
                     throw new Error("Reduce the frame count or geometry for animated export.");
                 for (const mesh of shot.meshes) mesh.frames = [];
             }
             if (sample.meshes.length !== shot.meshes.length) throw new Error("Animated export needs stable visibility.");
+            if (sample.cameras.length !== shot.cameras.length || sample.camera.name !== shot.camera.name)
+                throw new Error("Export needs a stable camera set.");
             const { frames, ...cam } = sample.camera;
             shot.camera.frames.push(cam);
+            sample.cameras.forEach(({frames, ...data}, i) => {
+                if (shot.cameras[i]?.name !== data.name) throw new Error("Export needs a stable camera set.");
+                shot.cameras[i].frames.push(data);
+            });
             sample.meshes.forEach((mesh, i) => {
                 const base = shot.meshes[i];
                 if (base.key !== mesh.key || base.v.length !== mesh.v.length || JSON.stringify(base.f) !== JSON.stringify(mesh.f))
@@ -142,11 +158,13 @@ export async function sendScene(view, op) {
     try {
         const cam = view.activeCameraObject();
         const width = view.canvas.width, height = view.canvas.height;
-        const result = await blenderJob(op === "animation"
-            ? { op: "blend", ...animation(view, width, height) }
-            : { op, ...snapshot(view, cam, width, height) });
-        if (op === "live") {
-            notice("info", "Snapshot sent", "Run scripts/blender_live.py in Blender on the ComfyUI host to receive updates.");
+        const animated = op === "animation" || op === "open_animation";
+        const open = op === "open_scene" || op === "open_animation";
+        const scene = animated ? animation(view, width, height) : snapshot(view, cam, width, height, false, true);
+        const result = await blenderJob({ op: open ? "open_scene" : "blend", ...scene });
+        if (open) {
+            const { file } = await result.json();
+            notice("info", "Opening Blender", "Save changes in ~/.imageviewer/scenes/" + file + " to read materials back.");
             return;
         }
         const link = view.doc.createElement("a");

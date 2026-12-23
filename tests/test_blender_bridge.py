@@ -4,12 +4,37 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
+from types import SimpleNamespace
 
 from src import blender_bridge as bridge
 
 
 class BlenderTests(unittest.TestCase):
+    def test_desktop_requires_local_request(self):
+        req = SimpleNamespace(remote="127.0.0.1", host="127.0.0.1:8188", headers={})
+        self.assertTrue(bridge.local_request(req))
+        req.headers["Origin"] = "https://example.org"
+        self.assertFalse(bridge.local_request(req))
+        req.headers.clear()
+        req.remote = "192.0.2.1"
+        self.assertFalse(bridge.local_request(req))
+
+    def test_launch_new_copy(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(bridge, "SCENES", Path(tmp)), \
+                patch.object(bridge, "executable", return_value="/bin/blender"), \
+                patch.object(bridge, "run", AsyncMock(return_value=b"BLENDER")) as run, \
+                patch.object(bridge.subprocess, "Popen") as launch:
+            name = asyncio.run(bridge.open_scene({"op":"open_scene"}))
+            run.assert_awaited_once_with({"op":"blend"})
+            self.assertEqual(bridge.scene_files()[name].read_bytes(), b"BLENDER")
+            self.assertEqual(launch.call_args.args[0], ["/bin/blender", "--disable-autoexec", str(Path(tmp)/name)])
+
+    @patch.object(bridge, "executable", lambda: "/bin/blender")
+    def test_material_path(self):
+        with self.assertRaises(RuntimeError):
+            asyncio.run(bridge.run({"op":"read_material", "file":"../outside.blend"}))
+
     def test_detection(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(bridge.sys, "platform", "darwin"):
             with patch.object(bridge.shutil, "which", side_effect=lambda p: p if p.startswith("/Applications/") else None):
@@ -47,6 +72,18 @@ class BlenderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(bridge, "LIVE", Path(tmp)/"live.blend"):
             asyncio.run(bridge.run(dict(scene, op="live")))
             self.assertTrue(bridge.LIVE.read_bytes().startswith(b"BLENDER"))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(bridge, "SCENES", Path(tmp)):
+            part["material"]["map"] = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII="
+            file = Path(tmp)/"source.blend"
+            file.write_bytes(asyncio.run(bridge.run(dict(scene, op="blend", cameras=[dict(camera, name="Second")]))))
+            job = dict(op="read_material", file=file.name)
+            names = json.loads(asyncio.run(bridge.run(job)))["names"]
+            graph = json.loads(asyncio.run(bridge.run(dict(job, material=names[0]))))
+            self.assertEqual({n["kind"] for n in graph["nodes"]}, {"OutputMaterial", "BsdfPrincipled", "MixRGB", "TexImage"})
+            tex = next(n for n in graph["nodes"] if n["kind"] == "TexImage")
+            self.assertEqual(tex["png"], part["material"]["map"])
+            self.assertIn(["BSDF", "Surface"], [link[1::2] for link in graph["links"]])
+            part["material"]["graph"] = graph
         png = asyncio.run(bridge.run(dict(scene, op="cycles")))
         self.assertTrue(png.startswith(b"\x89PNG"))
 

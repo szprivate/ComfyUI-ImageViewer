@@ -166,3 +166,76 @@ def preview(job, root):
     scene.camera.data.lens = 60
     scene.render.filepath = str(root / "frame.png")
     bpy.ops.render.render(write_still=True)
+
+
+def read_material(path, name, root):
+    """Import the active output and its upstream nodes from a trusted local file."""
+    with bpy.data.libraries.load(str(path), link=False) as (source, target):
+        if name is None:
+            return {"names": sorted(source.materials)}
+        if name not in source.materials:
+            raise ValueError("Material no longer exists. Refresh the list.")
+        target.materials = [name]
+    mat = target.materials[0]
+    if not mat or not mat.use_nodes:
+        raise ValueError("Choose a node-based material.")
+    tree = mat.node_tree
+    output = tree.get_output_node("ALL")
+    if not output:
+        raise ValueError("No active material output.")
+    specs, links, ids = [], [], {}
+
+    def visit(node, depth):
+        if node in ids:
+            return ids[node]
+        kind = node.bl_idname.removeprefix("ShaderNode")
+        if kind not in TYPES or node.mute:
+            raise ValueError(f"Unsupported or muted node: {node.name}. Expand groups and remove reroutes first.")
+        if len(specs) >= 64:
+            raise ValueError("This material exceeds 64 connected nodes.")
+        idx = ids[node] = len(specs) + 1
+        spec = dict(id=idx, kind=kind, depth=depth, values={}, settings={})
+        specs.append(spec)
+        for key in ENUMS:
+            prop = node.bl_rna.properties.get(key)
+            if prop and prop.type == "ENUM":
+                spec["settings"][key] = getattr(node, key)
+        for entry in ports(node.inputs):
+            if "value" in entry:
+                spec["values"][entry["id"]] = entry["value"]
+        if kind in ("RGB", "Value"):
+            v = node.outputs[0].default_value
+            spec["constant"] = list(v) if kind == "RGB" else v
+        if kind == "ValToRGB":
+            spec["ramp"] = [[s.position, list(s.color)] for s in node.color_ramp.elements]
+        if kind == "TexImage":
+            image = node.image
+            if not image or not image.packed_file:
+                raise ValueError("Use File → External Data → Pack Resources in Blender, save and retry.")
+            if not 0 < min(image.size) <= max(image.size) <= 4096:
+                raise ValueError("Use textures up to 4096 pixels per side.")
+            dest = root / f"import-{idx}.png"
+            raw = image.packed_file.data
+            if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+                image.file_format = "PNG"
+                image.filepath_raw = str(dest)
+                image.save()
+                raw = dest.read_bytes()
+            spec["png"] = base64.b64encode(raw).decode()
+            spec["linear"] = image.colorspace_settings.name == "Non-Color"
+        for sock in node.inputs:
+            if sock.is_unavailable:
+                continue
+            for link in sock.links:
+                src = visit(link.from_node, depth + 1)
+                links.append([src, link.from_socket.identifier, idx, sock.identifier])
+        return idx
+
+    visit(output, 0)
+    levels = {}
+    last = max(n["depth"] for n in specs)
+    for n in specs:
+        level = n.pop("depth")
+        n.update(x=24 + (last-level)*260, y=levels.get(level, 24))
+        levels[level] = n["y"] + 340
+    return dict(nodes=specs, links=links)

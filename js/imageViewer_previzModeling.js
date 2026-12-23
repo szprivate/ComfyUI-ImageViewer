@@ -11,7 +11,6 @@ import * as MD from "./imageViewer_meshData.js";
 import * as MO from "./imageViewer_meshOps.js";
 import * as MX from "./imageViewer_meshModel.js";
 import * as MT from "./imageViewer_meshTools.js";
-import { blenderMenu } from "./imageViewer_blenderTools.js";
 import { blenderJob } from "./imageViewer_blender.js";
 import { notice } from "./imageViewer_exportUI.js";
 
@@ -435,19 +434,6 @@ export const PrevizModelingMixin = {
               title: "Select a shape or a model", run: () => this.previzConvertToMesh() },
             { label: tick(editing, "Edit mesh"), cmd: "View3DMeshEdit", disabled: !editing && !this.previzCanEditMesh(),
               title: "Select a mesh or a shape", run: () => this.previzMeshEditToggle() },
-            { label: "Blender", disabled: kind !== "mesh", title: "Select an editable mesh", sub: () => [
-                ["Bake normal texture", "normal"], ["Simulate cloth", "cloth"], ["Simulate soft body", "soft"],
-                ["Rigid drop onto ground", "rigid"],
-                ["Smart UV unwrap", "unwrap"], ["Unwrap and bake ambient occlusion", "ao"],
-                ["Smooth selection or whole mesh", "smooth"], ["Inflate selection or whole mesh", "inflate"],
-                ["Voxel remesh (clears UVs)", "remesh"],
-            ].map(([label, op]) => ({ label, disabled: !!item?.subdiv || (editing && op === "remesh"),
-                title: "Apply subdivision first. Leave edit mode to remesh.", run: () => this.previzBlenderMesh(item, op) })).concat([
-                    { label: "Clear simulation", disabled: !item?.blenderCache, run: () => {
-                        this.previzSnapshot("Clear simulation"); delete item.blenderCache; this.previzChanged({ reload: true });
-                    } },
-                    ...blenderMenu(this, item),
-                ]) },
             { label: "Create mesh", sub: () => SHAPES.map(([type, label]) => ({ label, run: () => this.previzAddMesh(type) })) },
             "-",
             { label: tick(mode === "vertex", "Vertices"), cmd: "MeshVertexMode", disabled: !editing, title: why, run: () => this.previzMeshMode("vertex") },

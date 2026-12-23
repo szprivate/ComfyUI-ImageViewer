@@ -1602,8 +1602,6 @@ export const PrevizMatchmoveMixin = {
             { label: "New points on the thin frames", disabled: !(mm && mm.tracks.length), run: () => this.matchmoveFillThin().catch((e) => notice("error", "Tracking", e.message)) },
             { label: "Carry tracks on", disabled: !(mm && mm.tracks.length), run: () => this.matchmoveExtendTracks().catch((e) => notice("error", "Tracking", e.message)) },
             { label: "Solve the camera", disabled: !(mm && mm.tracks.length >= 8), run: () => this.matchmoveSolve().catch((e) => notice("error", "Solve", e.message)) },
-            { label: "Solve camera with Blender", disabled: !(mm?.plate && mm.tracks.length >= 8),
-              run: () => this.matchmoveBlenderSolve().catch(e => notice("error", "Blender solve", e.message)) },
             { label: "Build in the scene", disabled: !(mm && mm.solve), run: () => this.matchmoveBuild().catch((e) => notice("error", "Build", e.message)) },
             { label: "Lens into Comp", disabled: !(mm && mm.plate), run: () => this.matchmoveLensToComp("undistort").catch((e) => notice("error", "Comp", e.message)) },
             { label: "Lens chart, full screen…", title: "A checkerboard to film with the shot's lens; the lens step reads that film", run: () => this.matchmoveLensChart() },

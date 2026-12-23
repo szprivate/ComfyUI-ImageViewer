@@ -113,9 +113,12 @@ class UsdSceneRoutes(unittest.TestCase):
         from unittest.mock import patch
         async def go(client):
             status = await client.get("/imageviewer/blender")
-            self.assertEqual(await status.json(), {"available": False})
+            info = await status.json()
+            self.assertIs(info["available"], False)
+            self.assertIn("IMAGEVIEWER_BLENDER", info["error"])
             failed = await client.post("/api/imageviewer/blender", json={"op": "cycles"})
             self.assertEqual(failed.status, 503)
+            self.assertEqual((await failed.json())["error"], info["error"])
         with patch.object(sys.modules[self.pkg + ".blender_bridge"], "executable", return_value=None):
             self.run_async(go)
 

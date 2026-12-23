@@ -310,7 +310,7 @@ def edit():
 
 def material(part, index):
     m = part["material"]
-    mat = bpy.data.materials.new("Surface")
+    mat = bpy.data.materials.new(str(part.get("name", "Surface"))[:60])
     mat.use_nodes = True
     if m.get("graph"):
         return shader_api["build"](mat, m["graph"], root)
@@ -398,18 +398,20 @@ def render():
     r.film_transparent = bool(job.get("transparent"))
     scene.world = bpy.data.worlds.new("World")
     scene.world.color = job.get("background", [0.2]*3)
-    cam = job["camera"]
-    data = bpy.data.cameras.new("Camera")
-    scene.camera = add(data, cam["matrix"])
-    data.sensor_fit = "HORIZONTAL"
-    data.clip_start, data.clip_end = cam["near"], cam["far"]
-    if cam["ortho"]:
-        data.type = "ORTHO"
-        data.ortho_scale = 2 / cam["x"]
-    else:
-        data.lens = data.sensor_width * cam["x"] / 2
-    data.shift_x, data.shift_y = cam["sx"]/2, cam["sy"]*h/(2*w)
-    animate(scene.camera, cam.get("frames"), camera=True)
+    for i, cam in enumerate([job["camera"], *job.get("cameras", [])]):
+        data = bpy.data.cameras.new(cam.get("name", "Camera"))
+        obj = add(data, cam["matrix"])
+        if i == 0:
+            scene.camera = obj
+        data.sensor_fit = "HORIZONTAL"
+        data.clip_start, data.clip_end = cam["near"], cam["far"]
+        if cam["ortho"]:
+            data.type = "ORTHO"
+            data.ortho_scale = 2 / cam["x"]
+        else:
+            data.lens = data.sensor_width * cam["x"] / 2
+        data.shift_x, data.shift_y = cam["sx"]/2, cam["sy"]*h/(2*w)
+        animate(obj, cam.get("frames"), camera=True)
     for i, part in enumerate(job["meshes"]):
         obj = geometry(part)
         mesh = obj.data
@@ -455,7 +457,13 @@ def render():
     bpy.ops.render.render(write_still=True)
 
 
-if op == "shader_catalog":
+if op == "read_material":
+    try:
+        result = shader_api["read_material"](job["file"], job.get("material"), root)
+    except ValueError as exc:
+        result = {"error": str(exc)}
+    (root / "result.json").write_text(json.dumps(result, allow_nan=False))
+elif op == "shader_catalog":
     (root / "result.json").write_text(json.dumps(shader_api["catalog"](job.get("variants", []))))
 elif op == "shader_preview":
     shader_api["preview"](job, root)

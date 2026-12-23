@@ -1,5 +1,8 @@
 """Optional, serial Blender jobs. Only server-owned scripts and output paths."""
 import asyncio
+import ipaddress
+from urllib.parse import urlsplit
+from datetime import datetime
 import atexit
 import subprocess
 import json
@@ -12,6 +15,7 @@ import tempfile
 
 WORKER = Path(__file__).with_name("blender_worker.py")
 LIVE = Path.home() / ".imageviewer" / "live.blend"
+SCENES = LIVE.parent / "scenes"
 LOCK = asyncio.Lock()
 OUTPUT = {"cycles": "frame.png", "eevee": "frame.png", "blend": "scene.blend",
           "live": "scene.blend", "unwrap": "result.json", "smooth": "result.json",
@@ -20,6 +24,7 @@ OUTPUT = {"cycles": "frame.png", "eevee": "frame.png", "blend": "scene.blend",
 
 OUTPUT.update({op: "result.json" for op in (
     "solve", "stack", "sockets", "assets", "asset", "return", "normal", "diffuse", "cloth", "soft", "rigid")})
+OUTPUT["read_material"] = "result.json"
 OUTPUT["shader_catalog"] = "result.json"
 OUTPUT["shader_preview"] = "frame.png"
 OUTPUT["exr"] = "frame.exr"
@@ -109,12 +114,46 @@ def missing_reason():
     return reason + " Set IMAGEVIEWER_BLENDER to the full executable path and restart ComfyUI."
 
 
+def scene_files():
+    return {p.name: p for p in sorted(SCENES.glob("*.blend"), key=lambda p: p.name, reverse=True)
+            if not p.is_symlink() and p.is_file()}
+
+
+def local_request(request):
+    try:
+        origin = request.headers.get("Origin")
+        return (ipaddress.ip_address(request.remote).is_loopback
+                and urlsplit("//" + request.host).hostname in ("localhost", "127.0.0.1", "::1")
+                and (not origin or urlsplit(origin).netloc == request.host))
+    except (ValueError, TypeError):
+        return False
+
+
+async def open_scene(job):
+    binary = executable()
+    if not binary:
+        raise RuntimeError(missing_reason())
+    data = await run(dict(job, op="blend"))
+    SCENES.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = SCENES / datetime.now().strftime("Scene-%Y%m%d-%H%M%S-%f.blend")
+    with path.open("xb") as dest:
+        dest.write(data)
+    subprocess.Popen([binary, "--disable-autoexec", str(path)], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return path.name
+
+
 async def run(job):
     binary = executable()
     if not binary:
         raise RuntimeError(missing_reason())
     op = job["op"]
     name = OUTPUT[op]
+    if op == "read_material":
+        path = scene_files().get(job.get("file"))
+        if not path:
+            raise RuntimeError("Scene missing. Refresh the list.")
+        job = dict(job, file=str(path))
     if op in ("asset", "assets", "sockets", "diffuse") and not os.getenv("IMAGEVIEWER_BLENDER_LIBRARY"):
         raise RuntimeError("Set IMAGEVIEWER_BLENDER_LIBRARY to a trusted .blend on the ComfyUI host.")
     if op == "return":
@@ -131,6 +170,10 @@ async def run(job):
             await asyncio.wait_for(execute(binary, root, job.get("keep", True)), 600)
             if not (root / name).is_file():
                 raise RuntimeError("Blender failed to process this scene or engine")
+            if op == "read_material":
+                result = json.loads((root / name).read_bytes())
+                if "error" in result:
+                    raise RuntimeError(result["error"])
             if op == "live":
                 LIVE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 with tempfile.NamedTemporaryFile(dir=LIVE.parent, delete=False) as tmp:
@@ -210,6 +253,13 @@ async def handle(request):
         job = await request.json()
         if not isinstance(job, dict):
             raise ValueError()
+        if job.get("op") in ("open_scene", "scene_files", "read_material"):
+            if not local_request(request):
+                return web.json_response({"error": "Use local ComfyUI for Blender desktop and material access."}, status=403)
+            if job["op"] == "open_scene":
+                return web.json_response({"file": await open_scene(job)})
+            if job["op"] == "scene_files":
+                return web.json_response({"files": list(scene_files())})
         if job.get("op") == "stop":
             if LOCK.locked():
                 raise RuntimeError("Blender busy")

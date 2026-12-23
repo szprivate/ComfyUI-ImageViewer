@@ -3,16 +3,20 @@ import { initialGraph, linkSockets, linearColor, displayColor, validGraph } from
 import { notice } from "./imageViewer_notice.js";
 
 const css = `
-dialog {color:#e5e9ef;background:#1b1e23;border:1px solid #474c56;border-radius:10px;padding:0;
- width:min(1220px,94vw);height:min(820px,91vh);font:13px system-ui;overflow:hidden}
-dialog[open]{display:grid;grid-template-rows:auto 1fr auto}
-dialog::backdrop{background:#0009}
+:host{position:absolute;inset:auto 0 0;z-index:25;height:48%;max-height:78%;color:#e5e9ef;background:#1b1e23;font:12px system-ui}
+section{height:100%;display:flex;flex-direction:column;overflow:auto}
+.resize{height:6px;flex:none;cursor:ns-resize;background:#42464e;touch-action:none}
+.resize:hover{background:#eb8837}
+header select{max-width:175px}
+.library{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px;background:#1f2329}
+.library[hidden]{display:none}
+.library select{max-width:220px}
 header,footer,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-header,footer{padding:12px;background:#252930}
+header,footer{padding:6px 10px;background:#252930}
 strong{margin-right:auto}button,select,input{font:inherit;background:#30353e;color:inherit;border:1px solid #505662;border-radius:5px;padding:5px 8px;min-width:0}
 button,select{cursor:pointer}button:hover{background:#424a59}button:disabled{opacity:.45}
 .primary{background:#eb8837;color:#15171a;font-weight:600}
-main{display:grid;grid-template-columns:minmax(0,1fr) 290px;min-height:0}
+main{display:grid;grid-template-columns:minmax(0,1fr) min(36%,265px);min-height:120px;flex:1}
 .canvas{overflow:auto;background:radial-gradient(#393e46 1px,transparent 1px) 0 0/18px 18px}
 .board{width:3600px;height:2400px;position:relative;transform-origin:top left}
 svg{position:absolute;inset:0;pointer-events:none}
@@ -23,7 +27,7 @@ h3{margin:0;padding:9px 10px;font-size:13px;cursor:move;touch-action:none;user-s
 .port.out{justify-content:flex-end}.chosen{background:#635132}
 i{border-radius:50%;width:10px;height:10px;display:inline-block;border:1px solid #181b20}
 aside{overflow:auto;padding:12px;background:#22262c}
-img.preview{width:100%;border-radius:6px;display:block;margin-bottom:8px}
+img.preview{width:100%;max-height:180px;object-fit:contain;border-radius:6px;display:block;margin-bottom:8px}
 .row{margin:8px 0}.row>label{flex:1}
 input[type=number]{width:65px}input[type=color]{width:65px;height:28px;padding:1px}
 aside select,aside input[type=file]{max-width:100%}small{color:#bdc6d0}
@@ -31,6 +35,10 @@ aside select,aside input[type=file]{max-width:100%}small{color:#bdc6d0}
 `;
 
 export async function editShader(p, item) {
+    const view = p._modelView();
+    if (!view?.root) return;
+    if (view.shaderDock?.item === item) return;
+    if (view.shaderDock && !view.shaderDock.close()) return;
     const variants = new Map();
     const variantKey = n => JSON.stringify([n.kind, n.settings]);
     const schemaFor = n => variants.get(variantKey(n)) || catalog[n.kind];
@@ -51,7 +59,10 @@ export async function editShader(p, item) {
     try { await loadVariants(graph.nodes); }
     catch (e) { notice("error", "Shader settings unavailable", e.message); return; }
     const doc = p.container.ownerDocument, host = doc.createElement("div");
-    doc.body.append(host);
+    if (view.shaderDock || !view.root?.isConnected) return;
+    host.className = "shader-dock";
+    view.root.append(host);
+    host.addEventListener("keydown", e => e.stopPropagation());
     const shadow = host.attachShadow({mode:"open"});
     function add(parent, tag, text="", cls="") {
         const el = doc.createElement(tag);
@@ -65,7 +76,12 @@ export async function editShader(p, item) {
         return b;
     }
     add(shadow,"style",css);
-    const box = add(shadow,"dialog"), head = add(box,"header");
+    const box = add(shadow,"section");
+    const grip = add(box,"div","","resize");
+    grip.title = "Resize shader panel";
+    const head = add(box,"header");
+    const library = add(box,"div","","library");
+    library.hidden = true;
     add(head,"strong","Shader nodes · " + item.name);
     const pick = add(head,"select");
     const groups = new Map();
@@ -110,7 +126,50 @@ export async function editShader(p, item) {
     });
     button(head,"Undo",()=>undo(history,redo)); button(head,"Redo",()=>undo(redo,history));
     button(head,"−",()=>resetZoom(zoom-.1)); button(head,"+",()=>resetZoom(zoom+.1));
-    button(head,"Cancel",()=>box.close());
+    const request = async job => (await blenderJob(job)).json();
+    const files = add(library,"select"), materials = add(library,"select");
+    files.title = "Saved Blender scene"; materials.title = "Material";
+    async function listMaterials() {
+        materials.replaceChildren();
+        if (!files.value) return;
+        const file = files.value;
+        const {names} = await request({op:"read_material", file});
+        if (file !== files.value) return;
+        materials.replaceChildren();
+        for (const name of names) add(materials,"option",name);
+        status.textContent = names.length ? "Choose a material to load into the graph." : "No materials in this file.";
+    }
+    files.onchange = () => listMaterials().catch(e => status.textContent=e.message);
+    async function refresh() {
+        const previous = files.value;
+        const result = await request({op:"scene_files"});
+        files.replaceChildren();
+        for (const file of result.files) add(files,"option",file);
+        if (result.files.includes(previous)) files.value = previous;
+        status.textContent = "Send a scene to Blender or place a trusted .blend in ~/.imageviewer/scenes/";
+        await listMaterials();
+    }
+    button(library,"Load material",async()=>{
+        if (!materials.value) throw new Error("Choose a saved material first.");
+        const rev = revision;
+        const next = await request({op:"read_material", file:files.value, material:materials.value});
+        if (!validGraph(next)) throw new Error("Unsupported Blender graph.");
+        await loadVariants(next.nodes);
+        if (rev !== revision || !host.isConnected) return;
+        record(); Object.assign(graph,next); pending=null; expanded.clear();
+        selected=graph.nodes.find(n=>n.kind==="BsdfPrincipled") || graph.nodes[0];
+        library.hidden=true;
+        canvas.scrollTo(0,0);
+        fit(); draw();
+        status.textContent="Material loaded. Preview or apply to " + item.name + ".";
+    });
+    button(library,"Refresh",refresh);
+    add(library,"small","~/.imageviewer/scenes/");
+    button(head,"From Blender",async()=>{
+        library.hidden=!library.hidden;
+        if (!library.hidden) await refresh();
+    });
+    button(head,"Close",()=>close());
     const colors = {SHADER:"#82d599",RGBA:"#e8c358",VECTOR:"#9093ff",VALUE:"#b8c2ca",BOOLEAN:"#df92d6"};
     const ports = new Map();
     const idOf = (id,side,key) => JSON.stringify([id,side,key]);
@@ -218,13 +277,13 @@ export async function editShader(p, item) {
                 el.disabled = true;
                 try {
                     await loadVariants([next]);
-                    if (!box.open || rev !== revision) return;
+                    if (!host.isConnected || rev !== revision) return;
                     record(); n.settings=next.settings; pending=null;
                     const {inputs,outputs}=schemaFor(n);
                     graph.links=graph.links.filter(([a,out,b,input])=>
                         (a!==n.id || outputs.some(s=>s.id===out)) && (b!==n.id || inputs.some(s=>s.id===input)));
                 } catch (e) { status.textContent=e.message; }
-                finally { if (box.open) draw(); }
+                finally { if (host.isConnected) draw(); }
             };
         }
         if (n.kind==="Value" || n.kind==="RGB") {
@@ -275,7 +334,7 @@ export async function editShader(p, item) {
         const rev=revision; render.disabled=true; status.textContent="Rendering preview…";
         try {
             const blob=await (await blenderJob({op:"shader_preview",graph})).blob();
-            if (!box.open) return;
+            if (!host.isConnected) return;
             if (previewUrl) URL.revokeObjectURL(previewUrl);
             preview.src=previewUrl=URL.createObjectURL(blob);
             aside.scrollTop=0; status.textContent=revision===rev?"Cycles preview ready.":"Preview is out of date.";
@@ -285,11 +344,41 @@ export async function editShader(p, item) {
         if (!p.previzScene()?.items.includes(item)) throw new Error("The item is no longer in this scene.");
         p.previzSnapshot("Blender shader");
         if (value) item.blenderGraph=value; else delete item.blenderGraph;
-        box.close(); await p.previzChanged({reload:true});
+        close(true); await p.previzChanged({reload:true});
     }
     if (item.blenderGraph) button(foot,"Remove graph",()=>commit(null));
     button(foot,"Apply shader",async()=>{ check(); await commit(graph); },"primary");
-    box.onclose=()=>{ if (previewUrl) URL.revokeObjectURL(previewUrl); host.remove(); };
-    status.textContent="Click an output, then an input. Click a linked input to disconnect. Drag headers to move nodes.";
-    box.showModal(); draw();
+    function close(force=false) {
+        if (!force && revision && !view.win.confirm("Discard unapplied shader changes?")) return false;
+        observer.disconnect();
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        host.remove();
+        view.stage.style.bottom="";
+        view.host.style.removeProperty("--shader-dock-height");
+        view.shaderDock=null;
+        view._resize();
+        return true;
+    }
+    function fit() {
+        resetZoom(Math.min(.92, canvas.clientWidth / Math.max(...graph.nodes.map(n=>n.x+240)),
+            canvas.clientHeight / Math.max(...graph.nodes.map(n=>n.y+285))));
+    }
+    grip.onpointerdown = e => {
+        grip.setPointerCapture(e.pointerId);
+        grip.onpointermove = event => {
+            const rect=view.root.getBoundingClientRect();
+            host.style.height=Math.max(210,rect.bottom-event.clientY)+"px";
+        };
+        grip.onlostpointercapture=()=>grip.onpointermove=null;
+    };
+    function resize() {
+        view.stage.style.bottom=host.offsetHeight+"px";
+        view.host.style.setProperty("--shader-dock-height",host.offsetHeight+"px");
+        view._resize();
+    }
+    const observer = new view.win.ResizeObserver(resize);
+    observer.observe(host);
+    view.shaderDock={item,close};
+    status.textContent="Connect an output to an input. Drag headers to move nodes.";
+    resize(); fit(); draw();
 }

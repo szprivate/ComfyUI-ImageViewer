@@ -3408,6 +3408,7 @@ export class Model3DView {
     }
 
     dispose() {
+        this.shaderDock?.close(true);
         this._loadId++;
         if (this._walk) this.walkExit();
         for (const [id, entry] of [...this._entries]) { this._disposeEntry(entry, true); this._entries.delete(id); }
