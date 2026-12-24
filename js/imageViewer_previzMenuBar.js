@@ -36,6 +36,7 @@ const WINDOWS = [
     // The render settings, one frame's passes and an AI workflow over them (imageViewer_previzRenderPanel.js).
     ["Render", "render3d"],
     ["Shader Editor", "shader3d"],
+    ["Virtual Camera", "vcam"],
     ["AI Render Stack", "renderStack"],
     ["History", "history"],
     ["Files", "browser"],

@@ -3923,6 +3923,9 @@ try:
         _safe_add("POST", "/imageviewer/scene", _imageviewer_scene_save)
         _safe_add("POST", "/api/imageviewer/scene", _imageviewer_scene_save)
         from . import blender_bridge
+        from . import virtual_camera
+        _safe_add("GET", "/imageviewer/vcam", virtual_camera.bridge)
+        _safe_add("GET", "/api/imageviewer/vcam", virtual_camera.bridge)
         for path in ("/imageviewer/blender", "/api/imageviewer/blender"):
             for method in ("GET", "POST"):
                 _add(method, path, blender_bridge.handle)

@@ -219,6 +219,16 @@ class UsdSceneTests(unittest.TestCase):
         hero = UsdGeom.Xformable(stage.GetPrimAtPath("/previz/Set/Hero"))
         self.assertTrue(len(hero.GetTimeSamples()) >= 10)
 
+    def test_virtual_camera_focus_and_aperture(self):
+        path = os.path.join(self.tmp, "virtual-camera.usda")
+        camera = dict(self.scene()["items"][3], focusDistance=4.5, fStop=2.8)
+        self.us.save({"items": [camera]}, path)
+        stage = Usd.Stage.Open(path)
+        cam = next(UsdGeom.Camera(p) for p in stage.Traverse() if p.IsA(UsdGeom.Camera))
+        self.assertAlmostEqual(cam.GetFocusDistanceAttr().Get(), 4.5)
+        self.assertAlmostEqual(cam.GetFStopAttr().Get(), 2.8, places=5)
+        self.assertAlmostEqual(self.us.load(path)["items"][0]["focusDistance"], 4.5)
+
     def test_camera_with_partial_keys_and_tangents(self):
         keys = [
             {"f": 0, "v": [0, 0, 0], "ease": "linear", "to": [2, None, None],

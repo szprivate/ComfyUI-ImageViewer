@@ -36,6 +36,7 @@ const GROUPS = [
         { label: "Character Picker", id: "picker" },
         { label: "Dope Sheet", id: "dopeSheet" },
         { label: "Render", id: "render3d" },
+        { label: "Virtual Camera", id: "vcam" },
         { label: "AI Render Stack", id: "renderStack" },
         { label: "Clip Sequencer", id: "clips" },
     ] },

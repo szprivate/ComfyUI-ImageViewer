@@ -49,10 +49,12 @@ export function snapshot(view, cam, width, height, skipMaps = false, wholeScene 
             sx: ortho ? -p[12] : p[8], sy: ortho ? -p[13] : p[9] };
     }
     const camera = cameraData(cam, "Viewport"), cameras = [];
+    const lens = view._entries?.get(cam.userData?.imageViewerItemId)?.item;
+    if (lens?.fStop) Object.assign(camera, {fStop:lens.fStop, focusDistance:lens.focusDistance});
     if (wholeScene) for (const entry of view._entries?.values() || []) {
         if (!entry.camera) continue;
         if (entry.camera === cam) camera.name = entry.item.name;
-        else cameras.push(cameraData(entry.camera, entry.item.name));
+        else cameras.push({...cameraData(entry.camera, entry.item.name), fStop:entry.item.fStop, focusDistance:entry.item.focusDistance});
     }
     const meshes = [], lights = [];
     let count = 0;

@@ -66,7 +66,7 @@ class BlenderTests(unittest.TestCase):
                     material=dict(color=[1,0,0], opacity=1, roughness=.5, metalness=0, emission=[0]*3))
         camera = dict(matrix=[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,3,1],
                       near=.01, far=100, ortho=False, x=2, sx=0, sy=0)
-        scene = dict(width=32, height=32, meshes=[part], lights=[], camera=camera, samples=1, bounces=2)
+        scene = dict(width=32, height=32, meshes=[part], lights=[], camera=dict(camera, focusDistance=3.0, fStop=2.8), samples=1, bounces=2)
         uv = json.loads(asyncio.run(bridge.run(dict(part, op="unwrap"))))
         self.assertEqual([len(face) for face in uv["corners"]], [3]*4)
         with tempfile.TemporaryDirectory() as tmp, patch.object(bridge, "LIVE", Path(tmp)/"live.blend"):

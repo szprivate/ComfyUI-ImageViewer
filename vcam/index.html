@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,"><title>Virtual Camera · Image Viewer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101114;color:#eee;font:14px system-ui;overscroll-behavior:none;user-select:none;touch-action:none}
+main{display:flex;flex-direction:column;height:100dvh;padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+section,header,footer{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+header{justify-content:space-between}strong{letter-spacing:.08em;font-size:12px;color:#93dacd}
+#screen{flex:1;min-height:0;position:relative;background:#050505;margin:8px 0;overflow:hidden}
+img{width:100%;height:100%;object-fit:contain;pointer-events:none}
+button,select{font:inherit;background:#262a31;color:inherit;border:1px solid #474c55;border-radius:8px;padding:10px}
+button:active{background:#565961}button:disabled{opacity:.5}
+.pad{width:92px;height:92px;background:#15191db0;position:absolute;bottom:10px;border:1px solid #ffffff69;border-radius:50%;display:grid;place-items:center;font-size:11px;letter-spacing:.1em;touch-action:none}
+#move{left:10px}#look{right:10px}#lift{position:absolute;right:13px;top:8px;display:flex;gap:6px}
+#rec{background:#b4313e;color:white;font-weight:600;min-width:80px}
+footer{padding-top:8px}label{display:flex;align-items:center;gap:4px}input{width:18vw;accent-color:#96e6d4}
+#status{max-width:70vw;font-size:12px}#login{position:fixed;inset:0;background:#15181d;z-index:5;padding:20vh 10vw}#login input{width:100%;padding:12px;font-size:16px;margin:12px 0}
+</style></head>
+<body><main>
+<header><strong>VIRTUAL CAMERA</strong><span id="status">Connecting…</span></header>
+<div id="screen"><img id="image" alt="Viewfinder">
+<div class="pad" id="move">MOVE</div><div class="pad" id="look">LOOK</div>
+<div id="lift"><button id="up">↑</button><button id="down">↓</button></div></div>
+<section><button id="motion">Motion</button><button id="reset">Recenter</button>
+<button id="rec">● Rec</button><button id="still">Save pose</button>
+<select id="source"><option value="head">Head</option><option value="left">Left grip</option><option value="right">Right grip</option></select>
+<button id="vr">Enter VR</button></section>
+<footer><label><span id="mmLabel">mm</span><input id="mm" type="range" min="5" max="250"></label>
+<label><span id="focusLabel">Focus</span><input id="focus" type="range" min=".1" max="30" step=".1"></label>
+<label><span id="apertureLabel">F-stop</span><input id="aperture" type="range" min="0" max="22" step=".1"></label></footer>
+</main><form id="login" hidden>Paste the pairing link from Image Viewer or enter its code<input id="code" autocomplete="off"><button>Connect</button></form>
+<script type="module" src="/controller.js"></script></body></html>

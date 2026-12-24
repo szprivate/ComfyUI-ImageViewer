@@ -82,6 +82,7 @@ const DOCK_PANELS = {
     // The Render panel: the render settings, one frame's passes and an AI workflow over them
     // (imageViewer_previzRenderPanel.js; the Render dialog was merged into it, Sebastian 2026-11-24).
     shader3d: { prop: "shader3dPanel", label: "Shader Editor", minW: 320, minH: 330, defaultRail: "bottom", size: 2 },
+    vcam: { prop: "vcamPanel", label: "Virtual Camera", minW: 270, minH: 280, defaultRail: "right", size: 2 },
     render3d: { prop: "render3dPanel", label: "Render", minW: 260, minH: 220, defaultRail: "right", size: 2 },
     // The AI Render Stack: the workflows the Render panel runs over its passes, in order
     // (imageViewer_previzRenderPanel.js createStackPanelInstance).
@@ -988,6 +989,8 @@ export const DockMixin = {
             if (this._mmPanelShown) this._mmPanelShown(id);
         } else if (id === "animLayers") {
             if (this._alRender) this._alRender();
+        } else if (id === "vcam") {
+            this.initVirtualCamera();
         } else if (id === "render3d") {
             if (this._r3Refresh) this._r3Refresh();
         } else if (id === "agentChat") {

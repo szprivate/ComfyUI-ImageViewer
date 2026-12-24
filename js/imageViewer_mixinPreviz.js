@@ -27,6 +27,7 @@ import { PrevizOutlinerMixin } from "./imageViewer_previzOutliner.js";
 import { createOutlinerInstance } from "./imageViewer_previzOutlinerInstance.js";
 import { PrevizUsdMixin } from "./imageViewer_previzUsd.js";
 import { PrevizShadeMixin } from "./imageViewer_previzShade.js";
+import { initVirtualCamera } from "./imageViewer_virtualCamera.js";
 import { PrevizWalkRecordMixin } from "./imageViewer_previzWalkRecord.js";
 import { notice, canvasContext, openExportDialog, openFilePicker, shownWhere } from "./imageViewer_exportUI.js";
 
@@ -43,6 +44,7 @@ const MODEL_IMPORT_EXTS = S.MODEL_IMPORT_EXTS;
 
 // Maya's manipulator keys, which is what the hotkeys below bind to.
 export const PrevizMixin = {
+    initVirtualCamera() { initVirtualCamera(this); },
 
     // ── Scene per tab ────────────────────────────────────────────────────────
 

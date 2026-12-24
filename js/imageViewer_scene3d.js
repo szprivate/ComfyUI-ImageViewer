@@ -1856,6 +1856,7 @@ export function parseScene(raw) {
         if (locked) item.locked = locked;
         if (isCam) {
             item.fov = num(raw.fov, 35);
+            for (const prop of ["focusDistance", "fStop"]) if (Number.isFinite(raw[prop]) && raw[prop] > 0) item[prop] = raw[prop];
             item.resolution = cameraResolution(raw);
             // An orthographic camera (the flat views' defaults, or one the user
             // switched): `ortho` is the width of its view in world units, the

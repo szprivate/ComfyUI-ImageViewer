@@ -7,3 +7,4 @@ opencv-python-headless
 requests
 websockets>=12
 python-dotenv
+cryptography>=41

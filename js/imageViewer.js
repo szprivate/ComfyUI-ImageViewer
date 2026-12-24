@@ -922,6 +922,7 @@ class ViewerPanel extends HTMLElement {
                                        ['mmGuide', 'mmGuidePanel', 'mm-guide-panel'],
                                        ['mmPlate', 'mmPlatePanel', 'mm-plate-panel'],
                                        ['shader3d', 'shader3dPanel', 'shader3d-panel'],
+                                       ['vcam', 'vcamPanel', 'vcam-panel'],
                                        // The Render panel (imageViewer_previzRenderPanel.js).
                                        ['render3d', 'render3dPanel', 'render3d-panel'],
                                        // The AI Render Stack panel (imageViewer_previzRenderPanel.js).

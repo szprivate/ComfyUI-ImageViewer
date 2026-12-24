@@ -1,0 +1,64 @@
+# Virtual Camera
+
+Use a phone or Quest as a camera in Image Viewer’s 3D space. Each take is an independent camera with editable position, XYZ rotation and vertical field-of-view curves. Save the scene normally as USD.
+
+![Virtual Camera in the 3D workspace](../images/virtual-camera.png)
+
+## Pairing
+
+1. Update the extension and install its requirements in ComfyUI’s Python environment. Restart ComfyUI. The pairing listener uses `cryptography>=41` for session certificates and OpenCV for QR codes.
+2. Connect both devices to the same trusted Wi-Fi. On the computer, open ComfyUI on its own loopback address, for example [localhost on port 8188](http://127.0.0.1:8188/). Leave ComfyUI bound to loopback.
+3. Open a 3D scene, choose one perspective view, then **Window → Virtual Camera**. Start from the current view or an unparented perspective camera without a look-at target. Set the playhead to the first frame of the take.
+4. For Quest, optionally enable **Share mesh preview** before pairing. This sends a simplified geometry copy to the paired device. Leave **Allow object moves** off unless you want to move items.
+5. Click **Pair device**. If prompted, select the computer’s Wi-Fi IP. Allow the local network connection in the host firewall. Scan the QR within three minutes or use **Copy pairing link**. Keep the link and code private. One device can connect per session.
+6. Hold your device where you want the shot to start and press **Recenter**. Try **Save pose** for one camera, or **Record take** and **Stop & save** for animation. Stay on this 3D tab until the take is saved. Disconnect before switching projects or rendering.
+
+**iPhone with the ARKit app** works with the automatically generated certificate. **Browser motion and Quest WebXR** need an HTTPS origin trusted by the device. See the browser setup below before using those modes.
+
+## iPhone with position and rotation
+
+Open [VirtualCamera.xcodeproj](../../vcam/ios/VirtualCamera.xcodeproj) on a Mac with Xcode. Select the VirtualCamera target, choose your development team under Signing & Capabilities, and give it a unique bundle identifier. Choose a connected ARKit-capable iPhone running iOS 16 or later, enable Developer Mode if prompted, then build and run. The project is source code and needs your signing identity.
+
+In the app, scan the QR code or paste the entire pairing link. Allow camera and local network access. The app checks the server certificate against the fingerprint in the link. Walk slowly in a well-lit area with visible details. The phone transmits poses and controls. Its physical camera image stays on the phone. The preview is the computer’s 3D viewport. Rotating the interface recenters tracking. Moving the app into the background disconnects it.
+
+## Browser setup
+
+The temporary HTTPS service listens on the selected private IPv4 address. It only serves the controller, bundled Three.js and the pairing socket. The automatically generated certificate changes with each session. If a browser reports a certificate warning, set up a trusted certificate before using browser tracking.
+
+Provide a PEM certificate chain and its private key through the environment that starts ComfyUI. For example, on macOS, with a certificate already trusted by the target device and issued for the Wi-Fi address or a local hostname:
+
+```sh
+export IMAGEVIEWER_VCAM_CERT="$HOME/.imageviewer/camera.crt"
+export IMAGEVIEWER_VCAM_KEY="$HOME/.imageviewer/camera.key"
+export IMAGEVIEWER_VCAM_PORT=9443
+```
+
+The port is optional. If using a DNS name, also set `IMAGEVIEWER_VCAM_HOST` to that hostname without a port. It must resolve to the selected address on the phone or headset. Otherwise the certificate must cover the selected IP address. Restart ComfyUI from that environment. Keep the key on the host. A guest Wi-Fi network or VPN may prevent local device connections. Restrict any firewall rule to your private network. Do not forward the port to the internet.
+
+### Phone browser
+
+Open the pairing link on the phone. Tap **Motion** and grant orientation access. Use **Move** for translation, **Look** to turn, and the arrows for height. **Hold** freezes sensor orientation. Browser mode uses touch for translation even when motion tracking is on. The viewfinder is a compressed 480-pixel-wide preview at up to ten frames per second.
+
+![Browser viewfinder and lens controls](../images/virtual-camera-phone.png)
+
+### Quest 3
+
+Open the pairing link in Quest Browser, or type the displayed HTTPS address and enter the short code shown underneath it. Choose **Head**, **Left grip** or **Right grip** as the tracking source, then **Enter VR**. Allow immersive VR. Keep the selected controller awake and visible to the headset. Use a clear physical play area with the headset boundary enabled.
+
+| Control | Action |
+| --- | --- |
+| Left trigger | Recenter |
+| Right trigger | Start or stop recording |
+| Left grip button | Save a camera pose |
+| Left thumbstick | Move through the scene |
+| Right grip button | When enabled, point and hold to translate a static object. Release to commit. |
+| Left hand | Carries the director’s monitor |
+
+Without mesh sharing the monitor shows the viewer feed in an empty VR space. With sharing enabled you get a flat-colour stereo copy of supported visible meshes at pairing time, up to 65,000 triangles. Large meshes, instances, textures and effects can be missing. Re-pair to refresh the copy. Moving objects is limited to eligible unlocked, unparented primitives, meshes and models without animated position. It is disabled while recording. Undo the move in Image Viewer.
+
+## Camera controls and takes
+
+- **Units per metre** scales physical movement from 0.1 to 100 scene units per metre. Smoothing is in milliseconds. Use zero for direct tracking. The six axis locks constrain position and rotation independently.
+- **Focal length** controls the lens. Focus distance and f-stop are static settings on the resulting camera, used by USD and Blender. Set f-stop to zero to disable depth of field. The streamed raster preview does not simulate focus blur.
+- Recording samples at the scene frame rate from the current playhead. The timeline advances through the existing shot. Longer recordings extend it when saved. A take is limited to 18,000 frames. A tracking gap over 1.5 seconds ends the recording.
+- Select a saved take to disconnect and look through its camera. Scrub or edit it in the Curve Editor. Save the USD scene to retain the cameras. The Blender export’s separate animation limits still apply.

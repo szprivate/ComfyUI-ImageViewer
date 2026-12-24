@@ -992,6 +992,10 @@ def export_scene(scene, path, bake=True, payloads=None, geometry=None, item_json
             xformable = UsdGeom.Xform.Define(stage, prim_path)
         elif kind == "camera":
             cam = UsdGeom.Camera.Define(stage, prim_path)
+            if item.get("focusDistance"):
+                cam.CreateFocusDistanceAttr(float(item["focusDistance"]))
+            if item.get("fStop"):
+                cam.CreateFStopAttr(float(item["fStop"]))
             # The film back takes the shape of the picture: the vertical
             # aperture (and so the vertical fov) stays put, and the horizontal
             # one follows the resolution's aspect.
@@ -1521,6 +1525,9 @@ def _item_from_prim(prim, xformable, is_camera, shape, asset, stage):
     if is_camera:
         cam = UsdGeom.Camera(prim)
         focal = cam.GetFocalLengthAttr().Get()
+        for key, attr in (("focusDistance", cam.GetFocusDistanceAttr()), ("fStop", cam.GetFStopAttr())):
+            if attr.HasAuthoredValueOpinion() and (attr.Get() or 0) > 0:
+                item[key] = attr.Get()
         aperture = cam.GetVerticalApertureAttr().Get()
         item["fov"] = _focal_to_fov(focal, aperture)
         # Only the shape of the picture is in the stage, not its size: 1080

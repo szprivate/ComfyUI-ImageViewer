@@ -404,6 +404,10 @@ def render():
         if i == 0:
             scene.camera = obj
         data.sensor_fit = "HORIZONTAL"
+        if cam.get("fStop"):
+            data.dof.use_dof = True
+            data.dof.aperture_fstop = cam["fStop"]
+            data.dof.focus_distance = cam.get("focusDistance", 10)
         data.clip_start, data.clip_end = cam["near"], cam["far"]
         if cam["ortho"]:
             data.type = "ORTHO"

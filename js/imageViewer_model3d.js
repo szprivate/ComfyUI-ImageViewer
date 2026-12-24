@@ -1145,6 +1145,7 @@ export class Model3DView {
         if (this._msBox) this._msPlace();
         if (this._me) this._meTick();
         if (this._keepFrame) this._frameKeep();
+        this._vcamDraw?.();
         if (again) this.requestRender();
     }
 
@@ -3409,6 +3410,7 @@ export class Model3DView {
 
     dispose() {
         this.shaderDock?.close(true);
+        this._vcamStop?.();
         this._loadId++;
         if (this._walk) this.walkExit();
         for (const [id, entry] of [...this._entries]) { this._disposeEntry(entry, true); this._entries.delete(id); }
