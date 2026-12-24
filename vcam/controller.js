@@ -31,8 +31,9 @@ function connect(token) {
         }
         const msg=JSON.parse(e.data);
         if(msg.type==="settings") {
-            if(!settings.type) status(navigator.xr && !$("vr").hidden?"Paired · select Enter VR":"Paired · enable Motion or use the pads");
+            if(!settings.type) status(navigator.xr && !$("vr").hidden?"Paired · select Enter VR":"Paired · use sticks or Motion");
             settings=msg;
+            $("rec").classList.toggle("live",!!msg.recording);
             $("rec").textContent=msg.recording?"■ Stop":"● Rec";
             for(const k of ["mm","focus","aperture"]) {
                 if(!$(k).matches(":active")) $(k).value=msg[k];
@@ -61,25 +62,75 @@ function label(k) {
 }
 for(const k of ["mm","focus","aperture"]) $(k).oninput=()=>{label(k);send({[k]:+$(k).value});};
 for(const [id,action] of [["reset","recenter"],["rec","record"],["still","still"]]) $(id).onclick=()=>send({action});
+// Safari can ignore viewport zoom limits. Suppress native page gestures while
+// leaving independent pointer streams available for simultaneous stick control.
+for(const type of ["gesturestart","gesturechange","gestureend"])
+    document.addEventListener(type,e=>e.preventDefault(),{passive:false});
+document.addEventListener("touchmove",e=>{
+    if(e.touches.length>1) e.preventDefault();
+},{passive:false});
+$("lens").onclick=()=>{
+    $("sliders").hidden=!$("sliders").hidden;
+    $("lens").setAttribute("aria-expanded",String(!$("sliders").hidden));
+};
+$("fit").onclick=()=>{
+    const fit=$("image").classList.toggle("fit");
+    $("fit").setAttribute("aria-pressed",String(fit));
+    $("fit").textContent=fit?"Fill":"Fit";
+};
+const portrait=matchMedia("(orientation: portrait)");
+const resetControls=[];
 function joystick(el,values) {
-    el.onpointerdown=e=>{
-        el.setPointerCapture(e.pointerId);
+    const cap=el.querySelector("span");
+    let pointer=null;
+    function drag(e) {
+        if(e.pointerId!==pointer) return;
         const r=el.getBoundingClientRect();
-        el.onpointermove=m=>{
-            values[0]=T.MathUtils.clamp((m.clientX-r.left)/r.width*2-1,-1,1);
-            values[1]=T.MathUtils.clamp((m.clientY-r.top)/r.height*2-1,-1,1);
-        };
-        el.onpointermove(e);
+        const x=e.clientX-r.left-r.width/2, y=e.clientY-r.top-r.height/2;
+        const travel=(r.width-cap.offsetWidth)/2;
+        const radius=Math.max(travel,Math.hypot(x,y));
+        values[0]=x/radius;
+        values[1]=y/radius;
+        cap.style.transform="translate("+values[0]*travel+"px,"+values[1]*travel+"px)";
+    }
+    function release(e) {
+        if(e && e.pointerId!==pointer) return;
+        pointer=null;
+        values.fill(0);
+        cap.style.transform="";
+        el.classList.remove("active");
+    }
+    el.onpointerdown=e=>{
+        if(pointer!==null) return;
+        pointer=e.pointerId;
+        el.setPointerCapture(pointer);
+        el.classList.add("active");
+        drag(e);
     };
-    el.onlostpointercapture=()=>{el.onpointermove=null;values.fill(0);};
+    el.onpointermove=drag;
+    el.onpointerup=el.onpointercancel=el.onlostpointercapture=release;
+    resetControls.push(release);
 }
+function idle(){
+    resetControls.forEach(reset=>reset());
+    elevation=0;
+}
+window.addEventListener("blur",idle);
+document.addEventListener("visibilitychange",idle);
+function rotate(){
+    idle();
+    if(motion) motion="pending";
+}
+window.addEventListener("orientationchange",rotate);
+screen.orientation?.addEventListener("change",rotate);
+portrait.addEventListener("change",rotate);
 joystick($("move"),move);joystick($("look"),look);
 for(const [id,dir] of [["up",1],["down",-1]]) {
     $(id).onpointerdown=e=>{$(id).setPointerCapture(e.pointerId);elevation=dir;};
     $(id).onlostpointercapture=()=>elevation=0;
 }
 function sensor(e) {
-    if(!motion || e.alpha==null || e.beta==null || e.gamma==null) return;
+    if(portrait.matches || !motion || e.alpha==null || e.beta==null || e.gamma==null) return;
     const r=Math.PI/180;
     orientation.setFromEuler(new T.Euler(e.beta*r,e.alpha*r,-e.gamma*r,"YXZ"))
         .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2))
@@ -98,7 +149,7 @@ $("motion").onclick=async()=>{
 };
 function tick(t) {
     requestAnimationFrame(tick);
-    if(xr || t-last<16 || !settings.type) return;
+    if(xr || portrait.matches || t-last<16 || !settings.type) return;
     const dt=Math.min(.05,(t-last)/1000);last=t;
     bias.multiply(new T.Quaternion().setFromEuler(new T.Euler(-look[1]*dt,-look[0]*dt,0,"YXZ")));
     const q=orientation.clone().multiply(bias);

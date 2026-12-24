@@ -76,9 +76,11 @@ By default the service tries port 9443 and falls back to a temporary port if bus
 
 ### Phone browser
 
-Open the pairing link on the phone. Tap **Motion** and grant orientation access. Use **Move** for translation, **Look** to turn, and the arrows for height. **Hold** freezes sensor orientation. Browser mode uses touch for translation even when motion tracking is on. The viewfinder is a compressed 480-pixel-wide preview at up to ten frames per second.
+Open the pairing link on the phone and turn it sideways. If the rotation prompt stays visible, turn off Portrait Orientation Lock in Control Center. The 16:9 viewfinder fills the available landscape space. Tap **Fit** to see the whole source image when its edges are cropped, or **Fill** to return. This only changes the phone preview. Tap **Lens** to show or hide focal length, focus and aperture.
 
-![Browser viewfinder and lens controls](../images/virtual-camera-phone.png)
+Drag the **Move** and **Look** sticks together to travel and turn. Release either stick to center it. Use the arrows for height. For sensor control, tap **Motion** and grant orientation access. **Hold** freezes sensor orientation. Browser mode uses touch for translation even when motion tracking is on. The viewfinder is a compressed 480-pixel-wide preview at up to ten frames per second.
+
+![Landscape browser viewfinder with Move and Look sticks](../images/virtual-camera-phone.png)
 
 ### Quest 3
 
