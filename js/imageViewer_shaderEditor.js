@@ -4,26 +4,25 @@ import { notice } from "./imageViewer_notice.js";
 import { shaderPalette } from "./imageViewer_theme.js";
 
 const css = `
-:host{${shaderPalette()}color-scheme:var(--iv-shader-scheme);accent-color:var(--iv-shader-accent);position:absolute;inset:auto 0 0;z-index:25;height:48%;max-height:78%;color:var(--iv-shader-text);background:var(--iv-shader-panel);font:12px system-ui}
+:host{${shaderPalette()}color-scheme:var(--iv-shader-scheme);accent-color:var(--iv-shader-accent);flex:1;min-height:0;min-width:0;container-type:inline-size;color:var(--iv-shader-text);background:var(--iv-shader-panel);font:12px system-ui}
 section{height:100%;display:flex;flex-direction:column;overflow:auto}
-.resize{height:6px;flex:none;cursor:ns-resize;background:var(--iv-shader-border);touch-action:none}
-.resize:hover{background:var(--iv-shader-accent)}
 header select{max-width:175px}
 .library{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px;background:var(--iv-shader-panel)}
 .library[hidden]{display:none}
 .library select{max-width:220px}
 header,footer,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-header,footer{padding:6px 10px;background:var(--iv-shader-bar)}
+header,footer{padding:4px 8px;background:var(--iv-shader-bar)}
 strong{margin-right:auto}button,select,input{font:inherit;background:var(--iv-shader-button);color:inherit;border:1px solid var(--iv-shader-border);border-radius:5px;padding:5px 8px;min-width:0}
 button,select{cursor:pointer}button:hover{background:var(--iv-shader-hover)}button:disabled{opacity:.45}
 .primary{background:var(--iv-shader-selected);border-color:var(--iv-shader-accent);font-weight:600}
 :focus-visible{outline:2px solid var(--iv-shader-accent);outline-offset:-2px}
 option,optgroup{background:var(--iv-shader-button);color:var(--iv-shader-text)}
 main{display:grid;grid-template-columns:minmax(0,1fr) min(36%,265px);min-height:120px;flex:1}
-.canvas{overflow:auto;background:var(--iv-shader-canvas) radial-gradient(var(--iv-shader-grid) 1px,transparent 1px) 0 0/18px 18px}
-.board{width:3600px;height:2400px;position:relative;transform-origin:top left}
-svg{position:absolute;inset:0;pointer-events:none}
-article{position:absolute;width:213px;border-radius:8px;background:var(--iv-shader-card);box-shadow:0 6px 16px #0005;border:1px solid var(--iv-shader-border)}
+.canvas{overflow:clip;position:relative;touch-action:none;cursor:grab;outline:none;background:var(--iv-shader-canvas) radial-gradient(var(--iv-shader-grid) 1px,transparent 1px) 0 0/18px 18px}
+.canvas.panning{cursor:grabbing}
+.board{position:absolute;left:0;top:0;transform-origin:top left}
+svg{position:absolute;inset:0;overflow:visible;pointer-events:none}
+article{cursor:default;position:absolute;width:213px;border-radius:8px;background:var(--iv-shader-card);box-shadow:0 6px 16px #0005;border:1px solid var(--iv-shader-border)}
 article.active{outline:2px solid var(--iv-shader-accent)}
 h3{background:color-mix(in srgb,var(--category) 23%,var(--iv-shader-card));margin:0;padding:9px 10px;font-size:13px;cursor:move;touch-action:none;user-select:none;border-radius:7px 7px 0 0}
 .port{border:none;background:none;width:100%;display:flex;align-items:center;gap:8px;padding:5px 8px;text-align:left}
@@ -34,13 +33,23 @@ img.preview{width:100%;max-height:180px;object-fit:contain;border-radius:6px;dis
 .row{margin:8px 0}.row>label{flex:1}
 input[type=number]{width:65px}input[type=color]{width:65px;height:28px;padding:1px}
 aside select,aside input[type=file]{max-width:100%}small{color:var(--iv-shader-muted)}
+@container (max-width:680px){
+    main{grid-template-columns:1fr;grid-template-rows:minmax(130px,1fr) minmax(100px,36%);min-height:235px}
+    header,footer{gap:4px}
+    footer .status{flex-basis:100%}
+    img.preview{float:right;width:38%;margin-left:8px}
+}
 .status{flex:1;font-size:12px}h4{margin:16px 0 8px;font-size:14px}
 `;
 
 export async function editShader(p, item) {
     const view = p._modelView();
     if (!view?.root) return;
-    if (view.shaderDock?.item === item) return;
+    function showPanel() {
+        p.setPanelDocked("shader3d", true);
+        if (p._dockEntry("shader3d")?.entry.collapsed) p.dockToggleCollapsed("shader3d");
+    }
+    if (view.shaderDock?.item === item) return showPanel();
     if (view.shaderDock && !view.shaderDock.close()) return;
     const variants = new Map();
     const variantKey = n => JSON.stringify([n.kind, n.settings]);
@@ -64,8 +73,8 @@ export async function editShader(p, item) {
     const doc = p.container.ownerDocument, host = doc.createElement("div");
     if (view.shaderDock || !view.root?.isConnected) return;
     host.className = "shader-dock";
-    view.root.append(host);
-    host.addEventListener("keydown", e => e.stopPropagation());
+    p.shader3dPanel.append(host);
+    showPanel();
     const shadow = host.attachShadow({mode:"open"});
     function add(parent, tag, text="", cls="") {
         const el = doc.createElement(tag);
@@ -80,12 +89,10 @@ export async function editShader(p, item) {
     }
     add(shadow,"style",css);
     const box = add(shadow,"section");
-    const grip = add(box,"div","","resize");
-    grip.title = "Resize shader panel";
     const head = add(box,"header");
     const library = add(box,"div","","library");
     library.hidden = true;
-    add(head,"strong","Shader nodes · " + item.name);
+    add(head,"strong",item.name);
     const pick = add(head,"select");
     const groups = new Map();
     for (const [kind, schema] of Object.entries(catalog)) {
@@ -118,17 +125,64 @@ export async function editShader(p, item) {
         for (const el of board.querySelectorAll("article")) el.classList.toggle("active", +el.dataset.id === node.id);
         inspect();
     }
-    function resetZoom(v) { zoom = Math.min(1.5, Math.max(.45,v)); board.style.transform = "scale("+zoom+")"; }
+    // Use Comp's graph coordinates, wheel sensitivity and zoom limits.
+    let panX = 0, panY = 0, fitted = true;
+    function placeBoard() {
+        board.style.transform = `translate(${panX}px,${panY}px) scale(${zoom})`;
+        const step = 18 * zoom * (zoom < .35 ? 4 : 1);
+        canvas.style.backgroundSize = `${step}px ${step}px`;
+        canvas.style.backgroundPosition = `${panX-step/2}px ${panY-step/2}px`;
+    }
+    function zoomAt(scale, x=canvas.clientWidth/2, y=canvas.clientHeight/2) {
+        const next = Math.max(.15, Math.min(3, scale));
+        panX = x - (x-panX)*next/zoom;
+        panY = y - (y-panY)*next/zoom;
+        zoom = next;
+        fitted = false;
+        placeBoard();
+    }
+    canvas.tabIndex = 0;
+    canvas.addEventListener("wheel", e => {
+        e.preventDefault(); e.stopPropagation();
+        const r = canvas.getBoundingClientRect();
+        zoomAt(zoom * Math.exp(-e.deltaY*.0015), e.clientX-r.left, e.clientY-r.top);
+    }, {passive:false});
+    canvas.addEventListener("pointerdown", e => {
+        if (e.button !== 0 && e.button !== 1) return;
+        canvas.focus({preventScroll:true});
+        if (e.button === 0 && e.target.closest("article")) return;
+        e.preventDefault(); e.stopPropagation();
+        const x = e.clientX-panX, y = e.clientY-panY;
+        canvas.setPointerCapture(e.pointerId);
+        canvas.classList.add("panning");
+        canvas.onpointermove = move => {
+            if (move.pointerId !== e.pointerId) return;
+            panX = move.clientX-x; panY = move.clientY-y;
+            fitted = false; placeBoard();
+        };
+        canvas.onlostpointercapture = () => {
+            canvas.onpointermove = null;
+            canvas.classList.remove("panning");
+        };
+    }, true);
+    host.addEventListener("keydown", e => {
+        e.stopPropagation();
+        if (e.composedPath()[0].matches("input,select,textarea")) return;
+        if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault(); fit();
+        }
+    });
     pick.value = "TexNoise";
     button(head,"+ Add", () => {
         if (graph.nodes.length >= 64) throw new Error("Limit of 64 nodes.");
         record();
         selected = { id: Math.max(...graph.nodes.map(n => n.id))+1, kind: pick.value,
-            x: Math.round(canvas.scrollLeft/zoom)+28, y: Math.round(canvas.scrollTop/zoom)+45+(graph.nodes.length-2)%5*54 };
-        graph.nodes.push(selected); draw();
+            x: Math.round((20-panX)/zoom), y: Math.round((18-panY)/zoom)+(graph.nodes.length-2)%5*34 };
+        fitted=false; graph.nodes.push(selected); draw();
     });
     button(head,"Undo",()=>undo(history,redo)); button(head,"Redo",()=>undo(redo,history));
-    button(head,"−",()=>resetZoom(zoom-.1)); button(head,"+",()=>resetZoom(zoom+.1));
+    button(head,"−",()=>zoomAt(zoom/1.2)); button(head,"+",()=>zoomAt(zoom*1.2));
+    button(head,"Fit",fit).title="Frame all nodes (F)";
     const request = async job => (await blenderJob(job)).json();
     const files = add(library,"select"), materials = add(library,"select");
     files.title = "Saved Blender scene"; materials.title = "Material";
@@ -162,8 +216,7 @@ export async function editShader(p, item) {
         record(); Object.assign(graph,next); pending=null; expanded.clear();
         selected=graph.nodes.find(n=>n.kind==="BsdfPrincipled") || graph.nodes[0];
         library.hidden=true;
-        canvas.scrollTo(0,0);
-        fit(); draw();
+        draw(); fit();
         status.textContent="Material loaded. Preview or apply to " + item.name + ".";
     });
     button(library,"Refresh",refresh);
@@ -172,7 +225,7 @@ export async function editShader(p, item) {
         library.hidden=!library.hidden;
         if (!library.hidden) await refresh();
     });
-    button(head,"Close",()=>close());
+    button(head,"Cancel",()=>close());
     // Retain socket type cues while adapting their contrast to the palette.
     const colors = {SHADER:"#82d599",RGBA:"#e8c358",VECTOR:"#9093ff",VALUE:"#b8c2ca",BOOLEAN:"#df92d6"};
     const ports = new Map();
@@ -197,7 +250,7 @@ export async function editShader(p, item) {
     function draw() {
         board.replaceChildren(); ports.clear();
         const svg = doc.createElementNS("http://www.w3.org/2000/svg","svg");
-        svg.setAttribute("width","3600"); svg.setAttribute("height","2400"); board.append(svg);
+        svg.setAttribute("width","1"); svg.setAttribute("height","1"); board.append(svg);
         for (const n of graph.nodes) {
             const schema = schemaFor(n), card = add(board,"article");
             card.dataset.id = n.id;
@@ -207,12 +260,13 @@ export async function editShader(p, item) {
             const category = {Shader:colors.SHADER, Output:"#dc6458", Texture:"#db8536", Color:colors.RGBA, Vector:colors.VECTOR};
             bar.style.setProperty("--category", category[schema.group] || "var(--iv-shader-accent)");
             bar.onpointerdown = e => {
+                if (e.button !== 0) return;
                 select(n); bar.setPointerCapture(e.pointerId);
                 const x=n.x, y=n.y; let moved=false;
                 bar.onpointermove = ev => {
-                    if (!moved) { record(); moved=true; }
-                    n.x=Math.round(Math.max(0,Math.min(3370,x+(ev.clientX-e.clientX)/zoom)));
-                    n.y=Math.round(Math.max(0,Math.min(2000,y+(ev.clientY-e.clientY)/zoom)));
+                    if (!moved) { record(); moved=true; fitted=false; }
+                    n.x=Math.round(x+(ev.clientX-e.clientX)/zoom);
+                    n.y=Math.round(y+(ev.clientY-e.clientY)/zoom);
                     place(); wires();
                 };
                 bar.onlostpointercapture=()=>bar.onpointermove=null;
@@ -359,32 +413,41 @@ export async function editShader(p, item) {
         observer.disconnect();
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         host.remove();
-        view.stage.style.bottom="";
-        view.host.style.removeProperty("--shader-dock-height");
         view.shaderDock=null;
-        view._resize();
+        p.setPanelDocked("shader3d",false);
         return true;
     }
     function fit() {
-        resetZoom(Math.min(.92, canvas.clientWidth / Math.max(...graph.nodes.map(n=>n.x+240)),
-            canvas.clientHeight / Math.max(...graph.nodes.map(n=>n.y+285))));
+        const cards = [...board.querySelectorAll("article")];
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h || !cards.length) return;
+        const left = Math.min(...cards.map(c=>c.offsetLeft));
+        const top = Math.min(...cards.map(c=>c.offsetTop));
+        const right = Math.max(...cards.map(c=>c.offsetLeft+c.offsetWidth));
+        const bottom = Math.max(...cards.map(c=>c.offsetTop+c.offsetHeight));
+        zoom = Math.max(.15, Math.min(1.5, w/(right-left+60), h/(bottom-top+50)));
+        panX = (w-(right+left)*zoom)/2;
+        panY = (h-(bottom+top)*zoom)/2;
+        fitted = true;
+        placeBoard();
     }
-    grip.onpointerdown = e => {
-        grip.setPointerCapture(e.pointerId);
-        grip.onpointermove = event => {
-            const rect=view.root.getBoundingClientRect();
-            host.style.height=Math.max(210,rect.bottom-event.clientY)+"px";
-        };
-        grip.onlostpointercapture=()=>grip.onpointermove=null;
-    };
-    function resize() {
-        view.stage.style.bottom=host.offsetHeight+"px";
-        view.host.style.setProperty("--shader-dock-height",host.offsetHeight+"px");
-        view._resize();
-    }
-    const observer = new view.win.ResizeObserver(resize);
-    observer.observe(host);
+    let width = canvas.clientWidth, height = canvas.clientHeight;
+    const observer = new view.win.ResizeObserver(() => {
+        if (!canvas.clientWidth || !canvas.clientHeight) return;
+        if (fitted) fit();
+        else {
+            // Keep the graph point in the middle when changing dock slots.
+            panX += (canvas.clientWidth-width)/2;
+            panY += (canvas.clientHeight-height)/2;
+            placeBoard();
+        }
+        width = canvas.clientWidth;
+        height = canvas.clientHeight;
+        wires();
+    });
+    observer.observe(canvas);
     view.shaderDock={item,close};
-    status.textContent="Connect an output to an input. Drag headers to move nodes.";
-    resize(); fit(); draw();
+    status.textContent="Drag to pan · Wheel to zoom · F to frame all · Click an output then an input to connect";
+    draw(); fit();
+    canvas.focus({preventScroll:true});
 }

@@ -72,7 +72,10 @@ export const UIMixin = {
     // keystroke the viewer claims can be stopped before ComfyUI's own global
     // handler — which sits on window in the bubble phase — ever sees it.
     handleKeyDown(e) {
-        const target   = e.composedPath()[0];
+        const path = e.composedPath();
+        // The shader graph owns its shortcuts, including F to frame its nodes.
+        if (path.some(el => el.classList?.contains("shader-dock"))) return;
+        const target = path[0];
         const isTyping = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
             || target.isContentEditable;
         if ((!isTyping || target === this.shadowRoot.getElementById("timeline")) &&

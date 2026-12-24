@@ -81,6 +81,7 @@ const DOCK_PANELS = {
     mmPlate: { prop: "mmPlatePanel", label: "Plate", minW: 260, minH: 160, defaultRail: "bottom", size: 2, tabWith: "curves" },
     // The Render panel: the render settings, one frame's passes and an AI workflow over them
     // (imageViewer_previzRenderPanel.js; the Render dialog was merged into it, Sebastian 2026-11-24).
+    shader3d: { prop: "shader3dPanel", label: "Shader Editor", minW: 320, minH: 330, defaultRail: "bottom", size: 2 },
     render3d: { prop: "render3dPanel", label: "Render", minW: 260, minH: 220, defaultRail: "right", size: 2 },
     // The AI Render Stack: the workflows the Render panel runs over its passes, in order
     // (imageViewer_previzRenderPanel.js createStackPanelInstance).

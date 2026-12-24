@@ -352,6 +352,64 @@ class DockSplitTests(unittest.TestCase):
         self.assertGreaterEqual(out["primary"], 2)
         self.assertEqual(self.errors, [])
 
+    def test_shader_panel_navigation_and_docking(self):
+        pg = self.page()
+        pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+        pg.wait_for_function("window.__ready===true", timeout=20000)
+        # A minimal catalog keeps the graph gestures independent of a Blender install.
+        def node(name, inputs, outputs):
+            def sockets(names):
+                return [dict(id=k, name=k, type="SHADER") for k in names]
+            return dict(label=name, group="Shader", inputs=sockets(inputs), outputs=sockets(outputs), settings={})
+        catalog = dict(BsdfPrincipled=node("Principled", [], ["BSDF"]),
+                       OutputMaterial=node("Output", ["Surface"], []), TexNoise=node("Noise", [], ["Fac"]))
+        pg.route("**/imageviewer/blender", lambda route: route.fulfill(json=catalog))
+        pg.evaluate("""async () => {
+            const p = __panel;
+            await p.spaceOpen("3d");
+            await p.previzAddMesh("box");
+            p.setPanelDocked("shader3d", true);
+        }""")
+        pg.locator("#shader3d-panel .shader-start:visible").click(timeout=5000)
+        canvas = pg.locator(".shader-dock .canvas")
+        canvas.wait_for(timeout=5000)
+        pg.wait_for_timeout(150)
+
+        def transform():
+            return canvas.evaluate("""el => {
+                const m = new DOMMatrix(getComputedStyle(el.querySelector(".board")).transform);
+                return [m.a, m.e, m.f];
+            }""")
+
+        box = canvas.bounding_box()
+        x, y = box["x"]+50, box["y"]+40
+        scale, left, top = transform()
+        pg.mouse.move(x, y)
+        pg.mouse.wheel(0, -180)
+        pg.wait_for_timeout(200)
+        zoom, dx, dy = transform()
+        self.assertGreater(zoom, scale)
+        self.assertAlmostEqual((50-dx)/zoom, (50-left)/scale, delta=.1)
+        self.assertAlmostEqual((40-dy)/zoom, (40-top)/scale, delta=.1)
+        self.drag(pg, (x, y), (x+45, y+20))
+        self.assertAlmostEqual(transform()[1], dx+45, delta=1)
+        self.assertAlmostEqual(transform()[2], dy+20, delta=1)
+        pg.keyboard.press("f")
+        self.assertEqual(transform(), [scale, left, top])
+
+        pg.locator(".shader-dock").get_by_text("+ Add", exact=True).click()
+        view = self.rect(pg, "view")
+        self.drag(pg, self.header(pg, "#shader3d-panel"), (view["l"]+35, view["t"]+view["h"]/2))
+        self.assertLessEqual(self.rect(pg, "#shader3d-panel")["r"], self.rect(pg, "view")["l"])
+        saved = pg.evaluate("() => __panel.serializeDock()")
+        pg.evaluate("() => __panel.dockPanelTo('shader3d', 'bottom')")
+        self.assertTrue(pg.evaluate("layout => __panel.applyDockData(layout)", saved))
+        self.assertLessEqual(self.rect(pg, "#shader3d-panel")["r"], self.rect(pg, "view")["l"])
+        pg.locator("#shader3d-hide-btn:visible").click()
+        pg.evaluate('() => __panel.setPanelDocked("shader3d", true)')
+        self.assertEqual(canvas.locator("article").count(), 3)
+        self.assertEqual(self.errors, [])
+
     def test_a_second_parameters_panel_is_a_channel_box_with_its_own_pin(self):
         # tabs.html: the bare viewer; a 3D space makes the Parameters panel the Channel Box.
         pg = self.page()

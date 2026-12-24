@@ -11,6 +11,20 @@ import { SHADE_PRESETS, canShade, shadeOf, setShade } from "./imageViewer_shadeD
 const pct = (v) => String(Math.round(v * 100) / 100);
 
 export const PrevizShadeMixin = {
+    previzInitShaderPanel() {
+        const panel = this.shader3dPanel;
+        if (!panel || panel.querySelector(".shader-start")) return;
+        const start = panel.ownerDocument.createElement("button");
+        start.className = "previz-btn shader-start";
+        start.textContent = "Edit selected object's shader";
+        start.onclick = () => {
+            const item = this.isPrevizTab() && this._previzMeshItem(this._previzSelection);
+            if (item && canShade(item)) editShader(this, item);
+            else start.textContent = "Select a shape, mesh or model in 3D, then click here";
+        };
+        panel.append(start);
+    },
+
 
     /**
      * Put a shader on items (a patch of color / roughness / metalness, merged), or take it off (null).

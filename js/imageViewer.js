@@ -921,6 +921,7 @@ class ViewerPanel extends HTMLElement {
                                        // The matchmove guide and its plate (imageViewer_previzMatchmove.js).
                                        ['mmGuide', 'mmGuidePanel', 'mm-guide-panel'],
                                        ['mmPlate', 'mmPlatePanel', 'mm-plate-panel'],
+                                       ['shader3d', 'shader3dPanel', 'shader3d-panel'],
                                        // The Render panel (imageViewer_previzRenderPanel.js).
                                        ['render3d', 'render3dPanel', 'render3d-panel'],
                                        // The AI Render Stack panel (imageViewer_previzRenderPanel.js).
@@ -934,6 +935,7 @@ class ViewerPanel extends HTMLElement {
             }
             this[prop] = lp;
         }
+        this.previzInitShaderPanel();
         // Anim Layers, the same way (a cached older markup lacks it).
         this.animLayersPanel = sr.getElementById('anim-layers-panel');
         if (!this.animLayersPanel && this.channelsPanel && this.channelsPanel.parentNode) {

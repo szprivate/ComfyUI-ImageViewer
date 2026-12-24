@@ -1152,6 +1152,8 @@ textarea.param-input {
 /* Previz panel: the outliner, transforms and keys for a 3D scene
    (imageViewer_mixinPreviz.js). A dock panel like the file browser — the rail
    sizes it, and it no longer covers the corner of the picture it describes. */
+.shader3d-panel .shader-start { margin: auto; white-space: normal; }
+.shader3d-panel:has(.shader-dock) .shader-start { display: none; }
 .previz-panel {
     width: 250px; min-width: 210px; flex-shrink: 0;
     background: linear-gradient(180deg,#0d0d0d,#0b0b0b);
@@ -3071,7 +3073,7 @@ audio.src-media { width: 90%; }
 .model-pane-split { position: absolute; z-index: 2; pointer-events: auto; }
 .model-pane-split.x { cursor: col-resize; }
 .model-pane-split.y { cursor: row-resize; }
-.viewport.model-mode #shape-overlay { top: auto; bottom: calc(10px + var(--shader-dock-height, 0px)); left: 10px; }
+.viewport.model-mode #shape-overlay { top: auto; bottom: 10px; left: 10px; }
 .model-axes { position: absolute; right: 6px; bottom: 6px; pointer-events: auto; cursor: pointer; overflow: visible; }
 .model-axes-bg { fill: transparent; transition: fill 0.12s; }
 .model-axes:hover .model-axes-bg { fill: rgba(255, 255, 255, 0.08); }
