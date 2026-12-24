@@ -7,7 +7,7 @@ const rad=Math.PI/180;
 const zero=()=>[0,0,0];
 export const presets=["Free camera","Follower car","Russian arm","Camera cage","Dolly","Technocrane","Steadicam","Drone","Turntable","Cable cam"];
 
-function angles(T,q,previous) {
+export function angles(T,q,previous) {
     const a=new T.Euler().setFromQuaternion(q,"XYZ").toArray().slice(0,3).map(v=>v/rad);
     if (!previous) return a;
     const near=v=>v.map((n,i)=>n+360*Math.round((previous[i]-n)/360));

@@ -396,6 +396,32 @@ class MatchmoveBrowserTests(unittest.TestCase):
             self.assertFalse(r["ok"], r)
             self.assertIn("other", pg.evaluate("() => window.__panel.previzScene().items.find((i) => i.name === 'Plate').src.path"))
 
+            # Reverse the actual solve onto an object with its own local motion.
+            reversal = pg.evaluate("""async () => {
+                const P = window.__panel, V = P._model3d, scene = P.previzScene();
+                const mm = P._mmCur().mm, camera = scene.items.find(i=>i.id===mm.scene.camera);
+                const car = await P.previzAddMesh("box");
+                car.position = [2,1,-1]; car.pivot = [0.2,0.3,1];
+                car.tracks.rotation = [{f:0,v:[0,0,0],ease:"linear"},{f:scene.length-1,v:[7,40,5],ease:"linear"}];
+                const frames = () => Array.from({length:scene.length}, (_,f)=>{
+                    V.applyFrame(f);
+                    const cam = V._entries.get(camera.id).camera, body = V._entries.get(car.id).body;
+                    cam.updateWorldMatrix(true,false); body.updateWorldMatrix(true,false);
+                    return [cam.matrixWorld.toArray(),cam.matrixWorld.clone().invert().multiply(body.matrixWorld).toArray()];
+                });
+                P.setFrame(7);
+                const before = frames();
+                await P.matchmoveReverse(camera.id,car.id);
+                const after = frames();
+                const error = (a,b) => Math.max(...a.map((v,j)=>Math.abs(v-b[j])));
+                return [Math.max(...after.map(([cam])=>error(cam,before[7][0]))),
+                        Math.max(...after.map(([,pose],f)=>error(pose,before[f][1]))),
+                        car.tracks.position.length, !!camera.tracks.rotation,
+                        scene.items.find(i=>i.id===mm.scene.plate).parent===camera.id];
+            }""")
+            self.assertLess(max(reversal[:2]), 1e-6, reversal)
+            self.assertEqual(reversal[2:], [N, False, True])
+
             # The layout button toggles one view and the split used last; its caret is View > Layout.
             lay = pg.evaluate("""async () => { const V = window.__panel._model3d; const b = V.ui.layoutBtn; const out = [V._paneState().layout];
                 const wait = () => new Promise((r) => setTimeout(r, 120));
@@ -422,6 +448,39 @@ class MatchmoveBrowserTests(unittest.TestCase):
             pg.wait_for_timeout(300)
             back = pg.evaluate("() => [window.__panel.isPanelDocked('mmGuide'), window.__panel.isPanelDocked('mmPlate')]")
             self.assertEqual(back, [True, True])
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
+
+    def test_reverse_bake_from_scene_step(self):
+        pg = self._page()
+        try:
+            pg.evaluate("""() => { const P=window.__panel; P.matchmovePickPlate=()=>{}; P.matchmoveOpen(); }""")
+            pg.wait_for_function("() => window.__panel._model3d?.libs?.THREE !== undefined")
+            pg.evaluate("""async () => {
+                const P=window.__panel, st=P._mmCur(), mm=st.mm;
+                st.backplate=false;
+                mm.plate={path:"mock.png",name:"Orbit",width:640,height:360,frames:3,fps:24};
+                mm.solve={focal_px:520,points:[],frames:{}};
+                for(let f=0;f<3;f++) mm.solve.frames[f]={R:[[1,0,0],[0,1,0],[0,0,1]],t:[-f,0,0]};
+                P._mmSave=async()=>{};
+                await P.matchmoveBuild();
+                await P.previzAddMesh("box");
+                P.setFrame(1);
+                mm.step="scene"; P._mmRender();
+            }""")
+            pg.get_by_role("button", name="Reverse bake", exact=True).first.click(timeout=5000)
+            pg.wait_for_function("() => window.__panel.previzScene().items.at(-1).tracks.position?.length===3", timeout=5000)
+            self.assertEqual(pg.evaluate("""() => {
+                const s=window.__panel.previzScene(), c=s.items.find(i=>i.id===s.activeCamera);
+                return [c.position[0],!!c.tracks.position,s.items.at(-1).tracks.position.map(k=>k.v[0])];
+            }"""), [1, False, [1,0,-1]])
+            self.assertEqual(pg.evaluate("""async () => {
+                const P=window.__panel;
+                await P.previzUndo();
+                const s=P.previzScene(), c=s.items.find(i=>i.id===s.activeCamera);
+                return [c.tracks.position.length,!!s.items.at(-1).tracks.position];
+            }"""), [3, False])
             self.assertEqual(self.errors, [])
         finally:
             pg.close()

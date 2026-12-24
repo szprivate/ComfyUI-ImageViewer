@@ -15,6 +15,7 @@
 // (src/matchmove*.py); the arithmetic on the page is imageViewer_matchmoveData.js. Written from scratch.
 import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
+import { reverseBake, reverseTarget } from "./imageViewer_reverseMatchmove.js";
 import * as D from "./imageViewer_matchmoveData.js";
 import * as MS from "./imageViewer_maskShape.js";
 import { blenderJob } from "./imageViewer_blender.js";
@@ -1385,6 +1386,42 @@ export const PrevizMatchmoveMixin = {
 
     // ── step 7: into the scene ───────────────────────────────────────────────
 
+    async matchmoveReverse(cameraId, targetId) {
+        const scene = this.previzScene();
+        const camera = S.itemById(scene, cameraId), target = S.itemById(scene, targetId);
+        const frame = Math.max(0, Math.min(scene.length - 1, Math.round(this.currentFrame || 0)));
+        this.stop?.();
+        const commit = reverseBake(scene, this._model3d, camera, target, frame);
+        this.previzSnapshot("Reverse matchmove");
+        commit();
+        this._previzSelection = target.id;
+        this.previzLookThroughSet(camera.id);
+        await this.previzChanged();
+        this._mmRender();
+        notice("info", "Matchmove reversed", camera.name + " fixed at frame " + frame + ". Baked " + scene.length + " frames onto " + target.name + ".");
+    },
+
+    _mmReverseSection(ctx) {
+        const scene = this.previzScene(), camera = S.itemById(scene, ctx.mm.scene.camera);
+        if (!camera || !(camera.tracks?.position?.length || camera.tracks?.rotation?.length)) return;
+        const pick = this._mmSelect(ctx, [], "", () => {});
+        const fill = () => {
+            const previous = pick.value || this._previzSelection;
+            pick.replaceChildren(new Option("Choose a model or group…", ""));
+            for (const it of scene.items) {
+                if (!it.locator && it.id !== ctx.mm.scene.points && reverseTarget(scene, camera, it))
+                    pick.append(new Option(it.name, it.id));
+            }
+            pick.value = previous;
+            if (!pick.value) pick.value = "";
+        };
+        fill();
+        pick.onfocus = fill;
+        this._mmRow(ctx, "Move instead", pick);
+        this._mmRow(ctx, "", this._mmBtn(ctx, "Reverse bake", () => this.matchmoveReverse(camera.id, pick.value)));
+        this._mmNote(ctx, "Fix the camera at the playhead. Replace the chosen object's position and rotation keys with the combined motion for the whole shot. Other objects stay in place.");
+    },
+
     _mmStepScene(ctx) {
         const { mm, st } = ctx;
         if (!mm.solve) { this._mmNote(ctx, "Solve the camera first.", "warn"); return; }
@@ -1402,6 +1439,7 @@ export const PrevizMatchmoveMixin = {
         this._mmRow(ctx, "", this._mmBtn(ctx, built ? "Build again" : "Build in the scene", () => this.matchmoveBuild(), { primary: true }),
                     this._mmBtn(ctx, "Look through it", () => this.previzLookThroughSet(mm.scene.camera), { disabled: !built }));
         if (!built) return;
+        this._mmReverseSection(ctx);
         if (this._mmGroundSection) this._mmGroundSection(ctx);
         this._mmNote(ctx, "Or orient by hand: pick tracks in the Plate panel (they need a solved point), then:");
         const n = this._mmPickedPoints(st).length;
@@ -1583,6 +1621,9 @@ export const PrevizMatchmoveMixin = {
     _previzMatchmoveMenuEntries() {
         const st = this._mmCur(false);
         const mm = st && st.mm;
+        const scene = this.previzScene();
+        const camera = S.itemById(scene, mm?.scene?.camera) || S.itemById(scene, scene?.activeCamera);
+        const target = S.itemById(scene, this._previzSelection);
         const docked = (id) => this.isPanelDocked && this.isPanelDocked(id);
         const tick = (on, label) => (on ? "✓ " : "") + label;
         return [
@@ -1603,6 +1644,9 @@ export const PrevizMatchmoveMixin = {
             { label: "Carry tracks on", disabled: !(mm && mm.tracks.length), run: () => this.matchmoveExtendTracks().catch((e) => notice("error", "Tracking", e.message)) },
             { label: "Solve the camera", disabled: !(mm && mm.tracks.length >= 8), run: () => this.matchmoveSolve().catch((e) => notice("error", "Solve", e.message)) },
             { label: "Build in the scene", disabled: !(mm && mm.solve), run: () => this.matchmoveBuild().catch((e) => notice("error", "Build", e.message)) },
+            { label: "Reverse bake onto selected object", disabled: !reverseTarget(scene, camera, target),
+              title: "Freeze the matchmove camera at the playhead and combine its motion with the selected object's animation over the shot",
+              run: () => this.matchmoveReverse(camera.id, target.id).catch((e) => notice("error", "Reverse bake", e.message)) },
             { label: "Lens into Comp", disabled: !(mm && mm.plate), run: () => this.matchmoveLensToComp("undistort").catch((e) => notice("error", "Comp", e.message)) },
             { label: "Lens chart, full screen…", title: "A checkerboard to film with the shot's lens; the lens step reads that film", run: () => this.matchmoveLensChart() },
         ];
