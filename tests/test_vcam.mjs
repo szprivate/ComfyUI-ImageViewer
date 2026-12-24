@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "../vendor/three/three.core.js";
-import {makeTake,tracker,validPose} from "../js/imageViewer_vcamData.js";
+import {makeTake,tracker,validPose,splitPasses} from "../js/imageViewer_vcamData.js";
 import {makeScene,parseScene,serializeScene} from "../js/imageViewer_scene3d.js";
 
 const pose=(x,angle=0)=>({p:[x,0,0],q:new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),angle*Math.PI/180).toArray()});
@@ -75,4 +75,32 @@ test("explicit recenter restores the starting mount pose and uses the next senso
     assert.deepEqual(back.position,[1,2,3]);
     assert.ok(Math.abs(back.rotation[1]-30)<1e-8);
     assert.ok(sample(4,120).rotation[1]>30);
+});
+
+test("loop takes keep the playhead start, wrap at the exact boundary and clip the final partial pass",()=>{
+    const scene=makeScene({fps:10,length:40,items:[]});
+    const sample=time=>({time,position:[time,0,0],rotation:[0,time/10,0],fov:30+time/10});
+    const s={scene,loop:{start:3,end:6},first:5,samples:[sample(0)]};
+    const store=({samples,first})=>scene.items.push(makeTake(scene,{},samples,first,{},false,s.loop.end));
+    for (const t of [50,265,580,600,955,1150]) {
+        const pose=sample(t);
+        splitPasses(s,pose).forEach(store);
+        s.samples.push(pose);
+    }
+    store(s);
+    assert.deepEqual(scene.items.map(i=>i.name),["Take","Take 2","Take 3","Take 4"]);
+    assert.deepEqual(scene.items.map(i=>i.tracks.position.map(k=>k.f)),[[5,6],[3,4,5,6],[3,4,5,6],[3,4,5]]);
+    assert.deepEqual(scene.items.map(i=>i.tracks.position[0].v[0]),[0,200,600,1000]);
+    assert.equal(scene.items[1].tracks.fov[0].v,50);
+    assert.equal(scene.items[3].tracks.rotation[0].v[1],100);
+    assert.equal(scene.length,40);
+});
+
+test("non-loop recording stays continuous and a late sensor packet can cross multiple wraps",()=>{
+    const pose=time=>({...start,time,fov:35});
+    const s={scene:{fps:25},first:0,samples:[pose(0)]};
+    assert.deepEqual(splitPasses(s,pose(450)),[]);
+    s.loop={start:0,end:4};
+    assert.equal(splitPasses(s,pose(450)).length,2);
+    assert.equal(s.samples[0].time,400);
 });

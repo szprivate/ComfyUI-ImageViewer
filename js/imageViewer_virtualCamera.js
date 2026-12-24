@@ -2,7 +2,7 @@ import {buildRig,bakeCamera,levelPose,presets} from "./imageViewer_cameraRig.js"
 import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
 import { focalOf, fovFromFocal } from "./imageViewer_cameraLens.js";
-import { tracker, validPose, makeTake } from "./imageViewer_vcamData.js";
+import { tracker, validPose, makeTake, splitPasses } from "./imageViewer_vcamData.js";
 
 // Optional, bounded, flat-colour stand-in for stereoscopic scouting. The device
 // never receives the scene document, resource paths, scripts or texture files.
@@ -409,7 +409,11 @@ export function initVirtualCamera(panel) {
         pose.time=now;
 
         if (s.samples) {
-            const frame=s.first+Math.floor((now-s.samples[0].time)*s.scene.fps/1000);
+            let frame=s.first+Math.floor((now-s.samples[0].time)*s.scene.fps/1000);
+            if (s.loop && frame>s.loop.end) {
+                const {start,end}=s.loop;
+                frame=start+(frame-start)%(end-start+1);
+            }
             if (frame!==panel.currentFrame && frame<s.scene.length) panel.setFrame(frame);
         }
         const mount=s.base.parent?v._parentWorld(s.base):null;
@@ -435,10 +439,16 @@ export function initVirtualCamera(panel) {
             }
         }
         if(s.samples) {
+            const passes=splitPasses(s,pose);
+            for (const pass of passes) storeTake(s,pass.samples,pass.first,false);
+            if (passes.length) {
+                s.pass+=passes.length;
+                panel.previzChanged({reload:true});
+            }
             s.samples.push(pose);
-            if ((now-s.samples[0].time)*s.scene.fps>=17999000) save(false);
+            if ((!s.loop || s.loop.end-s.first>=18000) && (now-s.samples[0].time)*s.scene.fps>=17999000) save(false);
         }
-        status.textContent=s.samples ? "● Recording · "+((now-s.samples[0].time)/1000).toFixed(1)+" s" : "Tracking · "+(typeof d.source==="string"?d.source.slice(0,32):"Device");
+        status.textContent=s.samples ? "● Recording · "+(s.loop?"Pass "+s.pass+" · ":"")+((now-s.samples[0].time)/1000).toFixed(1)+" s" : "Tracking · "+(typeof d.source==="string"?d.source.slice(0,32):"Device");
     }
     function toggle() {
         const s=session;
@@ -446,6 +456,19 @@ export function initVirtualCamera(panel) {
         if (s.samples) return save(false);
         panel.stop?.();
         s.first=Math.round(panel.currentFrame||0);
+        s.loop=null;
+        s.pass=1;
+        if (panel.loopMode==="loop") {
+            const bounds=panel.getTimelineBounds(s.scene.length);
+            const clamp=f=>Math.max(0,Math.min(s.scene.length-1,Math.round(f)));
+            const start=clamp(panel.playbackRange?.start ?? bounds.min);
+            const end=Math.max(start,clamp(panel.playbackRange?.end ?? bounds.max));
+            s.loop={start,end};
+            if (s.first<start || s.first>end) {
+                s.first=start;
+                panel.setFrame(start);
+            }
+        }
         s.samples=[{...s.pose,time:performance.now()}];
         refresh(); sync();
     }
@@ -453,17 +476,20 @@ export function initVirtualCamera(panel) {
         const s=session;
         if (!s?.pose || scene()!==s.scene) return;
         if (!stillFrame && !s.samples) return;
-        const item=makeTake(s.scene,s.base,stillFrame?[s.pose]:s.samples,s.first,
-            {focusDistance:+focus.value,fStop:+aperture.value},stillFrame);
+        storeTake(s,stillFrame?[s.pose]:s.samples,s.first,stillFrame);
         s.samples=null;
+        panel.previzChanged({reload:true});
+        refresh();sync();
+    }
+    function storeTake(s,samples,first,stillFrame) {
+        const item=makeTake(s.scene,s.base,samples,first,
+            {focusDistance:+focus.value,fStop:+aperture.value},stillFrame,s.loop?.end);
         panel.previzSnapshot("Virtual camera");
         item.parent=s.base.parent||null;
         s.scene.items.push(item);
         const end=item.tracks.position?.at(-1)?.f;
         if (end>=s.scene.length) {s.scene.length=end+1;s.scene.lengthSet=true;}
-        panel.previzChanged({reload:true});
         button(takes,item.name,()=>{stop();camera.value=item.id;lens();panel.previzLookThroughHere(item.id);panel.previzSelect(item.id);});
-        refresh();sync();
     }
     panel._vcam={refresh,stop};
     refresh();

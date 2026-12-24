@@ -52,7 +52,7 @@ export function tracker(T, start) {
 }
 
 // Resample irregular network arrivals on the shot's frame grid. Times in milliseconds.
-export function makeTake(scene, source, samples, first, lens, still=false) {
+export function makeTake(scene, source, samples, first, lens, still=false, lastFrame=Infinity) {
     const initial = samples[0];
     const camera = makeCameraItem(uniqueName(scene, still ? "Virtual camera" : "Take"), {
         position:initial.position.slice(), rotation:initial.rotation.slice(), fov:initial.fov, ...lens,
@@ -61,7 +61,7 @@ export function makeTake(scene, source, samples, first, lens, still=false) {
         if (source[k] != null) camera[k]=structuredClone(source[k]);
     }
     if (still) return camera;
-    const count=Math.min(18000, 1+Math.round((samples.at(-1).time-initial.time)*scene.fps/1000));
+    const count=Math.min(18000, lastFrame-first+1, 1+Math.round((samples.at(-1).time-initial.time)*scene.fps/1000));
     const tracks = camera.tracks = {position:[], rotation:[], fov:[]};
     let j=0;
     for (let i=0;i<count;i++) {
@@ -76,4 +76,27 @@ export function makeTake(scene, source, samples, first, lens, still=false) {
         }
     }
     return camera;
+}
+
+// Keep the time left over after a wrap. Sensor packets need not arrive on the
+// frame boundary, so interpolate the first pose of each new pass there.
+export function splitPasses(session, pose) {
+    const {loop,scene} = session;
+    const complete=[];
+    if (!loop) return complete;
+    while (true) {
+        const {samples,first}=session;
+        const boundary=samples[0].time+(loop.end-first+1)*1000/scene.fps;
+        if (!(boundary>samples[0].time && boundary<=pose.time)) break;
+        const last=samples.at(-1);
+        const t=(boundary-last.time)/(pose.time-last.time);
+        const mix=(a,b)=>a+(b-a)*t;
+        const next={time:boundary,fov:mix(last.fov,pose.fov)};
+        for(const k of ["position","rotation"]) next[k]=last[k].map((v,i)=>mix(v,pose[k][i]));
+        samples.push(next);
+        complete.push({samples,first});
+        session.samples=[next];
+        session.first=loop.start;
+    }
+    return complete;
 }

@@ -113,5 +113,6 @@ Without mesh sharing the monitor shows the viewer feed in an empty VR space. Wit
 
 - **Units per metre** scales physical movement from 0.1 to 100 scene units per metre. Smoothing is in milliseconds. Use zero for direct tracking. The six axis locks constrain position and rotation independently.
 - **Focal length** controls the lens. Focus distance and f-stop are static settings on the resulting camera, used by USD and Blender. Set f-stop to zero to disable depth of field. The streamed raster preview does not simulate focus blur.
-- Recording samples at the scene frame rate from the current playhead. The timeline advances through the existing shot. Longer recordings extend it when saved. A take is limited to 18,000 frames. A tracking gap over 1.5 seconds ends the recording.
+- Set the timeline to **Loop** before recording to capture repeated takes. Recording uses the selected playback range or the full timeline. The first pass starts at the playhead if it is in range. Each wrap saves the completed take and starts another at the first frame of the range. **Stop & save** keeps the last partial pass. The shot length stays unchanged.
+- Other playback modes record one continuous take and extend the shot when saved if needed. Recording uses the scene frame rate. Each take supports up to 18,000 frames. A tracking gap over 1.5 seconds ends the recording.
 - Select a saved take to disconnect and look through its camera. Scrub or edit it in the Curve Editor. Save the USD scene to retain the cameras. The Blender export’s separate animation limits still apply.
