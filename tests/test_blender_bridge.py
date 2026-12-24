@@ -10,6 +10,10 @@ from types import SimpleNamespace
 from src import blender_bridge as bridge
 
 
+# Blender can save uncompressed or Zstandard-compressed files.
+BLEND_HEADERS = (b"BLENDER", b"\x28\xb5\x2f\xfd")
+
+
 class BlenderTests(unittest.TestCase):
     def test_desktop_requires_local_request(self):
         req = SimpleNamespace(remote="127.0.0.1", host="127.0.0.1:8188", headers={})
@@ -26,7 +30,7 @@ class BlenderTests(unittest.TestCase):
                 patch.object(bridge, "run", AsyncMock(return_value=b"BLENDER")) as run, \
                 patch.object(bridge.subprocess, "Popen") as launch:
             name = asyncio.run(bridge.open_scene({"op":"open_scene"}))
-            run.assert_awaited_once_with({"op":"blend"})
+            run.assert_awaited_once_with({"op":"blend"}, None)
             self.assertEqual(bridge.scene_files()[name].read_bytes(), b"BLENDER")
             self.assertEqual(launch.call_args.args[0], ["/bin/blender", "--disable-autoexec", str(Path(tmp)/name)])
 
@@ -71,7 +75,7 @@ class BlenderTests(unittest.TestCase):
         self.assertEqual([len(face) for face in uv["corners"]], [3]*4)
         with tempfile.TemporaryDirectory() as tmp, patch.object(bridge, "LIVE", Path(tmp)/"live.blend"):
             asyncio.run(bridge.run(dict(scene, op="live")))
-            self.assertTrue(bridge.LIVE.read_bytes().startswith(b"BLENDER"))
+            self.assertTrue(bridge.LIVE.read_bytes().startswith(BLEND_HEADERS))
         with tempfile.TemporaryDirectory() as tmp, patch.object(bridge, "SCENES", Path(tmp)):
             part["material"]["map"] = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII="
             file = Path(tmp)/"source.blend"
@@ -109,7 +113,7 @@ class BlenderTests(unittest.TestCase):
             self.assertNotEqual(cache[0], cache[-1])
             poses = [dict(matrix=camera["matrix"], v=part["v"]), dict(matrix=camera["matrix"])]
             animated = dict(scene, meshes=[dict(part, frames=poses)], camera=dict(camera, frames=[camera, camera]))
-            self.assertTrue((await bridge.run(dict(animated, op="blend"))).startswith(b"BLENDER"))
+            self.assertTrue((await bridge.run(dict(animated, op="blend"))).startswith(BLEND_HEADERS))
             self.assertIs(bridge.SESSION, process)
             exr = await bridge.run(dict(scene, op="exr", keep=False))
             self.assertIsNone(bridge.SESSION)

@@ -129,11 +129,11 @@ def local_request(request):
         return False
 
 
-async def open_scene(job):
+async def open_scene(job, geometry=None):
     binary = executable()
     if not binary:
         raise RuntimeError(missing_reason())
-    data = await run(dict(job, op="blend"))
+    data = await run(dict(job, op="blend"), geometry)
     SCENES.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = SCENES / datetime.now().strftime("Scene-%Y%m%d-%H%M%S-%f.blend")
     with path.open("xb") as dest:
@@ -143,7 +143,7 @@ async def open_scene(job):
     return path.name
 
 
-async def run(job):
+async def run(job, geometry=None):
     binary = executable()
     if not binary:
         raise RuntimeError(missing_reason())
@@ -166,6 +166,8 @@ async def run(job):
     async with LOCK:
         with tempfile.TemporaryDirectory(prefix="viewer-blender-") as directory:
             root = Path(directory)
+            if geometry is not None:
+                geometry.replace(root / "geometry.bin")
             (root / "job.json").write_text(json.dumps(job, allow_nan=False), encoding="utf8")
             await asyncio.wait_for(execute(binary, root, job.get("keep", True)), 600)
             if not (root / name).is_file():
@@ -223,7 +225,7 @@ def workers():
             if s.strip().startswith(("http://", "https://"))][:8]
 
 
-async def remote_frame(job):
+async def remote_frame(job, geometry=None):
     import aiohttp
     targets = workers()
     slot = job.pop("worker")
@@ -231,7 +233,13 @@ async def remote_frame(job):
         raise ValueError("Invalid render slot")
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=610)) as client:
-            async with client.post(targets[slot] + "/imageviewer/blender", json=job, allow_redirects=False) as res:
+            payload = {"json": job}
+            if geometry is not None:
+                form = aiohttp.FormData()
+                form.add_field("manifest", json.dumps(job))
+                form.add_field("geometry", geometry.open("rb"), filename="geometry.bin")
+                payload = {"data": form, "headers": {"X-Viewer-Scene": "1"}}
+            async with client.post(targets[slot] + "/imageviewer/blender", **payload, allow_redirects=False) as res:
                 if res.status == 200 and res.content_type == "image/png":
                     data = await res.read()
                     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -247,17 +255,48 @@ async def handle(request):
         if executable():
             return web.json_response({"available": True})
         return web.json_response({"available": False, "error": missing_reason()})
+    if request.content_type == "multipart/form-data":
+        # A plain cross-origin HTML form must not be able to submit Blender jobs.
+        if request.headers.get("X-Viewer-Scene") != "1":
+            raise web.HTTPForbidden()
+        with tempfile.TemporaryDirectory(prefix="viewer-upload-") as directory:
+            return await dispatch(request, Path(directory) / "geometry.bin")
     if request.content_type != "application/json":
         raise web.HTTPUnsupportedMediaType()
+    return await dispatch(request)
+
+
+async def receive_scene(request, path):
+    reader = await request.multipart()
+    manifest = await reader.next()
+    if getattr(manifest, "name", None) != "manifest":
+        raise ValueError("Missing manifest")
+    job = json.loads(await manifest.read())
+    if not isinstance(job, dict) or job.get("op") not in ("open_scene", "blend", "live", "cycles", "eevee", "exr"):
+        raise ValueError("Invalid scene")
+    if job["op"] == "open_scene" and not local_request(request):
+        from aiohttp import web
+        raise web.HTTPForbidden()
+    part = await reader.next()
+    if getattr(part, "name", None) != "geometry":
+        raise ValueError("Missing geometry")
+    with path.open("wb") as file:
+        while chunk := await part.read_chunk(1024 * 1024):
+            await asyncio.to_thread(file.write, chunk)
+    return job
+
+
+async def dispatch(request, geometry=None):
+    from aiohttp import web
     try:
-        job = await request.json()
+        job = await receive_scene(request, geometry) if geometry else await request.json()
         if not isinstance(job, dict):
             raise ValueError()
         if job.get("op") in ("open_scene", "scene_files", "read_material"):
             if not local_request(request):
                 return web.json_response({"error": "Use local ComfyUI for Blender desktop and material access."}, status=403)
             if job["op"] == "open_scene":
-                return web.json_response({"file": await open_scene(job)})
+                return web.json_response({"file": await open_scene(job, geometry)})
             if job["op"] == "scene_files":
                 return web.json_response({"files": list(scene_files())})
         if job.get("op") == "stop":
@@ -268,8 +307,8 @@ async def handle(request):
         if job.get("op") == "workers":
             return web.json_response({"count": len(workers())})
         if "worker" in job:
-            return web.Response(body=await remote_frame(job), content_type="image/png")
-        data = await run(job)
+            return web.Response(body=await remote_frame(job, geometry), content_type="image/png")
+        data = await run(job, geometry)
         if job["op"] == "exr" and job.get("comp"):
             return web.json_response(await asyncio.to_thread(comp_file, data))
         ext = OUTPUT[job["op"]].split(".")[-1]

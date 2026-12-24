@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 shader_api = runpy.run_path(str(Path(__file__).with_name("blender_shader.py")))
@@ -28,9 +29,51 @@ def add(data, matrix=None):
     return obj
 
 
+binary = root / "geometry.bin"
+
+
+def buffer(desc, width, dtype="<f4"):
+    offset, length = desc["offset"], desc["length"]
+    if (type(offset) is not int or type(length) is not int or offset < 0 or offset % 4
+            or length < 0 or length % width or offset + length * 4 > binary.stat().st_size):
+        raise ValueError("Invalid geometry range")
+    values = np.fromfile(binary, dtype=dtype, count=length, offset=offset)
+    if not np.isfinite(values).all():
+        raise ValueError("Non-finite geometry")
+    return values.reshape(-1, width)
+
+
+def binary_mesh(part):
+    points = buffer(part["v"], 3)
+    faces = buffer(part["f"], 3, "<i4")
+    if not len(points) or not len(faces) or faces.min() < 0 or faces.max() >= len(points):
+        raise ValueError("Invalid triangles")
+    mesh = bpy.data.meshes.new(str(part.get("name", "Mesh"))[:60])
+    mesh.vertices.add(len(points))
+    mesh.vertices.foreach_set("co", points.ravel())
+    mesh.loops.add(faces.size)
+    mesh.loops.foreach_set("vertex_index", faces.ravel())
+    mesh.polygons.add(len(faces))
+    mesh.polygons.foreach_set("loop_start", np.arange(0, faces.size, 3, dtype=np.int32))
+    mesh.update(calc_edges=True)
+    if mesh.validate():
+        raise ValueError("Invalid mesh")
+    uv = buffer(part["uv"], 2)
+    normals = buffer(part["normals"], 3)
+    if len(uv) not in (0, len(points)) or len(normals) not in (0, len(points)):
+        raise ValueError("Invalid vertex attributes")
+    if len(uv):
+        layer = mesh.uv_layers.new()
+        layer.data.foreach_set("uv", uv[faces].ravel())
+    if len(normals):
+        mesh.shade_smooth()
+        mesh.normals_split_custom_set_from_vertices(normals)
+    return add(mesh, part.get("matrix"))
+
+
 def geometry(part):
     points, faces = part["v"], part["f"]
-    if not 0 < len(points) <= 2000000 or not 0 < len(faces) <= 2000000:
+    if not points or not faces:
         raise ValueError("mesh size")
     for face in faces:
         if not 3 <= len(face) <= 4096 or any(type(i) is not int or not 0 <= i < len(points) for i in face):
@@ -250,6 +293,8 @@ def edit():
         return solver["solve"](job, root)
     if op in ("asset", "assets", "sockets"):
         return assets()
+    if max(len(job["v"]), len(job["f"])) > 2000000:
+        raise ValueError("editable mesh size")
     obj = geometry(job)
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
@@ -380,10 +425,14 @@ def animate(obj, samples, camera=False):
                 data.keyframe_insert(data_path=prop, frame=frame)
         elif "v" in sample:
             key = obj.shape_key_add(name=f"Pose {frame}", from_mix=False)
-            if len(sample["v"]) != len(key.data):
+            pose = buffer(sample["v"], 3) if binary.exists() else sample["v"]
+            if len(pose) != len(key.data):
                 raise ValueError("changing topology")
-            for point, co in zip(key.data, sample["v"]):
-                point.co = co
+            if binary.exists():
+                key.data.foreach_set("co", pose.ravel())
+            else:
+                for point, co in zip(key.data, pose):
+                    point.co = co
             for offset, weight in ((-1, 0), (0, 1), (1, 0)):
                 key.value = weight
                 key.keyframe_insert(data_path="value", frame=frame+offset)
@@ -416,11 +465,20 @@ def render():
             data.lens = data.sensor_width * cam["x"] / 2
         data.shift_x, data.shift_y = cam["sx"]/2, cam["sy"]*h/(2*w)
         animate(obj, cam.get("frames"), camera=True)
+    shared = {}
+    packed_scene = binary.exists()
     for i, part in enumerate(job["meshes"]):
-        obj = geometry(part)
+        if "source" in part:
+            obj = add(shared[part["source"]], part["matrix"])
+            animate(obj, part.get("frames"))
+            continue
+        obj = binary_mesh(part) if packed_scene else geometry(part)
+        shared[i] = obj.data
         mesh = obj.data
         mesh.materials.append(material(part, i))
         animate(obj, part.get("frames"))
+        if packed_scene:
+            continue
         if part.get("uv"):
             layer = mesh.uv_layers.new()
             for loop in mesh.loops:
@@ -438,15 +496,19 @@ def render():
         scene.frame_set(1)
         bpy.ops.wm.save_as_mainfile(filepath=str(root / "scene.blend"))
         return
-    r.engine = "CYCLES" if op == "cycles" else "BLENDER_EEVEE_NEXT"
     samples = max(1, min(1024, int(job["samples"])))
     if op in ("cycles", "exr"):
         configure_cycles()
         scene.cycles.samples = samples
         scene.cycles.max_bounces = max(1, min(32, int(job["bounces"])))
 
-    elif hasattr(scene, "eevee"):
-        scene.eevee.taa_render_samples = samples
+    else:
+        try:
+            r.engine = "BLENDER_EEVEE"
+        except TypeError:
+            r.engine = "BLENDER_EEVEE_NEXT"
+        if hasattr(scene, "eevee"):
+            scene.eevee.taa_render_samples = samples
     r.filepath = str(root / "frame.png")
     if op == "exr":
         layer = scene.view_layers[0]
@@ -455,6 +517,8 @@ def render():
                     "cryptomatte_object", "cryptomatte_material"):
             if hasattr(layer, "use_pass_" + key):
                 setattr(layer, "use_pass_" + key, True)
+        if hasattr(r.image_settings, "media_type"):
+            r.image_settings.media_type = "MULTI_LAYER_IMAGE"
         r.image_settings.file_format = "OPEN_EXR_MULTILAYER"
         r.image_settings.color_depth = "32"
         r.filepath = str(root / "frame.exr")
