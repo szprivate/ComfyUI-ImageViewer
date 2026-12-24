@@ -33,7 +33,11 @@ class VirtualCameraTests(unittest.IsolatedAsyncioTestCase):
                     endpoint = base+"/control"
                     async with client.ws_connect(endpoint, ssl=pin) as wrong:
                         await wrong.send_str("wrong")
-                        self.assertEqual((await wrong.receive()).type, WSMsgType.CLOSE)
+                        self.assertEqual((await wrong.receive()).extra, "wrong")
+                    for i in range(5):
+                        async with client.ws_connect(endpoint, ssl=pin) as retry:
+                            await retry.send_str(msg["pin"] if i == 4 else "wrong")
+                            self.assertEqual((await retry.receive()).extra, "locked" if i >= 3 else "wrong")
                     async with client.ws_connect(endpoint, ssl=pin) as device:
                         await device.send_str(token)
                         self.assertEqual((await owner.receive_json())["event"], "paired")
@@ -44,3 +48,26 @@ class VirtualCameraTests(unittest.IsolatedAsyncioTestCase):
                         await owner.send_bytes(b"jpeg")
                         self.assertEqual(await device.receive_bytes(), b"jpeg")
                     self.assertEqual((await owner.receive(timeout=4)).type, WSMsgType.CLOSE)
+
+    async def test_usb_pair(self):
+        app = web.Application()
+        app.router.add_get("/vcam", vc.bridge)
+        with patch.object(vc, "addresses", return_value=[]), patch.object(vc, "adb") as adb:
+            async with TestServer(app) as server, ClientSession() as client:
+                url = server.make_url("/vcam")
+                async with client.ws_connect(url, origin=str(url.origin())) as owner:
+                    await owner.receive_json()
+                    await owner.send_str("quest-usb")
+                    msg = await owner.receive_json()
+                    self.assertEqual(msg["url"], "http://localhost:9443/")
+                    self.assertRegex(msg["pin"], r"^[0-9]{6}$")
+                    reverse = adb.call_args_list[0].args
+                    self.assertEqual(reverse[:3], ("reverse", "--no-rebind", "tcp:9443"))
+                    endpoint = "http://127.0.0.1:" + reverse[-1].split(":")[1] + "/control"
+                    with self.assertRaises(WSServerHandshakeError):
+                        await client.ws_connect(endpoint, origin="http://other.invalid")
+                    async with client.ws_connect(endpoint, origin=msg["url"][:-1]) as device:
+                        await device.send_str(msg["pin"])
+                        self.assertEqual((await owner.receive_json())["event"], "paired")
+                await server.close()
+            adb.assert_called_with("reverse", "--remove", "tcp:9443")

@@ -7,9 +7,21 @@ const move=[0,0], look=[0,0];
 const send=msg=>{ if(ws?.readyState===1 && ws.bufferedAmount<4096) ws.send(JSON.stringify(msg)); };
 function connect(token) {
     $("login").hidden=true;
-    ws=new WebSocket("wss://"+location.host+"/control");
+    ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/control");
     ws.onopen=()=>ws.send(token);
-    ws.onclose=()=>{status("Disconnected. Pair again in Image Viewer.");xr?.end();};
+    ws.onclose=e=>{
+        if(settings.type) {
+            status("Disconnected. Pair again in Image Viewer.");
+            xr?.end();
+            return;
+        }
+        $("login").hidden=false;
+        $("prompt").textContent=e.reason==="wrong"?"Incorrect code. Try again.":e.reason==="locked"?
+            "Too many attempts. Disconnect and pair again in Image Viewer.":
+            "Connection unavailable. Check the pairing address and start a new session.";
+        $("code").value="";
+        $("code").focus();
+    };
     ws.onmessage=e=>{
         if(e.data instanceof Blob) {
             const img=$("image"), prev=img.src;
@@ -19,7 +31,7 @@ function connect(token) {
         }
         const msg=JSON.parse(e.data);
         if(msg.type==="settings") {
-            if(!settings.type) status("Paired · enable Motion or use the pads");
+            if(!settings.type) status(navigator.xr && !$("vr").hidden?"Paired · select Enter VR":"Paired · enable Motion or use the pads");
             settings=msg;
             $("rec").textContent=msg.recording?"■ Stop":"● Rec";
             for(const k of ["mm","focus","aperture"]) {
@@ -33,11 +45,17 @@ function connect(token) {
 }
 const token=location.hash.slice(1).split(".")[0];
 history.replaceState(null,"","/");
+$("login").onsubmit=e=>{
+    e.preventDefault();
+    const code=$("code").value.trim().split("#").at(-1).split(".")[0];
+    if(!/^([0-9]{6}|[A-Za-z0-9_-]{24})$/.test(code)){
+        $("prompt").textContent="Enter all six digits or paste the pairing link.";
+        return;
+    }
+    connect(code);
+};
 if(token) connect(token);
-else {
-    $("login").hidden=false;
-    $("login").onsubmit=e=>{e.preventDefault();connect($("code").value.trim().split("#").at(-1).split(".")[0]);};
-}
+else $("login").hidden=false;
 function label(k) {
     $(k+"Label").textContent=({mm:$(k).value+" mm",focus:"Focus "+$(k).value,aperture:+$(k).value?"ƒ/"+$(k).value:"ƒ off"})[k];
 }

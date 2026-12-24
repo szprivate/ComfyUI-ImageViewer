@@ -65,6 +65,7 @@ export function initVirtualCamera(panel) {
     const camera=row("Start from","select");
     const controls=add(body,"div","","vc-controls");
     const pair=button(controls,"Pair device",connect);
+    const quest=button(controls,"Quest USB",()=>connect(true));
     const disconnect=button(controls,"Disconnect",()=>stop());
     const pairing=add(body,"div","","vc-pairing");
     const help=add(body,"small","Pair on a trusted Wi-Fi network. The paired device receives your 3D viewport.");
@@ -107,7 +108,7 @@ export function initVirtualCamera(panel) {
         focus.value=item.focusDistance||5; aperture.value=item.fStop||0;
     }
     function refresh() {
-        camera.disabled=pair.disabled=share.disabled=!!session;
+        camera.disabled=pair.disabled=quest.disabled=share.disabled=!!session;
         disconnect.disabled=!session;
         center.disabled=record.disabled=still.disabled=!session?.pose;
         still.disabled ||= !!session?.samples;
@@ -174,7 +175,7 @@ export function initVirtualCamera(panel) {
         status.textContent=message;
         pairing.replaceChildren(); help.hidden=false; refresh();
     }
-    function connect() {
+    function connect(usb=false) {
         if (session) return;
         if (!scene()) throw new Error("Open a 3D scene first.");
         panel.stop?.();
@@ -204,6 +205,11 @@ export function initVirtualCamera(panel) {
             try {
                 const msg=JSON.parse(e.data);
                 if (msg.event==="addresses") {
+                    if (usb) {
+                        status.textContent="Connecting via USB… Accept debugging in the headset.";
+                        ws.send("quest-usb");
+                        return;
+                    }
                     if (!msg.options.length) throw new Error("No private IPv4 address. Connect the host to Wi-Fi.");
                     const ip=add(pairing,"select");
                     for (const addr of msg.options) add(ip,"option",addr);
@@ -211,14 +217,18 @@ export function initVirtualCamera(panel) {
                     if (msg.options.length===1) start();
                     else {status.textContent="Choose the Wi-Fi address";button(pairing,"Use address",start);}
                 } else if (msg.event==="pair") {
-                    status.textContent="Scan with your phone or open on Quest";
-                    if (msg.qr) {const img=add(pairing,"img"); img.src=msg.qr;img.alt="Virtual camera pairing code";}
-                    const address=new URL(msg.url);
-                    add(pairing,"small",address.origin);
-                    add(pairing,"code",address.hash.slice(1).split(".")[0]);
-                    const field=add(pairing,"textarea");field.readOnly=true;field.value=msg.url;field.onclick=()=>field.select();
-                    button(pairing,"Copy pairing link",()=>doc.defaultView.navigator.clipboard.writeText(msg.url));
-                    add(pairing,"small","One device · expires in 3 minutes. Browser sensors require a trusted HTTPS certificate.");
+                    status.textContent=usb?"Enter this code in Quest Browser":"Quest Browser · open this address and enter the code";
+                    add(pairing,"small",new URL(msg.url).origin);
+                    add(pairing,"code",msg.pin);
+                    add(pairing,"small","One device · 3 minutes · 5 attempts");
+                    if (usb) {
+                        add(pairing,"p","Keep USB connected. If the browser stays closed, open the address above manually.");
+                    } else {
+                        add(pairing,"p","Wi-Fi tracking requires trusted HTTPS. For Quest without a certificate, disconnect and choose Quest USB.");
+                        if (msg.qr) {const img=add(pairing,"img"); img.src=msg.qr;img.alt="Virtual camera pairing code";}
+                        const field=add(pairing,"textarea");field.readOnly=true;field.value=msg.url;field.onclick=()=>field.select();
+                        button(pairing,"Copy pairing link",()=>doc.defaultView.navigator.clipboard.writeText(msg.url));
+                    }
                 } else if (msg.event==="error") stop(msg.message);
                 else if (msg.event==="paired") {
                     pairing.replaceChildren(); help.hidden=true;

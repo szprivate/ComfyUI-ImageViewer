@@ -4,13 +4,24 @@ Use a phone or Quest as a camera in Image Viewer’s 3D space. Each take is an i
 
 ![Virtual Camera in the 3D workspace](../images/virtual-camera.png)
 
-## Pairing
+## Quest USB on macOS
+
+This option uses Quest Browser on localhost through a USB cable. It needs no Wi-Fi or HTTPS certificate. The browser treats localhost as a secure context for WebXR.
+
+1. Install Android SDK Platform Tools on the Mac. With Homebrew, run `brew install --cask android-platform-tools`. Enable Developer Mode for your headset in the Meta Horizon app. Meta may require developer account verification.
+2. Connect the Quest with a USB data cable. Run `adb devices`, put on the headset and allow USB debugging for your own Mac. Leave only the Quest connected as an Android device. The device should appear as `device` in the output.
+3. In a 3D scene, choose **Window → Virtual Camera**. Optionally enable **Share mesh preview**, then click **Quest USB**. The viewer forwards only the controller service and asks the headset to open it. If needed, open **http://localhost:9443** manually in Quest Browser.
+4. Enter the six digits on the Mac, press **Connect**, then **Enter VR**. Keep the cable connected and clear of your feet. Click **Disconnect** when finished.
+
+On subsequent sessions start at step 3. If port 9443 is occupied, check `adb -d reverse --list`. Image Viewer will not overwrite an existing mapping. If an interrupted session left its own mapping behind, remove it with `adb -d reverse --remove tcp:9443`.
+
+## Wi-Fi pairing
 
 1. Update the extension and install its requirements in ComfyUI’s Python environment. Restart ComfyUI. The pairing listener uses `cryptography>=41` for session certificates and OpenCV for QR codes.
 2. Connect both devices to the same trusted Wi-Fi. On the computer, open ComfyUI on its own loopback address, for example [localhost on port 8188](http://127.0.0.1:8188/). Leave ComfyUI bound to loopback.
 3. Open a 3D scene, choose one perspective view, then **Window → Virtual Camera**. Start from the current view or an unparented perspective camera without a look-at target. Set the playhead to the first frame of the take.
 4. For Quest, optionally enable **Share mesh preview** before pairing. This sends a simplified geometry copy to the paired device. Leave **Allow object moves** off unless you want to move items.
-5. Click **Pair device**. If prompted, select the computer’s Wi-Fi IP. Allow the local network connection in the host firewall. Scan the QR within three minutes or use **Copy pairing link**. Keep the link and code private. One device can connect per session.
+5. Click **Pair device**. If prompted, select the computer’s Wi-Fi IP. Allow the local network connection in the host firewall. Bookmark the displayed address on Quest and enter the six-digit code, or scan the QR or use **Copy pairing link**. Pair within three minutes. Five incorrect attempts disable code entry for that session. Disconnect and pair again to get a new code. Keep the link and code private. One device can connect per session.
 6. Hold your device where you want the shot to start and press **Recenter**. Try **Save pose** for one camera, or **Record take** and **Stop & save** for animation. Stay on this 3D tab until the take is saved. Disconnect before switching projects or rendering.
 
 **iPhone with the ARKit app** works with the automatically generated certificate. **Browser motion and Quest WebXR** need an HTTPS origin trusted by the device. See the browser setup below before using those modes.
@@ -33,7 +44,7 @@ export IMAGEVIEWER_VCAM_KEY="$HOME/.imageviewer/camera.key"
 export IMAGEVIEWER_VCAM_PORT=9443
 ```
 
-The port is optional. If using a DNS name, also set `IMAGEVIEWER_VCAM_HOST` to that hostname without a port. It must resolve to the selected address on the phone or headset. Otherwise the certificate must cover the selected IP address. Restart ComfyUI from that environment. Keep the key on the host. A guest Wi-Fi network or VPN may prevent local device connections. Restrict any firewall rule to your private network. Do not forward the port to the internet.
+By default the service tries port 9443 and falls back to a temporary port if busy. A bookmark works while the address and port stay the same. Setting a port explicitly disables fallback. If using a DNS name, also set `IMAGEVIEWER_VCAM_HOST` to that hostname without a port. It must resolve to the selected address on the phone or headset. Otherwise the certificate must cover the selected IP address. Restart ComfyUI from that environment. Keep the key on the host. A guest Wi-Fi network or VPN may prevent local device connections. Restrict any firewall rule to your private network. Do not forward the port to the internet.
 
 ### Phone browser
 

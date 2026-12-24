@@ -3302,5 +3302,5 @@ audio.src-media { width: 90%; }
 .vc-status { font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .vc-pairing img { width: min(100%,235px); image-rendering: pixelated; display: block; margin: 8px auto; }
 .vc-pairing textarea { width: 94%; height: 48px; font-size: 11px; }
-.vc-pairing code { display: block; font-size: 13px; overflow-wrap: anywhere; margin: 4px 0 8px; }
+.vc-pairing code { display: block; font-size: 26px; letter-spacing: .15em; overflow-wrap: anywhere; margin: 4px 0 8px; }
 .vc-body small[hidden] {display:none}
