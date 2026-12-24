@@ -4,6 +4,32 @@ Use a phone or Quest as a camera in Image Viewer’s 3D space. Each take is an i
 
 ![Virtual Camera in the 3D workspace](../images/virtual-camera.png)
 
+## Camera rigs
+
+Open **Window → Virtual Camera → Camera rig**. Choose a preset and click **Create rig**. This creates ordinary USD transform groups and a perspective camera, selects it under **Start from**, and looks through it. You can scrub, animate and render the rig without pairing a device.
+
+For a car shot, try the following.
+
+1. Animate a vehicle. Select **Russian arm** and choose the car under **Mount on**. Use **Offset XYZ** for the mounting point in the car’s local coordinates. Set arm length, swing and elevation. Optionally select another vehicle under **Subject** and enable **Aim at subject**.
+2. Create the rig. In the Outliner key the Swing group’s Y rotation, Elevation’s X rotation and Extension’s negative Z position. For instance, animate Z from −4 to −2 to retract the arm. Use the Head group for additional tilt, pan and roll.
+3. Pair a phone or Quest. Disable **Track translation** to operate just the head, or leave it on to move inside the rig. **Horizon lock** compensates for roll while tracking. Set the first frame and record a take.
+4. Select the saved take, then scrub. The take stores the local operator motion under the same head. Adjusting the arm affects all its takes. For an independent copy select the take under **Start from** and click **Bake start camera**. This samples the full scene timeline into a new world-space camera and leaves the rig intact.
+
+| Preset | Starting behaviour |
+|---|---|
+| Free camera | Returns to the current view without creating groups |
+| Camera cage | Rigid mount on a vehicle or any animated transform |
+| Follower car | Samples a subject’s position and orientation with a time delay and local offset |
+| Russian arm / Technocrane | Separate swing, elevation and telescoping extension groups |
+| Dolly / Cable cam | Straight travel between offset and offset plus travel over the shot |
+| Drone | Elevated travel with a downward tilt |
+| Steadicam | Horizon lock and 180 ms tracking smoothing |
+| Turntable | One orbit about the mount’s origin |
+
+Distances use scene units and angles use degrees. **Travel XYZ** is relative to the mount. Edit the Platform position curves for a curved path or changes in speed. To combine a follower and crane, set a positive arm length on the follower. Use unscaled mounts for predictable physical distances.
+
+**Mount on** follows its parent live. Follower delay and subject aim generate editable keys when you create the rig. Recreate those keys by creating a new rig after changing the subject path or the arm geometry. Sampled subject motion uses scene transforms before viewport-only effects such as terrain corrections. Baking samples the rendered camera pose and can take time on complex scenes. Sampled rigs and baking support up to 18,000 frames.
+
 ## Quest USB on macOS
 
 This option uses Quest Browser on localhost through a USB cable. It needs no Wi-Fi or HTTPS certificate. The browser treats localhost as a secure context for WebXR.
@@ -19,7 +45,7 @@ On subsequent sessions start at step 3. If port 9443 is occupied, check `adb -d 
 
 1. Update the extension and install its requirements in ComfyUI’s Python environment. Restart ComfyUI. The pairing listener uses `cryptography>=41` for session certificates and OpenCV for QR codes.
 2. Connect both devices to the same trusted Wi-Fi. On the computer, open ComfyUI on its own loopback address, for example [localhost on port 8188](http://127.0.0.1:8188/). Leave ComfyUI bound to loopback.
-3. Open a 3D scene, choose one perspective view, then **Window → Virtual Camera**. Start from the current view or an unparented perspective camera without a look-at target. Set the playhead to the first frame of the take.
+3. Open a 3D scene, choose one perspective view, then **Window → Virtual Camera**. Start from the current view or a perspective camera without a look-at target. Set the playhead to the first frame of the take.
 4. For Quest, optionally enable **Share mesh preview** before pairing. This sends a simplified geometry copy to the paired device. Leave **Allow object moves** off unless you want to move items.
 5. Click **Pair device**. If prompted, select the computer’s Wi-Fi IP. Allow the local network connection in the host firewall. Bookmark the displayed address on Quest and enter the six-digit code, or scan the QR or use **Copy pairing link**. Pair within three minutes. Five incorrect attempts disable code entry for that session. Disconnect and pair again to get a new code. Keep the link and code private. One device can connect per session.
 6. Hold your device where you want the shot to start and press **Recenter**. Try **Save pose** for one camera, or **Record take** and **Stop & save** for animation. Stay on this 3D tab until the take is saved. Disconnect before switching projects or rendering.

@@ -219,6 +219,23 @@ class UsdSceneTests(unittest.TestCase):
         hero = UsdGeom.Xformable(stage.GetPrimAtPath("/previz/Set/Hero"))
         self.assertTrue(len(hero.GetTimeSamples()) >= 10)
 
+    def test_virtual_camera_platform_and_operator_motion(self):
+        path = os.path.join(self.tmp, "rig.usda")
+        def motion(x, z):
+            return {"position": [{"f": 0, "v": [0, 0, 0], "ease": "linear"},
+                                 {"f": 10, "v": [x, 0, z], "ease": "linear"}]}
+        base = dict(position=[0, 0, 0], rotation=[0, 0, 0], scale=[1, 1, 1])
+        platform = dict(base, id="platform", name="Platform", kind="group", tracks=motion(0, -10))
+        head = dict(base, id="head", name="Head", kind="group", parent="platform", position=[0, 2, 0])
+        camera = dict(base, id="take", name="Take", kind="camera", parent="head", tracks=motion(2, 0))
+        self.us.save({"fps": 24, "length": 11, "items": [platform, head, camera]}, path)
+        stage = Usd.Stage.Open(path)
+        cam = UsdGeom.Camera.Get(stage, "/previz/Platform/Head/Take")
+        self.assertEqual(list(cam.ComputeLocalToWorldTransform(5).ExtractTranslation()), [1, 2, -5])
+        restored = self.us.load(path)["items"]
+        self.assertEqual(restored[-1]["tracks"], motion(2, 0))
+        self.assertEqual(restored[-1]["parent"], "head")
+
     def test_virtual_camera_focus_and_aperture(self):
         path = os.path.join(self.tmp, "virtual-camera.usda")
         camera = dict(self.scene()["items"][3], focusDistance=4.5, fStop=2.8)

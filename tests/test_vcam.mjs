@@ -41,3 +41,25 @@ test("takes resample to scene FPS and survive reopening as independent camera tr
     assert.equal(saved.fStop,2.8);
     assert.deepEqual(makeTake(scene,{},frames,0,{},true).tracks,{});
 });
+
+import {buildRig,levelPose,presets} from "../js/imageViewer_cameraRig.js";
+import {makeGroupItem,evaluateIn} from "../js/imageViewer_scene3d.js";
+
+test("rig layers survive serialization and follow with a frame delay",()=>{
+    const target=makeGroupItem("Car");
+    target.tracks.position=[{f:0,v:[0,0,0],ease:"linear"},{f:10,v:[10,0,0],ease:"linear"}];
+    const scene=makeScene({fps:10,length:11,items:[target]});
+    for(const type of presets.slice(1)){
+        const rig=buildRig(T,scene,{type,target,offset:[0,1,4],travel:[0,0,-1],
+            head:[0,0,0],lag:.2,length:4,swing:25,elevation:10,aim:true,fov:45});
+        const restored=parseScene(serializeScene({...scene,items:[target,...rig]}));
+        for(const node of rig) assert.equal(restored.items.find(i=>i.id===node.id).parent,node.parent);
+        if(type==="Follower car") assert.ok(Math.abs(evaluateIn(scene,rig[0],6).position[0]-4)<1e-6);
+    }
+});
+
+test("horizon lock cancels platform roll in local camera space",()=>{
+    const pose={rotation:[0,0,15]};
+    levelPose(T,pose,new T.Matrix4().makeRotationZ(Math.PI/6));
+    assert.ok(Math.abs(pose.rotation[2]+30)<1e-6);
+});

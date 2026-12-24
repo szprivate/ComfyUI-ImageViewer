@@ -3304,3 +3304,7 @@ audio.src-media { width: 90%; }
 .vc-pairing textarea { width: 94%; height: 48px; font-size: 11px; }
 .vc-pairing code { display: block; font-size: 26px; letter-spacing: .15em; overflow-wrap: anywhere; margin: 4px 0 8px; }
 .vc-body small[hidden] {display:none}
+
+.vc-body details { margin: 10px 0; }
+.vc-body summary { cursor: pointer; font-weight: 600; }
+.vc-body fieldset { border: 0; padding: 0 0 8px; min-width: 0; }

@@ -1,3 +1,4 @@
+import {buildRig,bakeCamera,levelPose,presets} from "./imageViewer_cameraRig.js";
 import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
 import { focalOf, fovFromFocal } from "./imageViewer_cameraLens.js";
@@ -101,6 +102,104 @@ export function initVirtualCamera(panel) {
     let session=null;
     const scene=()=>panel.previzScene();
     const source=()=>scene()?.items.find(i=>i.id===camera.value);
+    const rig=add(body,"details");
+    body.insertBefore(rig,controls);
+    add(rig,"summary","Camera rig");
+    const fields=add(rig,"fieldset");
+    function field(label,tag="input") {
+        const r=add(fields,"label","","vc-controls");
+        add(r,"span",label);
+        return add(r,tag);
+    }
+    function scalar(label,value=0) {
+        const el=field(label);
+        Object.assign(el,{type:"number",value,step:.1});
+        return el;
+    }
+    function vector(label) {
+        const row=add(fields,"div","","vc-controls");
+        add(row,"span",label);
+        return [..."XYZ"].map(axis=>{
+            const el=add(row,"input");
+            Object.assign(el,{type:"number",title:label+" "+axis,value:0,step:.1});
+            el.style.width="48px";
+            return el;
+        });
+    }
+    const type=field("Preset","select");
+    for(const name of presets) add(type,"option",name);
+    const parent=field("Mount on","select"), subject=field("Subject","select");
+    function targets() {
+        for(const el of [parent,subject]){
+            const old=el.value;
+            el.replaceChildren();
+            add(el,"option",el===parent?"World":"None").value="";
+            for(const it of scene()?.items||[]) if(it.kind!=="camera")
+                add(el,"option",it.name).value=it.id;
+            el.value=old;
+        }
+    }
+    rig.ontoggle=targets;
+    parent.onfocus=subject.onfocus=targets;
+    const lag=scalar("Follow delay (s)",.25), aim=field("Aim at subject");
+    aim.type="checkbox";
+    const offset=vector("Offset XYZ"), travel=vector("Travel XYZ");
+    const length=scalar("Arm length"), swing=scalar("Swing (°)"), elevation=scalar("Elevation (°)");
+    const head=vector("Head XYZ (°)");
+    const read=els=>els.map(el=>Number(el.value));
+    const set=(els,values)=>els.forEach((el,i)=>el.value=values[i]);
+    type.onchange=()=>{
+        const t=type.value, follow=t==="Follower car", arm=["Russian arm","Technocrane"].includes(t);
+        parent.disabled=follow;lag.disabled=!follow;
+        aim.checked=follow;
+        length.value=arm?4:0;swing.value=t==="Russian arm"?45:0;elevation.value=arm?15:0;
+        set(offset,follow||t==="Turntable"?[0,1.5,4]:[0,t==="Drone"?10:t==="Cable cam"?5:1.6,0]);
+        set(travel,["Drone","Dolly","Cable cam"].includes(t)?[0,0,-10]:[0,0,0]);
+        set(head,t==="Drone"?[-30,0,0]:[0,0,0]);
+        horizon.checked=t==="Steadicam";
+        smooth.value=horizon.checked?180:60;
+        fields.hidden=t==="Free camera";
+        if(fields.hidden) {camera.value="";lens();}
+    };
+    rig.insertBefore(type.parentElement,fields);
+    fields.hidden=true;
+    add(fields,"small","Travel spans the shot. Follow and aim sample the subject when created. Animate each group in the Outliner.");
+    async function install(items) {
+        panel.stop?.();
+        panel.previzSnapshot("Virtual camera rig");
+        const sc=scene(), cam=items.at(-1);
+        sc.items.push(...items);
+        sc.activeCamera=cam.id;
+        panel._previzSelection=cam.id;
+        await panel.previzChanged({reload:true});
+        refresh();camera.value=cam.id;lens();
+        panel.previzLookThroughHere(cam.id);
+        status.textContent=cam.name+" ready";
+    }
+    button(fields,"Create rig",async()=>{
+        const sc=scene(), view=panel._modelView();
+        if(!sc||!view.libs) throw Error("Open a 3D scene first.");
+        const [w,h]=S.cameraResolution({});
+        const items=buildRig(view.libs.THREE,sc,{type:type.value,parent:parent.value,
+            target:S.itemById(sc,subject.value),offset:read(offset),travel:read(travel),head:read(head),
+            length:Math.max(0,+length.value),swing:+swing.value,elevation:+elevation.value,
+            lag:Math.max(0,+lag.value),aim:aim.checked,fov:fovFromFocal({},+focal.value,w/h)});
+        Object.assign(items.at(-1),{focusDistance:+focus.value,fStop:+aperture.value});
+        await install(items);
+    });
+    const bake=button(rig,"Bake start camera",async()=>{
+        if(!source()) throw Error("Choose a camera under Start from.");
+        panel.stop?.();
+        const view=panel._modelView();
+        await install([bakeCamera(view.libs.THREE,scene(),source(),view)]);
+    });
+    const horizon=row("Horizon lock");horizon.type="checkbox";
+    body.insertBefore(horizon.parentElement,locks[0].parentElement.parentElement);
+    const translation=row("Track translation"), rotation=row("Track rotation");
+    for(const el of [translation,rotation]){
+        el.type="checkbox";el.checked=true;el.onchange=reset;
+        body.insertBefore(el.parentElement,horizon.parentElement);
+    }
     function lens() {
         const item=source()||{}, [w,h]=S.cameraResolution(item);
         const fov=item.kind?S.evaluateIn(scene(),item,panel.currentFrame||0).fov:panel._model3d?.viewTransform().fov;
@@ -108,6 +207,7 @@ export function initVirtualCamera(panel) {
         focus.value=item.focusDistance||5; aperture.value=item.fStop||0;
     }
     function refresh() {
+        fields.disabled=type.disabled=bake.disabled=!!session;
         camera.disabled=pair.disabled=quest.disabled=share.disabled=!!session;
         disconnect.disabled=!session;
         center.disabled=record.disabled=still.disabled=!session?.pose;
@@ -119,7 +219,7 @@ export function initVirtualCamera(panel) {
         camera.replaceChildren();
         add(camera,"option","New from current view").value="";
         for (const item of scene()?.items||[]) {
-            if (item.kind!=="camera" || item.projection==="orthographic" || item.parent || item.aim?.on || item.ref) continue;
+            if (item.kind!=="camera" || item.projection==="orthographic" || item.aim?.on || item.ref) continue;
             add(camera,"option",item.name).value=item.id;
         }
         camera.value=([...camera.options].some(o=>o.value===last)?last:"");
@@ -128,6 +228,7 @@ export function initVirtualCamera(panel) {
         for (const item of scene()?.items||[]) if (item.kind==="camera" && /^(Take|Virtual camera)\b/.test(item.name)) {
             button(takes,item.name,()=>{
                 if (session) stop();
+                camera.value=item.id;lens();
                 panel.previzLookThroughHere(item.id);
                 panel._previzSelection=item.id;
                 panel.previzChanged();
@@ -236,14 +337,15 @@ export function initVirtualCamera(panel) {
                     if (s.item) {panel.previzLookThroughHere(s.item.id);s.switched=true;}
                     const cam=view.activeCameraObject();
                     if (!cam.isPerspectiveCamera)
-                        throw new Error("Select an unparented perspective camera.");
+                        throw new Error("Select a perspective camera.");
                     s.cam=cam;
                     const entry=view._entries.get(cam.userData.imageViewerItemId);
                     if (s.item && s.item!==entry?.item) throw new Error("Choose a perspective pane and try again.");
                     s.base=s.item || entry?.item || {};
-                    if(s.base.aim?.on || s.base.parent) throw new Error("Select an unparented perspective camera without aim.");
+                    if(s.base.aim?.on) throw new Error("Select a perspective camera without aim.");
                     s.entry=entry;
-                    s.tracker=tracker(view.libs.THREE,view.viewTransform());
+                    s.tracker=tracker(view.libs.THREE,s.base.parent ?
+                        S.evaluateIn(s.scene,s.base,panel.currentFrame||0) : view.viewTransform());
                     if (view.controls) view.controls.enabled=false;
                     s.calibrate=true;
                     status.textContent="Paired · waiting for motion";
@@ -294,24 +396,31 @@ export function initVirtualCamera(panel) {
             if (Number.isFinite(d[key])) field.value=Math.min(+field.max,Math.max(+field.min,d[key]));
         }
         if (!validPose(d) || now-s.last<8) return;
-        const pose=s.tracker.sample(d,+scale.value,+smooth.value,locks.map(l=>l.checked),now-s.last||16);
+        const pose=s.tracker.sample(d,+scale.value,+smooth.value,locks.map((l,i)=>l.checked || !(i<3?translation:rotation).checked),now-s.last||16);
         const [w,h]=S.cameraResolution(s.base);
         pose.fov=fovFromFocal(s.base,+focal.value,w/h);
         pose.time=now;
-        if (!s.pose) {s.pose=pose;refresh();}
-        s.pose=pose;s.last=now;
+
         if (s.samples) {
             const frame=s.first+Math.floor((now-s.samples[0].time)*s.scene.fps/1000);
             if (frame!==panel.currentFrame && frame<s.scene.length) panel.setFrame(frame);
         }
+        const mount=s.base.parent?v._parentWorld(s.base):null;
+        if(horizon.checked) levelPose(v.libs.THREE,pose,mount,s.pose?.rotation);
+        if (!s.pose) {s.pose=pose;refresh();}
+        s.pose=pose;s.last=now;
         if (v.controls) v.controls.enabled=false;
         s.cam.position.fromArray(pose.position);
         s.cam.rotation.set(...pose.rotation.map(n=>n*Math.PI/180),"XYZ");
+        if(mount) {
+            s.cam.scale.set(1,1,1);
+            s.cam.applyMatrix4(mount);
+        }
         if (s.entry) v._applyLens(s.entry,pose.fov);
         else {s.cam.fov=pose.fov;s.cam.updateProjectionMatrix();}
         s.cam.updateMatrixWorld();v.requestRender();
-        if (s.calibrate) {
-            send({type:"origin",p:pose.position,q:s.cam.quaternion.toArray(),raw:d.p,orientation:d.q});
+        if (s.calibrate || (mount && share.checked)) {
+            send({type:"origin",p:s.cam.position.toArray(),q:s.cam.quaternion.toArray(),raw:d.p,orientation:d.q});
             s.calibrate=false;
         }
         if(s.samples) {
@@ -337,11 +446,12 @@ export function initVirtualCamera(panel) {
             {focusDistance:+focus.value,fStop:+aperture.value},stillFrame);
         s.samples=null;
         panel.previzSnapshot("Virtual camera");
+        item.parent=s.base.parent||null;
         s.scene.items.push(item);
         const end=item.tracks.position?.at(-1)?.f;
         if (end>=s.scene.length) {s.scene.length=end+1;s.scene.lengthSet=true;}
         panel.previzChanged({reload:true});
-        button(takes,item.name,()=>{stop();panel.previzLookThroughHere(item.id);panel.previzSelect(item.id);});
+        button(takes,item.name,()=>{stop();camera.value=item.id;lens();panel.previzLookThroughHere(item.id);panel.previzSelect(item.id);});
         refresh();sync();
     }
     panel._vcam={refresh,stop};
