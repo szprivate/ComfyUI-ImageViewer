@@ -1428,11 +1428,16 @@ export const DockMixin = {
         const self = id === VIEW_ID ? null : dockBase(_dockId(id));
         const entries = [];
         for (const g of this._dockSwitchGroups()) {
-            const items = g.items.filter((it) => it.id !== self || this._dockCanMulti(it.id));
+            // Keep the single camera controller discoverable even on its own title bar.
+            const items = g.items.filter((it) => it.id !== self || it.id === "vcam" || this._dockCanMulti(it.id));
             if (!items.length) continue;
             if (entries.length) entries.push("-");
             entries.push({ head: g.title });
             for (const it of items) {
+                if (it.id === self && it.id === "vcam") {
+                    entries.push({ label: "✓  " + it.label, disabled: true, title: "Virtual Camera is already open here" });
+                    continue;
+                }
                 const open = this.isPanelDocked(it.id);
                 const multi = this._dockCanMulti(it.id);
                 entries.push({

@@ -352,6 +352,23 @@ class DockSplitTests(unittest.TestCase):
         self.assertGreaterEqual(out["primary"], 2)
         self.assertEqual(self.errors, [])
 
+    def test_virtual_camera_in_3d_add_menu(self):
+        pg = self.page()
+        pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
+        pg.wait_for_function("window.__ready===true", timeout=20000)
+        pg.evaluate("async () => { await __panel.spaceOpen('3d'); await __panel.previzAddMesh('box'); }")
+        pg.locator("#params-add-btn:visible").first.click(timeout=5000)
+        menu = pg.locator(".pt-add-menu")
+        labels = menu.inner_text().splitlines()
+        self.assertLess(labels.index("3D"), labels.index("Virtual Camera"))
+        self.assertLess(labels.index("Virtual Camera"), labels.index("MATCHMOVE"))
+        menu.get_by_text("Virtual Camera", exact=True).click(timeout=5000)
+        pg.locator("#vcam-panel .vc-body:visible").wait_for(timeout=5000)
+        self.assertIn("params,vcam", pg.evaluate(SHAPE))
+        pg.locator("#vcam-add-btn:visible").click(timeout=5000)
+        self.assertIn("✓  Virtual Camera", menu.text_content())
+        self.assertEqual(self.errors, [])
+
     def test_shader_panel_navigation_and_docking(self):
         pg = self.page()
         pg.goto(f"http://127.0.0.1:{self.port}/tabs.html")
