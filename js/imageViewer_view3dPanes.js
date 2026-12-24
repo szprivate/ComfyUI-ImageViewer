@@ -768,7 +768,7 @@ export const View3DPanesMixin = {
         if (slot !== null && slot !== undefined && slot !== this._paneSparkFirst()) {
             want = extra.get(slot);
             if (!want && this._sparkLib && this.renderer) {
-                want = new this._sparkLib.SparkRenderer({ renderer: this.renderer });
+                want = this._newSpark();
                 want.name = "imageviewer-spark-pane";
                 want.userData.imageViewerPaneSpark = slot;
                 this.scene.add(want);
@@ -1057,6 +1057,23 @@ export const View3DPanesMixin = {
     },
 
     /** Put the frames, labels and dividers where the panes are now. */
+    /**
+     * Each pane's label names what it looks through now. A switch made anywhere
+     * (the Outliner's look button, an Atlas view row, the View menu, undo) moved
+     * the camera but left the old name on the label until the layout changed,
+     * so the view seemed to be the old camera, moved (Sebastian 2026-12-18).
+     * From every viewport frame; writes only a label that changed.
+     */
+    _paneLabelsSync() {
+        if (!this._paneEls) return;
+        for (const p of this._paneRects()) {
+            const el = this._paneEls[p.slot];
+            if (!el || !el.label) continue;
+            const text = `${this._paneName(p.kind)} ▾`;
+            if (el.label.textContent !== text) el.label.textContent = text;
+        }
+    },
+
     _panePlace() {
         if (!this._paneLayer || !this.stage) return;
         const s = this._paneState();

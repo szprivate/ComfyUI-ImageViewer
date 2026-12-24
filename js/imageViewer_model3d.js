@@ -1142,6 +1142,7 @@ export class Model3DView {
             again = true;
         }
         this._paneAxesDraw();
+        this._paneLabelsSync();
         if (this._msBox) this._msPlace();
         if (this._me) this._meTick();
         if (this._keepFrame) this._frameKeep();
@@ -1343,9 +1344,21 @@ export class Model3DView {
     /** The view's SparkRenderer, once Spark is loaded and there is a renderer. */
     _ensureSpark() {
         if (this._spark || !this._sparkLib || !this.renderer) return;
-        this._spark = new this._sparkLib.SparkRenderer({ renderer: this.renderer });
+        this._spark = this._newSpark();
         this._spark.name = "imageviewer-spark";
         this.scene.add(this._spark);
+    }
+
+    /**
+     * A SparkRenderer for this view. Spark builds and sorts the splats AFTER the
+     * frame that asked for it (a timer, then a worker) and says so through
+     * `onDirty`; Spark's own demos draw every frame, this view draws only when
+     * asked, so without a redraw here the frame drawn mid-update stayed on screen
+     * - the splats black after an edit until the timeline moved (Sebastian
+     * 2026-12-18). Not a loop: a frame with nothing new for Spark sets nothing dirty.
+     */
+    _newSpark() {
+        return new this._sparkLib.SparkRenderer({ renderer: this.renderer, onDirty: () => this.requestRender() });
     }
 
     /**
@@ -3388,11 +3401,29 @@ export class Model3DView {
         this.requestRender();
     }
 
-    /** A square PNG data URL of the current view, `size` px wide. */
+    /**
+     * A square PNG data URL of the current view, `size` px wide.
+     *
+     * Drawn through the camera the main view looks through, then the viewport is
+     * drawn again: it used to draw through the hidden free camera into the
+     * visible canvas and leave that picture there, so 0.4 s after any edit (the
+     * History tile is taken then) the view jumped somewhere else, as if the
+     * camera had moved, until the next redraw (Sebastian 2026-12-18).
+     */
     captureThumbnail(size = 256) {
         if (!this.renderer) return null;
+        const r = this.renderer;
+        const cam = this._perspCameraObject();
+        const aspect = cam.aspect;
         try {
-            this.renderer.render(this.scene, this.camera);
+            const W = Math.max(1, this.canvas.width / r.getPixelRatio()), H = Math.max(1, this.canvas.height / r.getPixelRatio());
+            r.setScissorTest(false);
+            r.setViewport(0, 0, W, H);
+            if (cam.isPerspectiveCamera && Math.abs(cam.aspect - W / H) > 1e-6) {
+                cam.aspect = W / H;
+                cam.updateProjectionMatrix();
+            }
+            r.render(this.scene, cam);
             const src = this.canvas;
             const out = this.doc.createElement("canvas");
             out.width = out.height = size;
@@ -3405,6 +3436,12 @@ export class Model3DView {
             return out.toDataURL("image/png");
         } catch (e) {
             return null;
+        } finally {
+            if (cam.isPerspectiveCamera && cam.aspect !== aspect) {
+                cam.aspect = aspect;
+                cam.updateProjectionMatrix();
+            }
+            this.requestRender();
         }
     }
 
