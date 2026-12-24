@@ -1,0 +1,10 @@
+{
+  "name": "Image Viewer Virtual Camera",
+  "short_name": "Virtual Camera",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#07090c",
+  "theme_color": "#07090c"
+}

@@ -82,7 +82,7 @@ export function initVirtualCamera(panel) {
     }
     scale.addEventListener("change",reset);
     for (const lock of locks) lock.onchange=reset;
-    const center=button(controls,"Recenter",()=>reset());
+    const center=button(controls,"Recenter",recenter);
     add(body,"h4","Lens");
     const focal=number("Focal length (mm)",5,500,35,.1);
     const focus=number("Focus distance",.01,10000,5,.1);
@@ -252,6 +252,12 @@ export function initVirtualCamera(panel) {
             scale:+scale.value,edit:edit.checked});
     }
     edit.onchange=sync;
+    function recenter() {
+        if (!session?.tracker) return;
+        session.tracker.recenter();
+        session.calibrate=true;
+        session.centerRequested=true;
+    }
     function reset() {
         if (!session?.tracker) return;
         session.tracker.reset(); session.calibrate=true;
@@ -379,7 +385,8 @@ export function initVirtualCamera(panel) {
     function input(s,d) {
         const now=performance.now(), v=s.view;
         if (v._rendering || !panel.isPanelDocked("vcam") || s.cam!==v.activeCameraObject()) return stop("Camera changed");
-        if (d.action==="recenter") return reset();
+        if (d.action==="recenter") return recenter();
+        if (d.action==="rebase") return reset();
         if (d.action==="record" && s.pose && now-(s.toggleTime??-Infinity)>350) {s.toggleTime=now; return toggle();}
         if (d.action==="still" && s.pose && !s.samples && now-(s.stillTime??-Infinity)>1000) {s.stillTime=now;return save(true);}
         if (d.action==="move" && now-(s.moved??-Infinity)>150 && edit.checked && share.checked && !s.samples && Number.isInteger(d.id)) {
@@ -422,6 +429,10 @@ export function initVirtualCamera(panel) {
         if (s.calibrate || (mount && share.checked)) {
             send({type:"origin",p:s.cam.position.toArray(),q:s.cam.quaternion.toArray(),raw:d.p,orientation:d.q});
             s.calibrate=false;
+            if (s.centerRequested) {
+                send({type:"centered"});
+                s.centerRequested=false;
+            }
         }
         if(s.samples) {
             s.samples.push(pose);

@@ -131,7 +131,7 @@ final class CameraLink: NSObject, ObservableObject, ARSessionDelegate {
             return
         }
         let ui = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.interfaceOrientation ?? .portrait
-        if orientation != ui { orientation = ui; send(["action":"recenter"]) }
+        if orientation != ui { orientation = ui; send(["action":"rebase"]) }
         let transform = frame.camera.viewMatrix(for: ui).inverse
         let p = transform.columns.3
         let q = simd_quatf(transform).normalized.vector

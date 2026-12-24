@@ -19,6 +19,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"": ROOT / "vcam/index.html", "controller.js": ROOT / "vcam/controller.js",
+          "manifest.webmanifest": ROOT / "vcam/manifest.webmanifest",
           **{n: ROOT / "vendor/three" / n for n in ("three.module.js", "three.core.js")}}
 NETWORKS = [ipaddress.ip_network(n) for n in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12")]
 
@@ -77,6 +78,9 @@ async def asset(request):
     file = ASSETS.get(request.match_info.get("file", ""))
     if not file:
         raise web.HTTPNotFound()
+    if file.suffix == ".webmanifest":
+        return web.Response(body=file.read_bytes(), content_type="application/manifest+json",
+                            headers={"Cache-Control": "no-cache"})
     return web.FileResponse(file, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": "default-src 'self'; connect-src 'self' wss: ws://localhost:9443; img-src 'self' blob: data:; style-src 'unsafe-inline'"})
 

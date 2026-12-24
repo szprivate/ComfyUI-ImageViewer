@@ -28,6 +28,11 @@ class VirtualCameraTests(unittest.IsolatedAsyncioTestCase):
                     base = f"https://{link.netloc}"
                     async with client.get(base, ssl=pin) as page:
                         self.assertIn("Virtual Camera", await page.text())
+                    async with client.get(base+"/manifest.webmanifest", ssl=pin) as page:
+                        manifest = await page.json()
+                        self.assertEqual(manifest["display"], "standalone")
+                        self.assertEqual(manifest["start_url"], "/")
+                        self.assertNotIn(token, str(manifest))
                     async with client.get(base+"/system_stats", ssl=pin) as page:
                         self.assertEqual(page.status, 404)
                     endpoint = base+"/control"

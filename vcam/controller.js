@@ -5,6 +5,37 @@ let ws, xr, settings={}, proxy=[], origin, last=0, motion=false, elevation=0;
 const position=new T.Vector3(), orientation=new T.Quaternion(), bias=new T.Quaternion();
 const move=[0,0], look=[0,0];
 const send=msg=>{ if(ws?.readyState===1 && ws.bufferedAmount<4096) ws.send(JSON.stringify(msg)); };
+const root=document.documentElement;
+const standalone=matchMedia("(display-mode: standalone)");
+function fullState(){
+    const active=document.fullscreenElement || document.webkitFullscreenElement;
+    $("full").hidden=standalone.matches || !!navigator.standalone;
+    $("full").textContent=active?"↙":"⛶";
+    $("full").title=active?"Exit full screen":"Full screen";
+    $("full").setAttribute("aria-label",$("full").title);
+}
+document.addEventListener("fullscreenchange",fullState);
+document.addEventListener("webkitfullscreenchange",fullState);
+fullState();
+$("full").onclick=async()=>{
+    try {
+        if(document.fullscreenElement) return await document.exitFullscreen();
+        if(document.webkitFullscreenElement) return await document.webkitExitFullscreen();
+        if(document.fullscreenEnabled && root.requestFullscreen) return await root.requestFullscreen();
+        if(document.webkitFullscreenEnabled && root.webkitRequestFullscreen) return await root.webkitRequestFullscreen();
+    } catch { /* Safari may restrict full screen to video. */ }
+    $("install").showModal();
+};
+let centerTimer;
+function centered(){
+    clearTimeout(centerTimer);
+    $("reset").classList.add("centered");
+    $("reset").textContent="Centered";
+    centerTimer=setTimeout(()=>{
+        $("reset").classList.remove("centered");
+        $("reset").textContent="Recenter";
+    },1200);
+}
 function connect(token) {
     $("login").hidden=true;
     ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/control");
@@ -40,6 +71,7 @@ function connect(token) {
                 label(k);
             }
         }
+        if(msg.type==="centered") centered();
         if(msg.type==="origin") origin=msg;
         if(msg.type==="scene") proxy=msg.meshes;
     };
@@ -61,7 +93,13 @@ function label(k) {
     $(k+"Label").textContent=({mm:$(k).value+" mm",focus:"Focus "+$(k).value,aperture:+$(k).value?"ƒ/"+$(k).value:"ƒ off"})[k];
 }
 for(const k of ["mm","focus","aperture"]) $(k).oninput=()=>{label(k);send({[k]:+$(k).value});};
-for(const [id,action] of [["reset","recenter"],["rec","record"],["still","still"]]) $(id).onclick=()=>send({action});
+$("reset").onclick=()=>{
+    idle();
+    bias.identity();
+    position.set(0,0,0);
+    send({action:"recenter"});
+};
+for(const [id,action] of [["rec","record"],["still","still"]]) $(id).onclick=()=>send({action});
 // Safari can ignore viewport zoom limits. Suppress native page gestures while
 // leaving independent pointer streams available for simultaneous stick control.
 for(const type of ["gesturestart","gesturechange","gestureend"])
@@ -135,7 +173,7 @@ function sensor(e) {
     orientation.setFromEuler(new T.Euler(e.beta*r,e.alpha*r,-e.gamma*r,"YXZ"))
         .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2))
         .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),-(screen.orientation?.angle??window.orientation??0)*r));
-    if(motion==="pending") {motion=true;send({action:"recenter"});status("Orientation tracking");}
+    if(motion==="pending") {motion=true;send({action:"rebase"});status("Orientation tracking");}
 }
 window.addEventListener("deviceorientation",sensor);
 $("motion").onclick=async()=>{
@@ -207,11 +245,11 @@ async function enterVR() {
     xr.addEventListener("end",()=>{
         renderer.setAnimationLoop(null);
         scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});texture.dispose();renderer.dispose();
-        xr=null;send({action:"recenter"});
+        xr=null;send({action:"rebase"});
     });
     await renderer.xr.setSession(xr);
     const source=$("source").value;
-    origin=null;send({action:"recenter"});
+    origin=null;send({action:"rebase"});
     renderer.setAnimationLoop((t,frame)=>{
         if (!frame || !xr) return;
         const head=frame.getViewerPose(space);

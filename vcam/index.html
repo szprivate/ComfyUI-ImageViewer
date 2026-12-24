@@ -1,6 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Virtual Camera">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:,"><title>Virtual Camera · Image Viewer</title>
 <style>
 *{box-sizing:border-box}
@@ -12,13 +17,18 @@ main{position:relative;height:100dvh;display:grid;place-items:center;--mint:#83f
 #image:not([src]){visibility:hidden}
 #image.fit{object-fit:contain}
 #hud{position:absolute;inset:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
-header,section,footer,#lift{display:flex;align-items:center;gap:6px}
+header,section,footer,#lift,#tools{display:flex;align-items:center;gap:6px}
 header{justify-content:space-between}
 button,select,#status,footer{font:600 13px system-ui;background:var(--glass,#171d25);color:inherit;border:1px solid #ffffff36;border-radius:12px;box-shadow:0 2px 8px #0003}
 button,select{min-height:42px;min-width:42px;padding:0 12px;white-space:nowrap;touch-action:none}
 select{font-size:16px}
 button:active,button[aria-pressed=true]{color:var(--mint);border-color:var(--mint);background:#123d39eb}
 #status{padding:7px 12px;font-size:12px;font-weight:500;max-width:45%;text-align:center}
+#full{font-size:21px;padding:0 8px}
+#install{width:min(440px,90vw);border:1px solid #ffffff36;border-radius:16px;background:#151c23;color:white;line-height:1.45;max-height:90dvh;touch-action:pan-y}
+#install::backdrop{background:#0009}
+#install p{margin:8px 0 12px}
+#reset.centered{color:var(--mint);border-color:var(--mint)}
 #status::before{content:"";display:inline-block;width:7px;height:7px;background:var(--mint);border-radius:50%;margin-right:7px}
 #lift button{font-size:21px}
 .pad{position:absolute;bottom:2px;width:var(--stick);aspect-ratio:1;border:1px solid #ffffff80;border-radius:50%;background:radial-gradient(circle,#080d12c9 33%,#131c2599 60%,#ffffff25 61%,#172029ad 63%);box-shadow:0 3px 14px #0004,inset 0 0 12px #fff2;display:grid;place-items:center;touch-action:none}
@@ -51,7 +61,8 @@ section{gap:4px}footer{bottom:48px}
 <header><div id="lift"><button id="up" aria-label="Raise camera">↑</button><button id="down" aria-label="Lower camera">↓</button></div>
 <span id="status" role="status">Connecting…</span>
 <div id="tools"><button id="fit" aria-pressed="false">Fit</button>
-<button id="lens" aria-controls="sliders" aria-expanded="false">Lens</button></div></header>
+<button id="lens" aria-controls="sliders" aria-expanded="false">Lens</button>
+<button id="full" aria-label="Full screen" title="Full screen">⛶</button></div></header>
 <div class="pad" id="move"><span>MOVE</span></div><div class="pad" id="look"><span>LOOK</span></div>
 <section><button id="motion">Motion</button><button id="reset">Recenter</button>
 <button id="rec">● Rec</button><button id="still">Save pose</button>
@@ -62,4 +73,10 @@ section{gap:4px}footer{bottom:48px}
 <label><span id="apertureLabel">F-stop</span><input id="aperture" type="range" min="0" max="22" step=".1"></label></footer>
 </div></main>
 <div id="rotate"><strong>Turn your phone sideways</strong>Unlock portrait orientation to use the 16:9 viewfinder.</div><form id="login" hidden><label for="code" id="prompt">Enter the six-digit Image Viewer code</label><input id="code" inputmode="numeric" placeholder="000000" autocomplete="off" required autofocus><button>Connect</button></form>
+<dialog id="install" aria-labelledby="install-title">
+<strong id="install-title">Use Virtual Camera without tabs</strong>
+<p>On iPhone, tap Safari’s Share button → Add to Home Screen. Enable Open as Web App if offered, then tap Add.</p>
+<p>Finish your take. In Image Viewer, disconnect and select Pair device again. Open the Home Screen icon and enter the new six-digit code. Use the same Wi-Fi address and port.</p>
+<form method="dialog"><button>Close</button></form>
+</dialog>
 <script type="module" src="/controller.js"></script></body></html>

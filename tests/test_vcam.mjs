@@ -63,3 +63,16 @@ test("horizon lock cancels platform roll in local camera space",()=>{
     levelPose(T,pose,new T.Matrix4().makeRotationZ(Math.PI/6));
     assert.ok(Math.abs(pose.rotation[2]+30)<1e-6);
 });
+
+test("explicit recenter restores the starting mount pose and uses the next sensor origin",()=>{
+    const track=tracker(T,{position:[1,2,3],rotation:[0,30,0]});
+    const sample=(x,a)=>track.sample(pose(x,a),1,60,[],100);
+    sample(0,0);
+    const moved=sample(2,50);
+    assert.ok(moved.position[0]>2 && moved.rotation[1]>45);
+    track.recenter();
+    const back=sample(4,110);
+    assert.deepEqual(back.position,[1,2,3]);
+    assert.ok(Math.abs(back.rotation[1]-30)<1e-8);
+    assert.ok(sample(4,120).rotation[1]>30);
+});

@@ -15,7 +15,15 @@ export function tracker(T, start) {
     let rotation = new T.Quaternion().setFromEuler(new T.Euler(...previous.map(v=>v*radians)));
     const nearest = (a,i) => a + 360*Math.round((previous[i]-a)/360);
     return {
+        // Automatic recalibration keeps the shot. An explicit recenter restores
+        // the original mount-local camera pose before sampling a fresh origin.
         reset() { origin = null; },
+        recenter() {
+            origin = null;
+            pos.fromArray(start.position);
+            previous = start.rotation.slice();
+            rotation.setFromEuler(new T.Euler(...previous.map(v=>v*radians)));
+        },
         sample(data, scale, smoothing, locks, dt) {
             if (!validPose(data)) return null;
             if (!origin) {

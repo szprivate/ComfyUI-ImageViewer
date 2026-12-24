@@ -80,6 +80,18 @@ Open the pairing link on the phone and turn it sideways. If the rotation prompt 
 
 Drag the **Move** and **Look** sticks together to travel and turn. Release either stick to center it. Use the arrows for height. For sensor control, tap **Motion** and grant orientation access. **Hold** freezes sensor orientation. Browser mode uses touch for translation even when motion tracking is on. The viewfinder is a compressed 480-pixel-wide preview at up to ten frames per second.
 
+**Recenter** returns the camera to its position and direction at pairing. Hold the phone where you want neutral to be and tap the button. **Centered** confirms that the viewer applied the reset. On a moving rig this returns to the starting pose relative to the mount. During recording the reset becomes part of the take. Enabling Motion or changing screen orientation recalibrates without returning to the starting pose.
+
+### Hide browser tabs on iPhone
+
+Tap **⛶** for full screen. If Safari restricts page fullscreen, use its Home Screen web app mode.
+
+1. With the controller open in Safari, tap **Share → Add to Home Screen**. Enable **Open as Web App** if offered and tap **Add**.
+2. Finish any recording. In Image Viewer click **Disconnect**, then **Pair device**.
+3. Open **Virtual Camera** from the Home Screen and enter the new six-digit code. Pair on the Mac before opening the icon each time.
+
+The icon opens the controller address without the previous pairing token. Keep the same host and port. If the address changes, add the current page again. Web app mode still needs a trusted HTTPS connection for Motion.
+
 ![Landscape browser viewfinder with Move and Look sticks](../images/virtual-camera-phone.png)
 
 ### Quest 3
