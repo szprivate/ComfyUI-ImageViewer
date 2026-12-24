@@ -9,7 +9,6 @@ import re
 from pathlib import Path
 import secrets
 import socket
-import shutil
 import subprocess
 import errno
 import ssl
@@ -83,15 +82,8 @@ async def asset(request):
 
 
 def adb(*args):
-    binary = shutil.which("adb")
-    if not binary:
-        for directory in ("/opt/homebrew/bin", "/usr/local/bin", Path.home() / "Library/Android/sdk/platform-tools"):
-            path = Path(directory) / "adb"
-            if path.is_file():
-                binary = str(path)
-                break
-    if not binary:
-        raise ValueError("Install Android platform tools on your Mac (brew install --cask android-platform-tools).")
+    from .vcam_tools import ensure_adb
+    binary = ensure_adb()
     try:
         result = subprocess.run([binary, "-d", *args], capture_output=True, text=True, timeout=10)
     except subprocess.TimeoutExpired:

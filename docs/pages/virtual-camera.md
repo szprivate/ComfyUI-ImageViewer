@@ -34,12 +34,14 @@ Distances use scene units and angles use degrees. **Travel XYZ** is relative to 
 
 This option uses Quest Browser on localhost through a USB cable. It needs no Wi-Fi or HTTPS certificate. The browser treats localhost as a secure context for WebXR.
 
-1. Install Android SDK Platform Tools on the Mac. With Homebrew, run `brew install --cask android-platform-tools`. Enable Developer Mode for your headset in the Meta Horizon app. Meta may require developer account verification.
-2. Connect the Quest with a USB data cable. Run `adb devices`, put on the headset and allow USB debugging for your own Mac. Leave only the Quest connected as an Android device. The device should appear as `device` in the output.
+The Image Viewer installer checks for an existing Android Debug Bridge (ADB) on PATH, in Android SDK locations and in Homebrew. If missing, it downloads Google Platform Tools 36.0.2, checks the archive SHA-256 and installs only ADB, support libraries and notices under `~/.imageviewer/platform-tools`. Supported downloads cover Apple Silicon and Intel Macs, Windows and x86-64 Linux. The private copy does not change PATH. If the host is offline, Wi-Fi pairing remains available. Run `python install.py` from the viewer folder to retry or click **Quest USB** when back online.
+
+1. Enable Developer Mode for your headset in the Meta Horizon app. Meta may require developer account verification.
+2. Connect the Quest with a USB data cable. Put on the headset and allow USB debugging for your own Mac when prompted, which can happen on the first **Quest USB** click. If prompted during pairing, click **Quest USB** again after approval. Leave only the Quest connected as an Android device. For diagnostics with the private Mac copy, run `~/.imageviewer/platform-tools/36.0.2-darwin/adb devices`.
 3. In a 3D scene, choose **Window → Virtual Camera**. Optionally enable **Share mesh preview**, then click **Quest USB**. The viewer forwards only the controller service and asks the headset to open it. If needed, open **http://localhost:9443** manually in Quest Browser.
 4. Enter the six digits on the Mac, press **Connect**, then **Enter VR**. Keep the cable connected and clear of your feet. Click **Disconnect** when finished.
 
-On subsequent sessions start at step 3. If port 9443 is occupied, check `adb -d reverse --list`. Image Viewer will not overwrite an existing mapping. If an interrupted session left its own mapping behind, remove it with `adb -d reverse --remove tcp:9443`.
+On subsequent sessions start at step 3. For the following commands substitute the full path above if using the private copy. If port 9443 is occupied, check `adb -d reverse --list`. Image Viewer will not overwrite an existing mapping. If an interrupted session left its own mapping behind, remove it with `adb -d reverse --remove tcp:9443`.
 
 ## Wi-Fi pairing
 

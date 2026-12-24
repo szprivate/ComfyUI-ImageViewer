@@ -3,8 +3,9 @@ numpy
 usd-core
 trimesh
 scipy
-opencv-python-headless
+opencv-python-headless>=4.8
 requests
 websockets>=12
 python-dotenv
 cryptography>=41
+aiohttp>=3.9

@@ -37,10 +37,13 @@ Also: [Dependencies](docs/pages/dependencies.md) (file provenance graph) and the
 ```bash
 cd ComfyUI/custom_nodes
 git clone https://github.com/szprivate/ComfyUI-ImageViewer.git
-pip install -r ComfyUI-ImageViewer/requirements.txt
+python -m pip install -r ComfyUI-ImageViewer/requirements.txt
+python ComfyUI-ImageViewer/install.py
 ```
 
-Restart ComfyUI. Run `pip` with ComfyUI's own Python environment.
+Restart ComfyUI. Use ComfyUI's own Python environment for both commands.
+
+For [iPhone and Quest virtual cameras](docs/pages/virtual-camera.md), the installer reuses Android Debug Bridge or installs a checksum-verified private copy from Google for Quest USB. If the install hook is skipped, choosing **Quest USB** retries setup. No Homebrew is required. Device permissions, browser HTTPS trust and signing the optional native iPhone app are separate steps.
 
 Writing videos and previz renders requires `imageio-ffmpeg` (installed by VideoHelperSuite, or `pip install imageio-ffmpeg`).
 
