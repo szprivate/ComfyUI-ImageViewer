@@ -398,7 +398,7 @@ def material(part, index):
 def animate(obj, samples, camera=False):
     if not samples:
         return
-    if len(samples) > 120:
+    if len(samples) > 18000:
         raise ValueError("animation limit")
     scene.frame_start = 1
     scene.frame_end = len(samples)

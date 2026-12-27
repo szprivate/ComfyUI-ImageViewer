@@ -152,7 +152,7 @@ export function snapshot(view, cam, width, height, skipMaps = false, wholeScene 
 
 export function animation(view, width, height) {
     const current = view.sceneFrame, count = view.scene3d.length;
-    if (!(count > 0 && count <= 120)) throw new Error("Export 1–120 frames at a time.");
+    if (!Number.isSafeInteger(count) || count < 1 || count > 18000) throw new Error("Export 1–18,000 frames at a time.");
     let shot;
     try {
         for (let frame = 0; frame < count; frame++) {
@@ -232,6 +232,20 @@ function applyLens(scene, options) {
     return scene;
 }
 
+// Use the same PNG path for the render panel and the viewport. In particular,
+// a detached image's decode() can reject a valid blob URL in WebKit.
+async function renderDataURL(response) {
+    const blob = await response.blob();
+    if (!blob.size || (blob.type && blob.type !== "image/png"))
+        throw new Error("Expected a Blender PNG, received " + (blob.type || "an empty response") + " (" + blob.size + " bytes).");
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+    });
+}
+
 async function blenderSample(view, frame, width, height, settings, worker) {
     // Prepare the same camera gate, animation and native fallback as the viewport.
     const fallback = view.renderFrame(frame, width, height);
@@ -240,13 +254,7 @@ async function blenderSample(view, frame, width, height, settings, worker) {
         // The local bridge accepts one job at a time. Avoid a raster fallback during a preview.
         if (worker === undefined && view._blenderPreviewBusy) await view._blenderPreviewBusy;
         const result = await blenderJob(job);
-        const blob = await result.blob();
-        return await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(blob);
-        });
+        return await renderDataURL(result);
     } catch (e) {
         if (worker !== undefined) throw e;
         notice("warn", "Using native renderer", e.message);
@@ -266,7 +274,7 @@ function removePreview(state) {
     clearTimeout(state.timer);
     state.image.remove();
     state.status.remove();
-    if (state.url) URL.revokeObjectURL(state.url);
+    state.cancelLoad?.();
 }
 
 export function clearBlenderPreviews(view, onlyUnused = false) {
@@ -317,13 +325,19 @@ export function previewBlender(view, cam, mode, pane, settings) {
         try {
             const scene = applyLens(snapshot(view, cam, Math.round(w), Math.round(h)), opts.engineSettings);
             const response = await blenderJob({ ...opts, ...scene });
-            const blob = await response.blob();
+            const src = await renderDataURL(response);
             if (!current()) return;
-            state.image.src = state.url = URL.createObjectURL(blob);
-            await state.image.decode();
+            await new Promise((resolve, reject) => {
+                state.cancelLoad = resolve;
+                state.image.onload = resolve;
+                state.image.onerror = () => reject(new Error("Could not display the Blender PNG preview."));
+                state.image.src = src;
+            });
             if (current()) view.canvas.after(state.image);
         } catch (e) {
             if (current()) notice("warn", "Blender preview unavailable · using raster", e.message);
+        } finally {
+            state.cancelLoad = state.image.onload = state.image.onerror = null;
         }
     })().finally(() => {
         state.status.remove();

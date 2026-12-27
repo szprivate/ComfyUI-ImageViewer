@@ -1589,7 +1589,10 @@ class ViewerPanel extends HTMLElement {
             this.tabOrder = [...known, ...added];
         }
 
-        this._rebuildTabBar(node);
+        // Background renders enter History asynchronously. Switching back into the
+        // same 3D tab would restore its old saved frame and clear the playback range.
+        const keepShot = fedViewer && !data.focus_tab && !data.open && this.isPrevizTab?.(this.activeTab);
+        this._rebuildTabBar(node, keepShot);
         // A world opened for the user to look at comes to the front.
         if (data.focus_tab && !fedViewer) {
             const key = Object.keys(data.tabs).find((k) => this.allTabs[k]);
@@ -1612,7 +1615,7 @@ class ViewerPanel extends HTMLElement {
 
     // Build the tab-bar DOM from this.tabOrder.
     // Called by updateData, refreshTabs, and whatever opens files off disk.
-    _rebuildTabBar(node) {
+    _rebuildTabBar(node, keepShot = false) {
         const container = this.tabsContainer || this.tabBar;
         if (!container) return;
         container.innerHTML = "";
@@ -1671,7 +1674,7 @@ class ViewerPanel extends HTMLElement {
 
         if (!this.activeTab || !this.allTabs[this.activeTab]) {
             if (this.tabOrder.length > 0) this.switchTab(this.tabOrder[0]);
-        } else {
+        } else if (!keepShot) {
             this.switchTab(this.activeTab);
         }
         this.updateTabHighlights();

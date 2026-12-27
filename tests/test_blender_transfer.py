@@ -50,7 +50,7 @@ const mesh = {isInstancedMesh:true, count:2, userData:{}, matrixWorld:new Matrix
     getVertexPosition(i, v) { v.xyz = [Math.floor(i/3)*2 + (i%3===1), +(i%3===2), frame]; return v; }};
 const view = {libs:{THREE:{Matrix4,Vector3}}, scene:{updateMatrixWorld(){},traverseVisible(){}},
     _ptContent:()=>[mesh]};
-Object.assign(view, {sceneFrame:0, scene3d:{length:2,fps:24}, activeCameraObject:()=>cam,
+Object.assign(view, {sceneFrame:0, scene3d:{length:121,fps:24}, activeCameraObject:()=>cam,
     applyFrame(i) { frame = i; }});
 const scene = n > 6 ? snapshot(view,cam,64,64,false,true) : animation(view,64,64);
 if (scene.meshes[1].source !== 0 || scene.meshes[1].v) throw Error("duplicated mesh");
@@ -70,7 +70,9 @@ a,b = sorted((o for o in bpy.context.scene.objects if o.type=='MESH'), key=lambd
 assert a.data == b.data and b.location.x == 5
 assert len(a.data.vertices) == {n} and len(a.data.polygons) == {n//3}
 if {n} == 6:
+    assert bpy.context.scene.frame_end == 121
     assert a.data.shape_keys.key_blocks[1].data[0].co.z == 1
+    assert a.data.shape_keys.key_blocks[-1].data[0].co.z == 120
 assert a.data.has_custom_normals and a.data.uv_layers.active.data[1].uv.x == 1
 """
             proc = await asyncio.create_subprocess_exec(
