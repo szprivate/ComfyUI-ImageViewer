@@ -22,7 +22,7 @@ MAX_ITEMS = 500
 RENDER_KEYS = ("camera", "start", "end", "fps", "width", "height", "useCameraRes", "scale", "format",
                "quality", "shading", "background", "color", "aa", "grid", "helpers", "codec",
                "renderer", "samples", "bounces", "device", "denoise", "adaptive", "noiseThreshold",
-               "previewSamples", "eeveeSamples")
+               "previewSamples", "eeveeSamples", "engineSettings")
 STATES = ("queued", "rendering", "done", "error")
 
 

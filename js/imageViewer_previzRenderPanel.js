@@ -955,7 +955,7 @@ export const PrevizRenderPanelMixin = {
                 ? await blenderFrame(view, f, RW, RH, { ...s, preview })
                 : traced
                 ? await view.renderFramePathTraced(f, RW, RH, {
-                    samples: preview ? Math.min(s.samples || 16, 16) : s.samples, bounces: s.bounces, shouldStop: () => this._previzRenderStop,
+                    engineSettings: s.engineSettings, samples: preview ? Math.min(s.samples, s.previewSamples) : s.samples, bounces: s.bounces, shouldStop: () => this._previzRenderStop,
                     onSample: (n, want) => { st.busy.text = `Path tracing frame ${f}${region ? " (region)" : ""}: sample ${n} of ${want}`; st.draw && st.draw(); },
                 })
                 : view.renderFrame(f, RW, RH);

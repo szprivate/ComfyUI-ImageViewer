@@ -36,3 +36,19 @@ test("Blender sample limits and old EEVEE shots", () => {
     assert.equal(st.noiseThreshold, 0.003);
     assert.deepEqual(renderSettings({ render: st }), st);
 });
+
+test("engine controls preserve independent settings and discard unknown properties", () => {
+    const { engineSettings } = renderSettings({ render: { engineSettings: {
+        transmissiveBounces: 7, transmission_bounces: 12, stableNoise: true, use_shadows: false,
+        exposure: -100, gamma: NaN, seed: -2, custom: "ignored",
+    } } });
+    assert.equal(engineSettings.transmissiveBounces, 7);
+    assert.equal(engineSettings.transmission_bounces, 12);
+    assert.equal(engineSettings.exposure, -32);
+    assert.equal(engineSettings.gamma, 1);
+    assert.equal(engineSettings.seed, 0);
+    assert.equal(engineSettings.stableNoise, true);
+    assert.equal(engineSettings.use_shadows, false);
+    assert.ok(!("custom" in engineSettings));
+    assert.deepEqual(renderSettings({ render: { renderer: "eevee", engineSettings } }).engineSettings, engineSettings);
+});

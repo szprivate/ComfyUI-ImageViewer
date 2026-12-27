@@ -245,7 +245,7 @@ function renderOptions(settings) {
     const { renderer, device, denoise, bounces, adaptive, noiseThreshold } = settings;
     const final = renderer === "eevee" ? settings.eeveeSamples ?? settings.samples : settings.samples;
     const samples = settings.preview ? Math.min(settings.previewSamples ?? 16, final) : final;
-    return { op: renderer, device, denoise, samples, bounces, adaptive, noiseThreshold };
+    return { op: renderer, device, denoise, samples, bounces, adaptive, noiseThreshold, engineSettings: settings.engineSettings };
 }
 
 // A pane may disappear, move or change engines while Blender is still rendering.

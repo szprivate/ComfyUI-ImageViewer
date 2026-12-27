@@ -65,7 +65,7 @@ class PathTraceTests(unittest.TestCase):
         for channel in ("msedge", "chrome", None):
             try:
                 cls.browser = (cls.pw.chromium.launch(channel=channel, headless=True) if channel
-                               else cls.pw.chromium.launch(headless=True))
+                               else cls.pw.chromium.launch(headless=True, executable_path=shutil.which("chromium")))
                 break
             except Exception:
                 continue
@@ -256,13 +256,20 @@ class PathTraceTests(unittest.TestCase):
         try:
             out = pg.evaluate("""async () => { const v = window.__panel._modelView();
                 v.beginRender({ shading: 'original', background: 'viewer', aa: 1 });
-                let n = 0;
-                const url = await v.renderFramePathTraced(null, 96, 64, { samples: 2, bounces: 3, onSample: (k) => { n = k; } });
+                let n = 0, during;
+                const read = () => [v._pt.stableNoise, v._pt.multipleImportanceSampling,
+                    v._pt.transmissiveBounces, v._pt.filterGlossyFactor];
+                const url = await v.renderFramePathTraced(null, 96, 64, { samples: 2, bounces: 3,
+                    engineSettings: {stableNoise: true, multipleImportanceSampling: false,
+                        transmissiveBounces: 4, filterGlossyFactor: 0.25},
+                    onSample: (k) => { n = k; during = read(); } });
                 v.endRender();
                 const img = new Image(); img.src = url; await img.decode();
-                return { head: url && url.slice(0, 22), w: img.width, h: img.height, n, mode: v.materialMode }; }""")
+                return { during, after: read(), head: url && url.slice(0, 22), w: img.width, h: img.height, n, mode: v.materialMode }; }""")
         finally:
             pg.close()
+        self.assertEqual(out["during"], [True, False, 4, 0.25])
+        self.assertEqual(out["after"], [False, True, 10, 0.5])
         self.assertEqual(out["head"], "data:image/png;base64,")
         self.assertEqual((out["w"], out["h"]), (96, 64))
         self.assertGreaterEqual(out["n"], 2)
@@ -274,8 +281,8 @@ class PathTraceTests(unittest.TestCase):
         try:
             # The Render dialog is the Render panel's settings now (imageViewer_previzRenderPanel.js).
             pg.evaluate("() => window.__panel.previzRenderDialog()")
-            pg.wait_for_function("() => !!(window.__panel.render3dPanel && window.__panel.render3dPanel.querySelector('.r3-fold-settings .rd-form'))")
-            box = "window.__panel.render3dPanel.querySelector('.r3-fold-settings .rd-form')"
+            pg.wait_for_function("() => !!(window.__panel.render3dPanel && window.__panel.container.querySelector('.r3-setwin .rd-form'))")
+            box = "window.__panel.container.querySelector('.r3-setwin .rd-form')"
             sel = f"[...{box}.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'pathtraced'))"
             rows = f"""() => {{ const b = {box}; const vis = (n) => n && n.closest('.rd-row') ? n.closest('.rd-row').style.display !== 'none' : null;
                 const nums = [...b.querySelectorAll('input[type=number]')];
@@ -285,6 +292,11 @@ class PathTraceTests(unittest.TestCase):
             raster = pg.evaluate(rows)
             pg.evaluate(f"() => {{ const s = {sel}; s.value = 'pathtraced'; s.dispatchEvent(new Event('change')); }}")
             traced = pg.evaluate(rows)
+            groups = pg.evaluate(f"""() => [...{box}.querySelectorAll('details:not([hidden])')]
+                .map(d => d.querySelector('summary').textContent)""")
+            self.assertIn("Light Paths", groups)
+            self.assertNotIn("Caustics", groups)
+            self.assertNotIn("Color Management", groups)
             if SHOTS:
                 pg.evaluate_handle(f"() => {box}").as_element().screenshot(path=os.path.join(SHOTS, "render-dialog.png"))
         finally:

@@ -21,6 +21,7 @@
 // meshes (a depth-only pass of them first). Gaussian splats cannot be traced;
 // they are drawn the same way, so a splat world stays visible around traced
 // meshes but gives them no light. Split layouts (2 / 3 / 4 panes) stay raster.
+import { engineSettings as cleanEngineSettings } from "./imageViewer_scene3d.js";
 import { api } from "../../scripts/api.js";
 
 /** Samples the viewport stops at; a still view is as good as it gets by then. */
@@ -532,7 +533,7 @@ export const View3DPathTraceMixin = {
      * `samples` samples with `bounces` bounces, yielding to the page between
      * tiles. Resolves to a PNG data URL, or null.
      */
-    async renderFramePathTraced(frame, width, height, { samples = 256, bounces = 6, onSample = null, shouldStop = null } = {}) {
+    async renderFramePathTraced(frame, width, height, { samples = 256, bounces = 6, engineSettings, onSample = null, shouldStop = null } = {}) {
         const r = this._rendering;
         if (!r) return null;
         const pt = await this.ptEnsure();
@@ -551,6 +552,12 @@ export const View3DPathTraceMixin = {
         // A colour background asked for is the background the rays see.
         const want = Math.max(1, Math.round(samples));
         this._ptLimit = want;
+        const options = cleanEngineSettings(engineSettings);
+        const previous = { bounces: pt.bounces };
+        for (const key of ["stableNoise", "multipleImportanceSampling", "transmissiveBounces", "filterGlossyFactor"]) {
+            previous[key] = pt[key];
+            pt[key] = options[key];
+        }
         pt.bounces = Math.max(1, Math.min(32, Math.round(bounces)));
         pt.pausePathTracing = false;
         pt.dynamicLowRes = false;
@@ -584,6 +591,7 @@ export const View3DPathTraceMixin = {
             console.warn("[ImageViewer] path traced frame failed", e);
             return null;
         } finally {
+            Object.assign(pt, previous);
             pt.dynamicLowRes = true;
             pt.pausePathTracing = false;
             this.scene.background = wasBg;

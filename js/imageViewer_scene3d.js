@@ -156,6 +156,51 @@ export function setRenderDefaults(patch = {}) {
     for (const k of ["format", "quality", "scale", "aa", "background", "color"]) RENDER_DEFAULTS[k] = merged[k];
 }
 
+// Keep engine-specific values when changing renderer. The same label can have
+// different units or semantics in Cycles and three-gpu-pathtracer.
+export const ENGINE_CONTROLS = [
+    // renderer, section, property, label, default, min, max, step
+    ["cycles", "Sampling", "adaptive_min_samples", "Minimum samples", 0, 0, 1024],
+    ["cycles", "Sampling", "seed", "Seed", 0, 0, 2147483647],
+    ["cycles", "Light Paths", "diffuse_bounces", "Diffuse", 4, 0, 32],
+    ["cycles", "Light Paths", "glossy_bounces", "Glossy", 4, 0, 32],
+    ["cycles", "Light Paths", "transmission_bounces", "Transmission", 12, 0, 32],
+    ["cycles", "Light Paths", "transparent_max_bounces", "Transparent", 8, 0, 32],
+    ["cycles", "Light Paths", "volume_bounces", "Volume", 0, 0, 32],
+    ["cycles", "Clamping", "sample_clamp_direct", "Direct light", 0, 0, 100000, 0.1],
+    ["cycles", "Clamping", "sample_clamp_indirect", "Indirect light", 10, 0, 100000, 0.1],
+    ["cycles", "Caustics", "blur_glossy", "Filter glossy", 1, 0, 10, 0.1],
+    ["cycles", "Caustics", "caustics_reflective", "Reflective", true],
+    ["cycles", "Caustics", "caustics_refractive", "Refractive", true],
+    ["cycles", "Film", "filter_width", "Filter width (px)", 1.5, 0.01, 10, 0.01],
+    ["cycles", "Film", "film_transparent_glass", "Transparent glass", false],
+    ["cycles", "Film", "film_transparent_roughness", "Roughness limit", 0.1, 0, 1, 0.01],
+    ["eevee", "Shadows", "use_shadows", "Shadows", true],
+    ["eevee", "Shadows", "shadow_ray_count", "Rays", 1, 1, 4],
+    ["eevee", "Shadows", "shadow_step_count", "Steps per ray", 6, 1, 16],
+    ["eevee", "Shadows", "shadow_resolution_scale", "Resolution scale", 1, 0.01, 1, 0.01],
+    ["eevee", "Ray Tracing", "use_raytracing", "Ray tracing (EEVEE Next)", false],
+    ["eevee", "Volumes", "volumetric_samples", "Steps", 64, 1, 256],
+    ["eevee", "Volumes", "use_volumetric_shadows", "Volumetric shadows", false],
+    ["blender", "Color Management", "exposure", "Exposure (stops)", 0, -32, 32, 0.1],
+    ["blender", "Color Management", "gamma", "Gamma", 1, 0.01, 5, 0.01],
+    ["pathtraced", "Sampling", "stableNoise", "Stable noise", false],
+    ["pathtraced", "Sampling", "multipleImportanceSampling", "Multiple importance sampling", true],
+    ["pathtraced", "Light Paths", "transmissiveBounces", "Transmission", 10, 0, 32],
+    ["pathtraced", "Light Paths", "filterGlossyFactor", "Filter glossy", 0.5, 0, 1, 0.01],
+];
+
+export function engineSettings(raw = {}) {
+    const out = {};
+    for (const [, , key, , fallback, min, max, step = 1] of ENGINE_CONTROLS) {
+        const value = raw?.[key];
+        if (typeof fallback === "boolean") out[key] = typeof value === "boolean" ? value : fallback;
+        else out[key] = Number.isFinite(value)
+            ? Math.min(max, Math.max(min, step === 1 ? Math.round(value) : value)) : fallback;
+    }
+    return out;
+}
+
 /** The scene's render settings, every field present and sane. */
 export function renderSettings(scene) {
     const raw = (scene && scene.render && typeof scene.render === "object") ? scene.render : {};
@@ -184,6 +229,7 @@ export function renderSettings(scene) {
         helpers: !!raw.helpers,
         addNode: raw.addNode !== false,
         renderer: pick(raw.renderer, RENDERERS, d.renderer),
+        engineSettings: engineSettings(raw.engineSettings),
         device: raw.device === "auto" ? "auto" : "cpu",
         denoise: !!raw.denoise,
         eeveeSamples: int(raw.eeveeSamples ?? (raw.renderer === "eevee" ? raw.samples : undefined), 1, 1024, d.eeveeSamples),

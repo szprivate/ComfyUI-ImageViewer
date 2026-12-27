@@ -438,6 +438,24 @@ def animate(obj, samples, camera=False):
                 key.keyframe_insert(data_path="value", frame=frame+offset)
 
 
+def apply_render_controls(target, keys):
+    # Blender versions expose different EEVEE properties. Only accept named
+    # scalar settings and use the installed version's RNA limits.
+    settings = job.get("engineSettings")
+    if not isinstance(settings, dict):
+        return
+    for key in keys:
+        prop = target.bl_rna.properties.get(key)
+        value = settings.get(key)
+        if prop is None or value is None:
+            continue
+        if prop.type == "BOOLEAN" and isinstance(value, bool):
+            setattr(target, key, value)
+        elif prop.type in ("INT", "FLOAT") and type(value) in (float, int):
+            bounded = max(prop.hard_min, min(prop.hard_max, value))
+            setattr(target, key, int(bounded) if prop.type == "INT" else bounded)
+
+
 def render():
     r = scene.render
     w, h = int(job["width"]), int(job["height"])
@@ -499,6 +517,13 @@ def render():
     samples = max(1, min(1024, int(job["samples"])))
     if op in ("cycles", "exr"):
         configure_cycles()
+        apply_render_controls(scene.cycles, (
+            "adaptive_min_samples", "seed", "diffuse_bounces", "glossy_bounces",
+            "transmission_bounces", "transparent_max_bounces", "volume_bounces",
+            "sample_clamp_direct", "sample_clamp_indirect", "blur_glossy",
+            "caustics_reflective", "caustics_refractive", "filter_width",
+            "film_transparent_glass", "film_transparent_roughness",
+        ))
         scene.cycles.samples = samples
         if hasattr(scene.cycles, "use_adaptive_sampling"):
             scene.cycles.use_adaptive_sampling = bool(job.get("adaptive", True))
@@ -512,6 +537,11 @@ def render():
             r.engine = "BLENDER_EEVEE_NEXT"
         if hasattr(scene, "eevee"):
             scene.eevee.taa_render_samples = samples
+            apply_render_controls(scene.eevee, (
+                "use_raytracing", "use_shadows", "volumetric_samples", "use_volumetric_shadows",
+                "shadow_ray_count", "shadow_step_count", "shadow_resolution_scale",
+            ))
+    apply_render_controls(scene.view_settings, ("exposure", "gamma"))
     r.filepath = str(root / "frame.png")
     if op == "exr":
         layer = scene.view_layers[0]

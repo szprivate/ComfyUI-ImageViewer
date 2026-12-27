@@ -147,7 +147,7 @@ export const PrevizRenderMixin = {
             r.append(el("span", "rd-label", label), ...kids);
             return r;
         };
-        const section = (title) => el("div", "rd-section", title);
+
 
         const box = el("div", "rd-form");
 
@@ -204,14 +204,13 @@ export const PrevizRenderMixin = {
         const previewSamples = number(st.previewSamples, 1, 1024);
         const eeveeRow = row("AA samples", eeveeSamples);
         const previewRow = row("Preview samples", previewSamples);
-        previewSamples.title = "Sample limit for Blender canvas and interactive render previews";
+        previewSamples.title = "Sample limit for interactive render previews and Blender canvas previews";
         const adaptive = check("Adaptive sampling", st.adaptive);
         const noise = number(st.noiseThreshold, 0, 1, 0.001);
         noise.title = "Lower noise thresholds take more samples. Zero lets Cycles choose.";
         const adaptiveRow = row("", adaptive.wrap, el("span", "rd-sub", "Noise threshold"), noise);
         const bounces = number(st.bounces, 1, 32);
-        const ptWrap = el("span", "rd-inline");
-        ptWrap.append(el("span", "rd-sub", "Samples"), samples, el("span", "rd-sub", "Bounces"), bounces);
+
         const device = select([["cpu", "CPU"], ["auto", "GPU if available"]], st.device);
         const denoise = check("Denoise", st.denoise);
         const cyclesWrap = el("span", "rd-inline");
@@ -236,39 +235,56 @@ export const PrevizRenderMixin = {
         foot.append(go);
 
         const fpsRow = row("Frame rate", fps, el("span", "rd-sub", "fps"));
-        const ptRow = row("", ptWrap);
+        const ptRow = row("Samples", samples);
         const shadingRow = row("Shading", shading);
+        const includeRow = row("Include", includeWrap);
         const aaRow = row("Anti-aliasing", aa);
         const useCamRow = row("Resolution", useCam.wrap);
         const qualityRow = row("", codecWrap, qualityWrap);
-        // The camera and the look first: they are what the panel's own Render shows too.
+        const groups = new Map();
+        const section = (title, open, ...rows) => {
+            const group = el("details", "rd-group");
+            group.open = open;
+            group.append(el("summary", "rd-section", title), ...rows);
+            groups.set(title, group);
+            return group;
+        };
         box.append(
-            section("Camera"),
-            row("Camera", camera),
-            useCamRow,
-            row("", sizeWrap),
-            row("Scale", scale, outSize),
-            section("Look"),
             row("Renderer", renderer),
-            ptRow, eeveeRow, previewRow, cyclesRow, adaptiveRow,
-            shadingRow,
-            row("Background", bgWrap),
-            aaRow,
-            row("Include", includeWrap),
-            section("Shot"),
-            row("Name", name, where),
-            saveInRow(this.container, { group: "previz", kind: "video" }),
-            row("Format", format),
-            qualityRow,
-            row("Range", rangeWrap),
-            fpsRow,
-            row("", addNode.wrap),
+            section("Camera", true, row("Camera", camera), useCamRow, row("", sizeWrap), row("Scale", scale, outSize)),
+            section("Sampling", true, ptRow, eeveeRow, previewRow, cyclesRow, adaptiveRow, aaRow),
+            section("Light Paths", false, row("Total bounces", bounces)),
+            section("Clamping", false),
+            section("Caustics", false),
+            section("Shadows", false),
+            section("Ray Tracing", false),
+            section("Volumes", false),
+            section("Film", true, shadingRow, row("Background", bgWrap), includeRow),
+            section("Color Management", false),
+            section("Shot", true, row("Name", name, where),
+                saveInRow(this.container, { group: "previz", kind: "video" }),
+                row("Format", format), qualityRow, row("Range", rangeWrap), fpsRow, row("", addNode.wrap)),
             summary, message, foot,
         );
+        const controls = S.ENGINE_CONTROLS.map(([engine, group, key, label, fallback, min, max, step]) => {
+            const toggle = typeof fallback === "boolean" ? check(label, st.engineSettings[key]) : null;
+            const input = toggle ? toggle.box : number(st.engineSettings[key], min, max, step);
+            input.setAttribute("aria-label", label);
+            if (key === "transmissiveBounces") input.title = "Extra passes through transparent or transmissive surfaces";
+            if (key === "adaptive_min_samples") input.title = "Zero lets Cycles choose the minimum sample count.";
+            if (key.startsWith("sample_clamp_")) input.title = "Zero disables clamping.";
+            if (key.startsWith("film_transparent_")) input.title = "Choose PNG and a transparent background to use transparent glass.";
+            const line = toggle ? row("", toggle.wrap) : row(label, input);
+            groups.get(group).append(line);
+            return { engine, group, key, input, line };
+        });
+        const readEngine = () => S.engineSettings(Object.fromEntries(controls.map(({ key, input }) =>
+            [key, input.type === "checkbox" ? input.checked : input.valueAsNumber])));
         host.append(box);
 
         let whereAsked = 0;
         const read = () => ({
+            engineSettings: readEngine(),
             name: (name.value || "").trim() || "shot",
             format: format.value, quality: quality.value,
             codec: format.value === "mov" ? codec.value : "",
@@ -308,8 +324,20 @@ export const PrevizRenderMixin = {
             noise.disabled = !adaptive.box.checked;
             samples.max = s.renderer === "cycles" ? "1024" : "16384";
             eeveeRow.style.display = s.renderer === "eevee" ? "" : "none";
-            previewRow.style.display = blenderEngine(s.renderer) ? "" : "none";
+            previewRow.style.display = traced ? "" : "none";
             ptRow.style.display = traced && s.renderer !== "eevee" ? "" : "none";
+            includeRow.style.display = blenderEngine(s.renderer) ? "none" : "";
+            const visible = new Set(["Camera", "Film", "Sampling", "Shot"]);
+            for (const { engine, group, key, input, line } of controls) {
+                const active = engine === "blender" ? blenderEngine(s.renderer) : engine === s.renderer;
+                line.style.display = active ? "" : "none";
+                input.disabled = !active || (key === "adaptive_min_samples" && !s.adaptive)
+                    || (key.startsWith("shadow_") && !s.engineSettings.use_shadows)
+                    || (key.startsWith("film_transparent_") && (isVideo || s.background !== "transparent"))
+                    || (key === "film_transparent_roughness" && !s.engineSettings.film_transparent_glass);
+                if (active) visible.add(group);
+            }
+            for (const [title, group] of groups) group.hidden = !visible.has(title);
             // Clay draws in the Clay look, so the Shading row has nothing to pick then.
             shadingRow.style.display = traced || s.renderer === "clay" ? "none" : "";
             aaRow.style.display = traced ? "none" : "";
@@ -340,7 +368,7 @@ export const PrevizRenderMixin = {
                 + ` · ${FORMATS.find(([v]) => v === s.format)[1]}`
                 + (s.format === "mov" ? ` (${MOV_CODECS.find(([v]) => v === s.codec)[1]})` : "")
                 + (isVideo ? ` · ${secs.toFixed(secs < 10 ? 2 : 1)} s at ${s.fps} fps` : "")
-                + (blenderEngine(s.renderer) ? ` · Blender ${s.renderer}, ${s.renderer === "eevee" ? s.eeveeSamples : s.samples} samples` : s.renderer === "pathtraced" ? ` · path traced, ${s.samples} samples`
+                + (blenderEngine(s.renderer) ? ` · Blender ${s.renderer === "eevee" ? "EEVEE" : "Cycles"}, ${s.renderer === "eevee" ? s.eeveeSamples : s.samples} samples` : s.renderer === "pathtraced" ? ` · path traced, ${s.samples} samples`
                    : (s.renderer === "clay" ? " · clay" : "") + (s.aa > 1 ? ` · ${s.aa}× AA` : ""));
         };
         // Every change is kept on the scene at once (no undo step), so the panel's Render, the next
@@ -353,7 +381,8 @@ export const PrevizRenderMixin = {
         };
         for (const n of [name, format, quality, codec, camera, width, height, scale, start, end, fps,
                          shading, background, color, aa, useCam.box, grid.box, helpers.box, addNode.box,
-                         renderer, samples, eeveeSamples, previewSamples, adaptive.box, noise, bounces, device, denoise.box]) {
+                         renderer, samples, eeveeSamples, previewSamples, adaptive.box, noise, bounces, device, denoise.box,
+                         ...controls.map(c => c.input)]) {
             n.addEventListener("input", sync);
             n.addEventListener("change", () => { sync(); keep(); });
         }
@@ -449,7 +478,7 @@ export const PrevizRenderMixin = {
                 if (!workerCount && view.prepareVideoPlanes) { view.applyFrame(f); await view.prepareVideoPlanes(f); }
                 const drawn = workerCount ? batch.shift() : blenderEngine(st.renderer) ? await blenderFrame(view, f, w, h, st) : traced
                     ? await view.renderFramePathTraced(f, w, h, {
-                        samples: st.samples, bounces: st.bounces,
+                        engineSettings: st.engineSettings, samples: st.samples, bounces: st.bounces,
                         shouldStop: () => this._previzRenderStop,
                         onSample: (n, want) => { if (onProgress) onProgress(done, count, n, want); },
                     })
