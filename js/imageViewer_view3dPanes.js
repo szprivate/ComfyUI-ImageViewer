@@ -855,6 +855,7 @@ export const View3DPanesMixin = {
             const spark = this._paneSparkOn(p.slot);
             if (traced === null) r.render(this.scene, cam);
             else if (traced) this._ptMore = true;
+            this._previewPane(cam, this.paneShading(p.slot), p);
             if (spark) spark.visible = false;
         }
         this._paneSparkOn(null);

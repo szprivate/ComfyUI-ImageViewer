@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { SHADING_MODES, cleanShading, hasWire, baseLook, shadingLabel, RENDER_SHADING, SHADING_CMDS,
          isShadingMode } from "../js/imageViewer_shadingModes.js";
 
-test("the menu is exactly the six modes, in order", () => {
+test("the menu is exactly the eight modes, in order", () => {
     assert.deepEqual(SHADING_MODES.map(([, l]) => l),
-        ["Standard", "Standard + Wireframe", "Clay", "Clay + Wireframe", "Wireframe", "Pathtracer"]);
+        ["Standard", "Standard + Wireframe", "Clay", "Clay + Wireframe", "Wireframe", "Pathtracer", "Blender Cycles", "Blender EEVEE"]);
     assert.deepEqual(RENDER_SHADING.map(([v]) => v), ["original", "original_wire", "clay", "clay_wire", "wireframe"]);
     for (const [v] of SHADING_MODES) assert.ok(SHADING_CMDS[v], v);
 });

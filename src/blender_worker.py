@@ -500,6 +500,9 @@ def render():
     if op in ("cycles", "exr"):
         configure_cycles()
         scene.cycles.samples = samples
+        if hasattr(scene.cycles, "use_adaptive_sampling"):
+            scene.cycles.use_adaptive_sampling = bool(job.get("adaptive", True))
+            scene.cycles.adaptive_threshold = min(1.0, max(0.0, float(job.get("noiseThreshold", 0.01))))
         scene.cycles.max_bounces = max(1, min(32, int(job["bounces"])))
 
     else:

@@ -143,7 +143,7 @@ export const RENDER_DEFAULTS = {
     // "raster" (the viewport's look), "clay" (raster in the Clay look) or "pathtraced"
     // (imageViewer_view3dPathTrace.js),
     // with the samples per frame and bounces a traced frame takes.
-    renderer: "raster", samples: 256, bounces: 6,
+    renderer: "raster", samples: 256, bounces: 6, eeveeSamples: 64, previewSamples: 16, adaptive: true, noiseThreshold: 0.01,
 };
 
 // The render dialog's starting point for a shot that has never been rendered,
@@ -186,6 +186,10 @@ export function renderSettings(scene) {
         renderer: pick(raw.renderer, RENDERERS, d.renderer),
         device: raw.device === "auto" ? "auto" : "cpu",
         denoise: !!raw.denoise,
+        eeveeSamples: int(raw.eeveeSamples ?? (raw.renderer === "eevee" ? raw.samples : undefined), 1, 1024, d.eeveeSamples),
+        previewSamples: int(raw.previewSamples, 1, 1024, d.previewSamples),
+        adaptive: raw.adaptive !== false,
+        noiseThreshold: Number.isFinite(raw.noiseThreshold) ? Math.min(1, Math.max(0, raw.noiseThreshold)) : d.noiseThreshold,
         samples: int(raw.samples, 1, 16384, d.samples),
         bounces: int(raw.bounces, 1, 32, d.bounces),
     };

@@ -21,7 +21,7 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import * as S from "./imageViewer_scene3d.js";
 import { renderSettingsPage } from "./imageViewer_settingsPage.js";
-import { SHADING_MODES } from "./imageViewer_shadingModes.js";
+import { RENDER_SHADING } from "./imageViewer_shadingModes.js";
 import { setHoldBudgetMB } from "./imageViewer_compCache.js";
 import { THEME, THEME_SCOPE_ID, THEME_PRESET_ID, PRESETS, COMFY, COMFY_NAME, matchPreset, makeThemeMixin,
          readComfyColours } from "./imageViewer_theme.js";
@@ -408,7 +408,7 @@ function defs() {
         {
             id: PREF.material3d, category: sec("3D", "Material"),
             name: "Shading", type: "combo", defaultValue: "original",
-            options: opts(SHADING_MODES.filter(([v]) => v !== "pathtraced")),
+            options: opts(RENDER_SHADING),
             tooltip: "How a 3D tab opens. The 3D toolbar still switches it.",
             sortOrder: 490,
         },

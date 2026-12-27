@@ -1,9 +1,4 @@
-"""The 3D space's five shading modes, in a real browser with real three.js.
-
-Sebastian 2026-11-30: the shading list is Standard, Standard + Wireframe, Clay, Clay + Wireframe,
-Pathtracer, and plain Wireframe (asked back the same day). The toolbar and the View menu offer exactly those; a "+ Wireframe" mode draws the meshes'
-edges over the look (measured in a render's pixels, and in a split layout only in the pane that has
-it); panes kept in the older Normals come back as Standard.
+"""The 3D space's shading menu, Blender previews, wire overlays and older saved modes.
 
 Needs Playwright with an installed browser and node; skipped without them.
 Run: python -m unittest tests.test_view3d_shading_browser
@@ -83,7 +78,7 @@ class ShadingTests(unittest.TestCase):
         for channel in ("msedge", "chrome", None):
             try:
                 cls.browser = (cls.pw.chromium.launch(channel=channel, headless=True) if channel
-                               else cls.pw.chromium.launch(headless=True))
+                               else cls.pw.chromium.launch(headless=True, executable_path=shutil.which("chromium")))
                 break
             except Exception:
                 continue
@@ -111,7 +106,7 @@ class ShadingTests(unittest.TestCase):
         pg.wait_for_timeout(200)
         return pg
 
-    def test_the_menu_is_the_six_modes(self):
+    def test_the_menu_is_the_eight_modes(self):
         pg = self._page()
         try:
             opts = pg.evaluate(f"() => [...{V}.ui.modeSel.options].map((o) => [o.value, o.textContent])")
@@ -132,12 +127,51 @@ class ShadingTests(unittest.TestCase):
         finally:
             pg.close()
         self.assertEqual(opts, [["original", "Standard"], ["original_wire", "Standard + Wireframe"], ["clay", "Clay"],
-                                ["clay_wire", "Clay + Wireframe"], ["wireframe", "Wireframe"], ["pathtraced", "Pathtracer"]])
+                                ["clay_wire", "Clay + Wireframe"], ["wireframe", "Wireframe"], ["pathtraced", "Pathtracer"],
+                                ["cycles", "Blender Cycles"], ["eevee", "Blender EEVEE"]])
         # The View menu's submenus are all made with it; Shading's is the first.
-        self.assertEqual(sub[:6], ["Standard", "Standard + Wireframe", "Clay", "Clay + Wireframe", "Wireframe", "Pathtracer"])
+        self.assertEqual(sub[:8], ["Standard", "Standard + Wireframe", "Clay", "Clay + Wireframe", "Wireframe", "Pathtracer", "Blender Cycles", "Blender EEVEE"])
         self.assertEqual(after_key, "wireframe")
         self.assertEqual(after_cycle, "original")
         self.assertEqual(self.errors, [])
+
+    def test_blender_canvas_previews(self):
+        pg = self._page()
+        try:
+            png = pg.screenshot()
+            jobs = []
+            def respond(route):
+                if route.request.method == "GET":
+                    return route.fulfill(json={"available": True})
+                jobs.append(route.request.post_data_buffer)
+                route.fulfill(content_type="image/png", body=png)
+            pg.route("**/imageviewer/blender", respond)
+            pg.evaluate("""() => {
+                const p = window.__panel, host = document.createElement('div');
+                document.body.append(host);
+                p._renderFormBuild(host);
+                const engine = host.querySelector('option[value="eevee"]').parentElement;
+                engine.value = 'eevee';
+                engine.dispatchEvent(new Event('change'));
+                for (const [label, value] of [['AA samples', 7], ['Preview samples', 9]]) {
+                    const row = [...host.querySelectorAll('.rd-row')].find(r => r.firstChild.textContent === label);
+                    if (row.style.display === 'none') throw Error(label);
+                    const input = row.querySelector('input');
+                    input.value = value;
+                    input.dispatchEvent(new Event('change'));
+                }
+                host.remove();
+            }""")
+            for mode, samples in [('cycles', 9), ('eevee', 7)]:
+                pg.evaluate("mode => window.__panel._modelView().setMaterialMode(mode)", mode)
+                pg.wait_for_function("() => window.__panel._modelView().stage.querySelector('img.blender-preview')?.isConnected", timeout=8000)
+                self.assertIn(f'"op":"{mode}"'.encode(), jobs[-1])
+                self.assertIn(f'"samples":{samples},'.encode(), jobs[-1])
+                pg.evaluate("() => window.__panel._modelView().setMaterialMode('original')")
+                pg.wait_for_function("() => !window.__panel._modelView().stage.querySelector('img.blender-preview')")
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
 
     def test_wireframe_modes_draw_the_edges_over_the_look(self):
         pg = self._page()

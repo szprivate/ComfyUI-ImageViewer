@@ -223,8 +223,10 @@ export async function blenderFrame(view, frame, width, height, settings, worker)
     // Prepare the same camera gate, animation and native fallback as the viewport.
     const fallback = view.renderFrame(frame, width, height);
     try {
-        const result = await blenderJob({ op: settings.renderer, worker, device: settings.device, denoise: settings.denoise, samples: settings.samples, bounces: settings.bounces,
-            ...snapshot(view, view._rendering.cam, width, height) });
+        const job = { ...renderOptions(settings), worker, ...snapshot(view, view._rendering.cam, width, height) };
+        // The local bridge accepts one job at a time. Avoid a raster fallback during a preview.
+        if (worker === undefined && view._blenderPreviewBusy) await view._blenderPreviewBusy;
+        const result = await blenderJob(job);
         const blob = await result.blob();
         return await new Promise((resolve, reject) => {
             const reader = new FileReader();
@@ -237,4 +239,82 @@ export async function blenderFrame(view, frame, width, height, settings, worker)
         notice("warn", "Using native renderer", e.message);
         return fallback;
     }
+}
+
+function renderOptions(settings) {
+    const { renderer, device, denoise, bounces, adaptive, noiseThreshold } = settings;
+    const final = renderer === "eevee" ? settings.eeveeSamples ?? settings.samples : settings.samples;
+    const samples = settings.preview ? Math.min(settings.previewSamples ?? 16, final) : final;
+    return { op: renderer, device, denoise, samples, bounces, adaptive, noiseThreshold };
+}
+
+// A pane may disappear, move or change engines while Blender is still rendering.
+function removePreview(state) {
+    clearTimeout(state.timer);
+    state.image.remove();
+    state.status.remove();
+    if (state.url) URL.revokeObjectURL(state.url);
+}
+
+export function clearBlenderPreviews(view, onlyUnused = false) {
+    for (const [slot, state] of view._blenderPreviews || []) {
+        if (onlyUnused && state.used) continue;
+        removePreview(state);
+        view._blenderPreviews.delete(slot);
+    }
+}
+
+export function previewBlender(view, cam, mode, pane, settings) {
+    const states = view._blenderPreviews ??= new Map();
+    const { x, y, w, h, slot } = pane;
+    if (w < 4 || h < 4) return;
+    const opts = renderOptions({ ...settings, renderer: mode, preview: true });
+    cam.updateWorldMatrix(true, false);
+    const content = view._ptContent(cam);
+    const key = JSON.stringify([opts, x, y, w, h, cam.matrixWorld.elements, cam.projectionMatrix.elements,
+        cam.layers.mask, view._ptSceneSig(content), view._ptLightSig(), view.scene.background?.getHex?.(),
+        content.map(m => m.geometry.attributes.position?.version)]);
+    let state = states.get(slot);
+    if (state?.key !== key) {
+        if (state) removePreview(state);
+        const status = view.doc.createElement("span");
+        status.textContent = mode === "cycles" ? "Cycles · rendering…" : "EEVEE · rendering…";
+        Object.assign(status.style, { position: "absolute", pointerEvents: "none", left: (x + 8)+"px",
+            bottom: (view.stage.clientHeight - y - h + 8)+"px", background: "#111c", color: "#eee", padding: "3px 6px" });
+        const image = view.doc.createElement("img");
+        image.alt = "";
+        image.className = "blender-preview";
+        Object.assign(image.style, { position: "absolute", pointerEvents: "none", left: x+"px", top: y+"px",
+            width: w+"px", height: h+"px" });
+        state = { key, image, status, used: true };
+        states.set(slot, state);
+        // Return on a draw tick so the pane's projection and materials are active during snapshot.
+        state.timer = setTimeout(() => {
+            state.ready = true;
+            view.requestRender();
+        }, 400);
+        return;
+    }
+    state.used = true;
+    if (!state.ready || view._blenderPreviewBusy) return;
+    state.ready = false;
+    view.canvas.after(state.status);
+    const current = () => states.get(slot) === state;
+    view._blenderPreviewBusy = (async () => {
+        try {
+            const scene = snapshot(view, cam, Math.round(w), Math.round(h));
+            const response = await blenderJob({ ...opts, ...scene });
+            const blob = await response.blob();
+            if (!current()) return;
+            state.image.src = state.url = URL.createObjectURL(blob);
+            await state.image.decode();
+            if (current()) view.canvas.after(state.image);
+        } catch (e) {
+            if (current()) notice("warn", "Blender preview unavailable · using raster", e.message);
+        }
+    })().finally(() => {
+        state.status.remove();
+        view._blenderPreviewBusy = null;
+        if ([...states.values()].some(s => s.ready)) view.requestRender();
+    });
 }

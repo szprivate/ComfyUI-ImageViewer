@@ -19,6 +19,8 @@ export const SHADING_MODES = [
     ["clay_wire", "Clay + Wireframe"],
     ["wireframe", "Wireframe"],
     ["pathtraced", "Pathtracer"],
+    ["cycles", "Blender Cycles"],
+    ["eevee", "Blender EEVEE"],
 ];
 
 const VALUES = SHADING_MODES.map(([v]) => v);
@@ -63,6 +65,7 @@ export function hasWire(mode) {
 
 /** The material look under a mode: "original", "clay", "normal" or "pathtraced". */
 export function baseLook(mode) {
+    if (mode === "cycles" || mode === "eevee") return "original";
     if (mode === "original_wire") return "original";
     if (mode === "clay_wire") return "clay";
     return mode;
@@ -75,7 +78,7 @@ export function shadingLabel(mode) {
 }
 
 /** The modes a render's Shading row offers: the raster ones (the tracer is the Renderer row). */
-export const RENDER_SHADING = SHADING_MODES.filter(([v]) => v !== "pathtraced");
+export const RENDER_SHADING = SHADING_MODES.filter(([v]) => v !== "pathtraced" && v !== "cycles" && v !== "eevee");
 
 /** The keymap action of each mode (the menus show its key). */
 export const SHADING_CMDS = {
@@ -85,4 +88,6 @@ export const SHADING_CMDS = {
     clay_wire: "View3DClayWire",
     wireframe: "View3DWireframe",
     pathtraced: "View3DPathtraced",
+    cycles: "View3DCycles",
+    eevee: "View3DEevee",
 };

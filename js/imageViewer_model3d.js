@@ -18,7 +18,8 @@ import { resetWheels, poseCar } from "./imageViewer_car.js";
 import { api } from "../../scripts/api.js";
 import { pref, PREF } from "./imageViewer_settings.js";
 import { app } from "../../scripts/app.js";
-import { evaluateIn, cameraResolution, offsetOf, planeSettings, locatorSize } from "./imageViewer_scene3d.js";
+import { blenderEngine, previewBlender, clearBlenderPreviews } from "./imageViewer_blender.js";
+import { renderSettings, evaluateIn, cameraResolution, offsetOf, planeSettings, locatorSize } from "./imageViewer_scene3d.js";
 import { clipOf, gateShown, shiftOf, shiftTerms } from "./imageViewer_cameraLens.js";
 import { clayMatcapPixels, CLAY_GREY, CLAY_FILL } from "./imageViewer_clayMatcap.js";
 import { SHADING_MODES, cleanShading, baseLook } from "./imageViewer_shadingModes.js";
@@ -964,6 +965,7 @@ export class Model3DView {
             this.renderer.dispose();
             this.renderer = null;
         }
+        clearBlenderPreviews(this);
         if (this.canvas) { this.canvas.remove(); this.canvas = null; }
     }
 
@@ -1099,6 +1101,13 @@ export class Model3DView {
         this._raf = this._rafWin.requestAnimationFrame(() => this._tick());
     }
 
+    _previewPane(cam, mode, pane) {
+        if (!blenderEngine(mode)) return;
+        previewBlender(this, cam, mode, pane || {
+            slot: 0, x: 0, y: 0, w: this.stage.clientWidth, h: this.stage.clientHeight,
+        }, renderSettings(this.scene3d));
+    }
+
     _tick() {
         this._raf = 0;
         if (!this.renderer) return;
@@ -1130,6 +1139,7 @@ export class Model3DView {
         // The studio lights, the shadow map and shadow casters follow the scene's own lights (imageViewer_world3d.js).
         if (this._lightsFrame) this._lightsFrame();
         this._backdropSync();
+        this._blenderPreviews?.forEach(state => { state.used = false; });
         if (!this._paneRenderAll()) {
             const cam = this.activeCameraObject();
             this._dispApply(cam);
@@ -1137,10 +1147,12 @@ export class Model3DView {
             const traced = this._ptViewportTick(cam);
             if (traced === null) this._worldRender(cam);
             else if (traced) again = true;
+            this._previewPane(cam, this.materialMode);
         } else if (this._ptMore) {
             // Split views: the active pane is traced (_paneRenderAll), the others are raster.
             again = true;
         }
+        clearBlenderPreviews(this, true);
         this._paneAxesDraw();
         this._paneLabelsSync();
         if (this._msBox) this._msPlace();
@@ -1459,7 +1471,7 @@ export class Model3DView {
     }
 
     setMaterialMode(mode) {
-        // One of the five; an old name reads as the nearest, and a render may ask for "normal".
+        // An old name reads as the nearest, and a render may ask for "normal".
         this.materialMode = cleanShading(mode, "original", { render: !!this._rendering });
         for (const [mesh, original] of this._originals) this._lookOn(mesh, original);
         this._lookApplied = this.materialMode;

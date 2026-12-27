@@ -73,6 +73,7 @@ export const PrevizRenderMixin = {
         const scene = this.previzScene();
         if (!scene) return;
         scene.render = S.renderSettings({ render: st });
+        this._modelView?.()?.requestRender?.();
         this.previzPersist();
         this.queuePersistViewerState && this.queuePersistViewerState();
     },
@@ -199,6 +200,15 @@ export const PrevizRenderMixin = {
             ["cycles", "Blender Cycles"], ["eevee", "Blender EEVEE"]], st.renderer);
         checkBlender(renderer);
         const samples = number(st.samples, 1, 16384);
+        const eeveeSamples = number(st.eeveeSamples, 1, 1024);
+        const previewSamples = number(st.previewSamples, 1, 1024);
+        const eeveeRow = row("AA samples", eeveeSamples);
+        const previewRow = row("Preview samples", previewSamples);
+        previewSamples.title = "Sample limit for Blender canvas and interactive render previews";
+        const adaptive = check("Adaptive sampling", st.adaptive);
+        const noise = number(st.noiseThreshold, 0, 1, 0.001);
+        noise.title = "Lower noise thresholds take more samples. Zero lets Cycles choose.";
+        const adaptiveRow = row("", adaptive.wrap, el("span", "rd-sub", "Noise threshold"), noise);
         const bounces = number(st.bounces, 1, 32);
         const ptWrap = el("span", "rd-inline");
         ptWrap.append(el("span", "rd-sub", "Samples"), samples, el("span", "rd-sub", "Bounces"), bounces);
@@ -240,7 +250,7 @@ export const PrevizRenderMixin = {
             row("Scale", scale, outSize),
             section("Look"),
             row("Renderer", renderer),
-            ptRow, cyclesRow,
+            ptRow, eeveeRow, previewRow, cyclesRow, adaptiveRow,
             shadingRow,
             row("Background", bgWrap),
             aaRow,
@@ -271,7 +281,10 @@ export const PrevizRenderMixin = {
             aa: Number(aa.value) || 1, grid: grid.box.checked, helpers: helpers.box.checked,
             addNode: addNode.box.checked,
             device: device.value, denoise: denoise.box.checked,
-            renderer: renderer.value, samples: Number(samples.value) || 256, bounces: Number(bounces.value) || 6,
+            eeveeSamples: Math.min(1024, Math.max(1, Math.round(Number(eeveeSamples.value)))),
+            previewSamples: Math.min(1024, Math.max(1, Math.round(Number(previewSamples.value)))),
+            adaptive: adaptive.box.checked, noiseThreshold: Math.min(1, Math.max(0, Number(noise.value))),
+            renderer: renderer.value, samples: Math.min(renderer.value === "cycles" ? 1024 : 16384, Math.max(1, Math.round(Number(samples.value) || 256))), bounces: Number(bounces.value) || 6,
         });
 
         // Everything that depends on something else, in one place.
@@ -291,7 +304,12 @@ export const PrevizRenderMixin = {
             // A traced frame has its own look and needs no supersampling (each sample is jittered).
             const traced = s.renderer === "pathtraced" || blenderEngine(s.renderer);
             cyclesRow.style.display = s.renderer === "cycles" ? "" : "none";
-            ptRow.style.display = traced ? "" : "none";
+            adaptiveRow.style.display = cyclesRow.style.display;
+            noise.disabled = !adaptive.box.checked;
+            samples.max = s.renderer === "cycles" ? "1024" : "16384";
+            eeveeRow.style.display = s.renderer === "eevee" ? "" : "none";
+            previewRow.style.display = blenderEngine(s.renderer) ? "" : "none";
+            ptRow.style.display = traced && s.renderer !== "eevee" ? "" : "none";
             // Clay draws in the Clay look, so the Shading row has nothing to pick then.
             shadingRow.style.display = traced || s.renderer === "clay" ? "none" : "";
             aaRow.style.display = traced ? "none" : "";
@@ -322,7 +340,7 @@ export const PrevizRenderMixin = {
                 + ` · ${FORMATS.find(([v]) => v === s.format)[1]}`
                 + (s.format === "mov" ? ` (${MOV_CODECS.find(([v]) => v === s.codec)[1]})` : "")
                 + (isVideo ? ` · ${secs.toFixed(secs < 10 ? 2 : 1)} s at ${s.fps} fps` : "")
-                + (blenderEngine(s.renderer) ? ` · Blender ${s.renderer}, ${s.samples} samples` : s.renderer === "pathtraced" ? ` · path traced, ${s.samples} samples`
+                + (blenderEngine(s.renderer) ? ` · Blender ${s.renderer}, ${s.renderer === "eevee" ? s.eeveeSamples : s.samples} samples` : s.renderer === "pathtraced" ? ` · path traced, ${s.samples} samples`
                    : (s.renderer === "clay" ? " · clay" : "") + (s.aa > 1 ? ` · ${s.aa}× AA` : ""));
         };
         // Every change is kept on the scene at once (no undo step), so the panel's Render, the next
@@ -335,7 +353,7 @@ export const PrevizRenderMixin = {
         };
         for (const n of [name, format, quality, codec, camera, width, height, scale, start, end, fps,
                          shading, background, color, aa, useCam.box, grid.box, helpers.box, addNode.box,
-                         renderer, samples, bounces, device, denoise.box]) {
+                         renderer, samples, eeveeSamples, previewSamples, adaptive.box, noise, bounces, device, denoise.box]) {
             n.addEventListener("input", sync);
             n.addEventListener("change", () => { sync(); keep(); });
         }
