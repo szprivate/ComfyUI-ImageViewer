@@ -135,6 +135,67 @@ class ShadingTests(unittest.TestCase):
         self.assertEqual(after_cycle, "original")
         self.assertEqual(self.errors, [])
 
+    def test_blender_shutter_and_focus(self):
+        pg = self._page()
+        try:
+            jobs = []
+            png = pg.screenshot(clip={"x": 0, "y": 0, "width": 64, "height": 64})
+            def respond(route):
+                if route.request.method == "GET":
+                    return route.fulfill(json={"available": True})
+                jobs.append(route.request.post_data_buffer)
+                route.fulfill(content_type="image/png", body=png)
+            pg.route("**/imageviewer/blender", respond)
+            pg.evaluate("""() => {
+                const P = window.__panel, v = P._modelView();
+                v.camera.position.set(3, 2.4, 3);
+                v.controls.target.set(0, 0.5, 0);
+                v.controls.update();
+                P.previzRenderDialog();
+            }""")
+            pg.wait_for_function("() => !!window.__panel.container.querySelector('.r3-setwin .rd-form')")
+            pg.evaluate("""() => {
+                const form = window.__panel.container.querySelector('.r3-setwin .rd-form');
+                const engine = form.querySelector('option[value="cycles"]').parentElement;
+                engine.value = 'cycles';
+                engine.dispatchEvent(new Event('change'));
+                for (const label of ['Enable depth of field', 'Enable motion blur'])
+                    form.querySelector('[aria-label="' + label + '"]').click();
+                const samples = form.querySelector('[aria-label="Temporal samples"]');
+                samples.value = '2';
+                samples.dispatchEvent(new Event('change'));
+                [...form.querySelectorAll('button')].find(b => b.textContent === 'Pick focus').click();
+            }""")
+            pg.wait_for_timeout(300)
+            x, y = pg.evaluate("""() => {
+                const r = window.__panel._modelView().canvas.getBoundingClientRect();
+                return [r.left + r.width / 2, r.top + r.height / 2];
+            }""")
+            pg.mouse.click(x, y)
+            distance = pg.evaluate("() => window.__panel.previzScene().render.engineSettings.focusDistance")
+            self.assertGreater(distance, 0)
+            self.assertNotEqual(distance, 5)
+            for mode in ("cycles", "eevee"):
+                jobs.clear()
+                frame = pg.evaluate("""async renderer => {
+                    const { blenderFrame } = await import('/extensions/viewer/imageViewer_blender.js');
+                    const P = window.__panel, v = P._modelView();
+                    v.beginRender({ camera: '', shading: 'original', background: 'viewer', aa: 1 });
+                    try {
+                        await blenderFrame(v, 1, 64, 64, { ...P.previzScene().render, renderer });
+                        return v.sceneFrame;
+                    } finally { v.endRender(); }
+                }""", mode)
+                self.assertEqual(frame, 1)
+                self.assertEqual(len(jobs), 2)
+                for job in jobs:
+                    self.assertIn(f'"op":"{mode}"'.encode(), job)
+                    self.assertIn(f'"focusDistance":{distance}'.encode(), job.split(b'"camera":')[-1])
+                    self.assertIn(b'"fStop":2.8', job.split(b'"camera":')[-1])
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
+
     def test_blender_canvas_previews(self):
         pg = self._page()
         try:

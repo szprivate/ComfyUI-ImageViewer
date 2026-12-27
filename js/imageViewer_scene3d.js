@@ -160,6 +160,16 @@ export function setRenderDefaults(patch = {}) {
 // different units or semantics in Cycles and three-gpu-pathtracer.
 export const ENGINE_CONTROLS = [
     // renderer, section, property, label, default, min, max, step
+    ["optics", "Depth of Field", "depthOfField", "Enable depth of field", false],
+    ["optics", "Depth of Field", "focusDistance", "Focus distance", 5, 0.001, 1000000, 0.001],
+    ["optics", "Depth of Field", "fStop", "F-stop", 2.8, 0.1, 128, 0.1],
+    ["optics", "Depth of Field", "apertureBlades", "Blades (0 = round)", 0, 0, 16],
+    ["optics", "Depth of Field", "apertureRotation", "Rotation (°)", 0, -180, 180, 0.1],
+    ["optics", "Depth of Field", "apertureRatio", "Aperture ratio", 1, 0.01, 100, 0.01],
+    ["optics", "Motion Blur", "motionBlur", "Enable motion blur", false],
+    ["optics", "Motion Blur", "shutterAngle", "Shutter angle (°)", 180, 0, 360],
+    ["optics", "Motion Blur", "shutterPosition", "Shutter position", 0.5, 0, 1, 0.5],
+    ["optics", "Motion Blur", "temporalSamples", "Temporal samples", 4, 2, 32],
     ["cycles", "Sampling", "adaptive_min_samples", "Minimum samples", 0, 0, 1024],
     ["cycles", "Sampling", "seed", "Seed", 0, 0, 2147483647],
     ["cycles", "Light Paths", "diffuse_bounces", "Diffuse", 4, 0, 32],
@@ -198,6 +208,8 @@ export function engineSettings(raw = {}) {
         else out[key] = Number.isFinite(value)
             ? Math.min(max, Math.max(min, step === 1 ? Math.round(value) : value)) : fallback;
     }
+    if (typeof raw?.depthOfField !== "boolean") out.depthOfField = null;
+    if (out.apertureBlades < 3) out.apertureBlades = 0;
     return out;
 }
 

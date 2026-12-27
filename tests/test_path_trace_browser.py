@@ -251,6 +251,34 @@ class PathTraceTests(unittest.TestCase):
         self.assertEqual(dark, {"env": 0, "lights": 0})
         self.assertEqual(self.errors, [])
 
+    def test_motion_and_lens(self):
+        pg = self._page()
+        try:
+            result = pg.evaluate("""async () => {
+                const P = window.__panel, v = P._modelView();
+                const S = await import('/extensions/viewer/imageViewer_scene3d.js');
+                const box = v.scene3d.items.at(-1);
+                S.setKeyframe(box, 'position', 0, [-2, 0.5, 0], 'linear');
+                S.setKeyframe(box, 'position', 2, [2, 0.5, 0], 'linear');
+                const times = new Map();
+                v.beginRender({ camera: '', shading: 'original', background: 'viewer', aa: 1 });
+                const url = await v.renderFramePathTraced(1, 96, 64, { samples: 1, bounces: 2,
+                    engineSettings: { multipleImportanceSampling: false, depthOfField: true, fStop: 1.4, apertureBlades: 6, focusDistance: 3,
+                        motionBlur: true, temporalSamples: 2, shutterAngle: 360, shutterPosition: 0.5 },
+                    onSample: () => {
+                        const cam = v._pt.camera;
+                        times.set(v.sceneFrame, [v._entries.get(box.id).at.position[0],
+                            cam.apertureBlades, cam.focusDistance, cam.fStop]);
+                    } });
+                const restored = v.sceneFrame;
+                v.endRender();
+                return [url?.startsWith('data:image/png'), restored, [...times]];
+            }""")
+            self.assertEqual(result, [True, 1, [[0.75, [-0.5, 6, 3, 1.4]], [1.25, [0.5, 6, 3, 1.4]]]])
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.close()
+
     def test_a_render_frame_is_traced(self):
         pg = self._page()
         try:

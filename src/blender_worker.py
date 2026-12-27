@@ -475,6 +475,9 @@ def render():
             data.dof.use_dof = True
             data.dof.aperture_fstop = cam["fStop"]
             data.dof.focus_distance = cam.get("focusDistance", 10)
+            data.dof.aperture_blades = int(cam.get("apertureBlades", 0))
+            data.dof.aperture_rotation = float(cam.get("apertureRotation", 0))
+            data.dof.aperture_ratio = float(cam.get("apertureRatio", 1))
         data.clip_start, data.clip_end = cam["near"], cam["far"]
         if cam["ortho"]:
             data.type = "ORTHO"

@@ -952,7 +952,7 @@ export const PrevizRenderPanelMixin = {
             begin({ shading: look, background: s.background, color: s.color, aa: traced ? 1 : preview ? 1 : s.aa });
             if (view.prepareVideoPlanes) { view.applyFrame(f); await view.prepareVideoPlanes(f); }
             out.beauty = blenderEngine(s.renderer)
-                ? await blenderFrame(view, f, RW, RH, { ...s, preview })
+                ? await blenderFrame(view, f, RW, RH, { ...s, preview, shouldStop: () => this._previzRenderStop })
                 : traced
                 ? await view.renderFramePathTraced(f, RW, RH, {
                     engineSettings: s.engineSettings, samples: preview ? Math.min(s.samples, s.previewSamples) : s.samples, bounces: s.bounces, shouldStop: () => this._previzRenderStop,

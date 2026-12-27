@@ -253,6 +253,8 @@ export const PrevizRenderMixin = {
             row("Renderer", renderer),
             section("Camera", true, row("Camera", camera), useCamRow, row("", sizeWrap), row("Scale", scale, outSize)),
             section("Sampling", true, ptRow, eeveeRow, previewRow, cyclesRow, adaptiveRow, aaRow),
+            section("Depth of Field", false),
+            section("Motion Blur", false),
             section("Light Paths", false, row("Total bounces", bounces)),
             section("Clamping", false),
             section("Caustics", false),
@@ -266,20 +268,47 @@ export const PrevizRenderMixin = {
                 row("Format", format), qualityRow, row("Range", rangeWrap), fpsRow, row("", addNode.wrap)),
             summary, message, foot,
         );
+        const pickFocus = el("button", "rd-btn", "Pick focus");
+        pickFocus.title = "Click a point in the 3D view. Esc cancels.";
         const controls = S.ENGINE_CONTROLS.map(([engine, group, key, label, fallback, min, max, step]) => {
             const toggle = typeof fallback === "boolean" ? check(label, st.engineSettings[key]) : null;
-            const input = toggle ? toggle.box : number(st.engineSettings[key], min, max, step);
+            const input = key === "shutterPosition"
+                ? select([[0, "Start on frame"], [0.5, "Center on frame"], [1, "End on frame"]], st.engineSettings[key])
+                : toggle ? toggle.box : number(st.engineSettings[key], min, max, step);
+            if (key === "apertureBlades") input.title = "Zero for a circle, or 3–16 blades";
+            if (key === "temporalSamples") input.title = "Each time sample renders a full image.";
             input.setAttribute("aria-label", label);
             if (key === "transmissiveBounces") input.title = "Extra passes through transparent or transmissive surfaces";
             if (key === "adaptive_min_samples") input.title = "Zero lets Cycles choose the minimum sample count.";
             if (key.startsWith("sample_clamp_")) input.title = "Zero disables clamping.";
             if (key.startsWith("film_transparent_")) input.title = "Choose PNG and a transparent background to use transparent glass.";
             const line = toggle ? row("", toggle.wrap) : row(label, input);
+            if (key === "focusDistance") line.append(pickFocus);
             groups.get(group).append(line);
             return { engine, group, key, input, line };
         });
-        const readEngine = () => S.engineSettings(Object.fromEntries(controls.map(({ key, input }) =>
-            [key, input.type === "checkbox" ? input.checked : input.valueAsNumber])));
+        const fields = Object.fromEntries(controls.map(c => [c.key, c.input]));
+        const cost = el("div", "rd-hint");
+        groups.get("Motion Blur").append(cost);
+        let inheritLens = st.engineSettings.depthOfField === null;
+        const loadLens = () => {
+            if (!inheritLens) return;
+            const lens = S.itemById(scene, camera.value);
+            fields.depthOfField.checked = !!lens?.fStop;
+            fields.fStop.value = lens?.fStop || 2.8;
+            fields.focusDistance.value = lens?.focusDistance || 5;
+        };
+        loadLens();
+        camera.addEventListener("change", loadLens);
+        for (const { group, input } of controls) {
+            if (group === "Depth of Field") input.addEventListener("input", () => { inheritLens = false; });
+        }
+        const readEngine = () => {
+            const values = Object.fromEntries(controls.map(({ key, input }) =>
+                [key, input.type === "checkbox" ? input.checked : input.tagName === "SELECT" ? Number(input.value) : input.valueAsNumber]));
+            if (inheritLens) values.depthOfField = null;
+            return S.engineSettings(values);
+        };
         host.append(box);
 
         let whereAsked = 0;
@@ -329,14 +358,20 @@ export const PrevizRenderMixin = {
             includeRow.style.display = blenderEngine(s.renderer) ? "none" : "";
             const visible = new Set(["Camera", "Film", "Sampling", "Shot"]);
             for (const { engine, group, key, input, line } of controls) {
-                const active = engine === "blender" ? blenderEngine(s.renderer) : engine === s.renderer;
+                const active = engine === "optics" ? traced : engine === "blender" ? blenderEngine(s.renderer) : engine === s.renderer;
                 line.style.display = active ? "" : "none";
                 input.disabled = !active || (key === "adaptive_min_samples" && !s.adaptive)
+                    || (group === "Depth of Field" && key !== "depthOfField" && !fields.depthOfField.checked)
+                    || (group === "Motion Blur" && key !== "motionBlur" && !fields.motionBlur.checked)
                     || (key.startsWith("shadow_") && !s.engineSettings.use_shadows)
                     || (key.startsWith("film_transparent_") && (isVideo || s.background !== "transparent"))
                     || (key === "film_transparent_roughness" && !s.engineSettings.film_transparent_glass);
                 if (active) visible.add(group);
             }
+            pickFocus.disabled = fields.focusDistance.disabled;
+            cost.textContent = fields.motionBlur.checked
+                ? `${s.engineSettings.shutterAngle ? s.engineSettings.temporalSamples : 1} renders per frame · Beauty pass only`
+                : "Samples camera and scene motion during the exposure.";
             for (const [title, group] of groups) group.hidden = !visible.has(title);
             // Clay draws in the Clay look, so the Shading row has nothing to pick then.
             shadingRow.style.display = traced || s.renderer === "clay" ? "none" : "";
@@ -386,6 +421,30 @@ export const PrevizRenderMixin = {
             n.addEventListener("input", sync);
             n.addEventListener("change", () => { sync(); keep(); });
         }
+        pickFocus.onclick = () => {
+            const view = this._modelView();
+            const cam = camera.value ? view?._entries.get(camera.value)?.camera : view?.camera;
+            if (!cam || !view.pickPointBegin) return notice("warn", "Camera unavailable", "Open the 3D view first.");
+            const shade = box.closest(".rd-shade");
+            if (shade) shade.style.display = "none";
+            this.dockViewFront?.();
+            notice("info", "Pick focus", "Click the subject in the 3D view. Esc cancels.");
+            view.pickPointBegin({
+                onEnd: () => { if (shade) shade.style.display = ""; },
+                onPick: ({ p }) => {
+                    cam.updateWorldMatrix(true, false);
+                    const point = new view.libs.THREE.Vector3(...p);
+                    // The WebGL tracer measures along each ray. Blender uses axial depth.
+                    const distance = renderer.value === "pathtraced"
+                        ? point.distanceTo(cam.getWorldPosition(new view.libs.THREE.Vector3()))
+                        : -cam.worldToLocal(point).z;
+                    if (!(distance > 0)) return notice("warn", "Focus unchanged", "Pick a point in front of the render camera.");
+                    inheritLens = false;
+                    fields.focusDistance.value = Math.max(0.001, distance).toFixed(3);
+                    sync(); keep();
+                },
+            });
+        };
         // A preset is a picture size of its own: it takes the size over from the camera.
         preset.onchange = () => {
             const [w, h] = preset.value.split("x").map(Number);
@@ -435,6 +494,7 @@ export const PrevizRenderMixin = {
         const scene = this.previzScene();
         if (!scene || this._previzRendering) return null;
         const st = { ...S.renderSettings(scene), ...settings };
+        st.engineSettings = S.engineSettings(st.engineSettings);
         const view = this._modelView();
         const name = (st.name || this.previzRenderName() || "shot").trim() || "shot";
         const cameraId = this._renderCameraId(st, scene);
@@ -467,7 +527,7 @@ export const PrevizRenderMixin = {
                         if (this._previzRenderStop) break;
                         if (view.prepareVideoPlanes) { view.applyFrame(f+k); await view.prepareVideoPlanes(f+k); }
                         // blenderFrame captures the scene synchronously before its first await.
-                        pending.push(blenderFrame(view, f+k, w, h, st, k)
+                        pending.push(blenderFrame(view, f+k, w, h, { ...st, shouldStop: () => this._previzRenderStop }, k)
                             .catch(error => ({ error })));
                     }
                     batch = await Promise.all(pending);
@@ -476,7 +536,7 @@ export const PrevizRenderMixin = {
                     if (this._previzRenderStop) { result.stopped = true; break; }
                 }
                 if (!workerCount && view.prepareVideoPlanes) { view.applyFrame(f); await view.prepareVideoPlanes(f); }
-                const drawn = workerCount ? batch.shift() : blenderEngine(st.renderer) ? await blenderFrame(view, f, w, h, st) : traced
+                const drawn = workerCount ? batch.shift() : blenderEngine(st.renderer) ? await blenderFrame(view, f, w, h, { ...st, shouldStop: () => this._previzRenderStop }) : traced
                     ? await view.renderFramePathTraced(f, w, h, {
                         engineSettings: st.engineSettings, samples: st.samples, bounces: st.bounces,
                         shouldStop: () => this._previzRenderStop,

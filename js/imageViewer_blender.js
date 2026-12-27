@@ -1,4 +1,5 @@
 // A one-frame copy of the evaluated scene. USD ownership stays with the viewer.
+import { lensSettings, renderExposure } from "./imageViewer_renderOptics.js";
 import { api } from "../../scripts/api.js";
 import { notice } from "./imageViewer_exportUI.js";
 
@@ -219,11 +220,23 @@ export async function sendScene(view, op) {
     } catch (e) { notice("error", "Blender export failed", e.message); }
 }
 
-export async function blenderFrame(view, frame, width, height, settings, worker) {
+export function blenderFrame(view, frame, width, height, settings, worker) {
+    return renderExposure(view, frame, width, height, settings.engineSettings,
+        time => blenderSample(view, time, width, height, settings, worker), settings.shouldStop);
+}
+
+function applyLens(scene, options) {
+    const lens = lensSettings(options, scene.camera);
+    if (lens) Object.assign(scene.camera, lens);
+    else delete scene.camera.fStop;
+    return scene;
+}
+
+async function blenderSample(view, frame, width, height, settings, worker) {
     // Prepare the same camera gate, animation and native fallback as the viewport.
     const fallback = view.renderFrame(frame, width, height);
     try {
-        const job = { ...renderOptions(settings), worker, ...snapshot(view, view._rendering.cam, width, height) };
+        const job = { ...renderOptions(settings), worker, ...applyLens(snapshot(view, view._rendering.cam, width, height), settings.engineSettings) };
         // The local bridge accepts one job at a time. Avoid a raster fallback during a preview.
         if (worker === undefined && view._blenderPreviewBusy) await view._blenderPreviewBusy;
         const result = await blenderJob(job);
@@ -302,7 +315,7 @@ export function previewBlender(view, cam, mode, pane, settings) {
     const current = () => states.get(slot) === state;
     view._blenderPreviewBusy = (async () => {
         try {
-            const scene = snapshot(view, cam, Math.round(w), Math.round(h));
+            const scene = applyLens(snapshot(view, cam, Math.round(w), Math.round(h)), opts.engineSettings);
             const response = await blenderJob({ ...opts, ...scene });
             const blob = await response.blob();
             if (!current()) return;
