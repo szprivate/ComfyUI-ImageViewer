@@ -62,7 +62,11 @@ function connect(token) {
         }
         const msg=JSON.parse(e.data);
         if(msg.type==="settings") {
-            if(!settings.type) status(navigator.xr && !$("vr").hidden?"Paired · select Enter VR":"Paired · use sticks or Motion");
+            if(!settings.type) vrSupported.then(supported=>{
+                if(!supported) return status("Paired · use sticks or Motion");
+                status("Loading VR scene…");
+                ws.send(JSON.stringify({action:"scene"}));
+            });
             settings=msg;
             $("rec").classList.toggle("live",!!msg.recording);
             $("rec").textContent=msg.recording?"■ Stop":"● Rec";
@@ -73,7 +77,12 @@ function connect(token) {
         }
         if(msg.type==="centered") centered();
         if(msg.type==="origin") origin=msg;
-        if(msg.type==="scene") proxy=msg.meshes;
+        if(msg.type==="scene") {
+            proxy=msg.meshes;
+            $("vr").disabled=false;
+            status(proxy.length ? "Scene ready · select Enter VR" :
+                msg.shared ? "Monitor only · no supported meshes" : "Monitor only · mesh sharing off");
+        }
     };
 }
 const token=location.hash.slice(1).split(".")[0];
@@ -198,12 +207,13 @@ function tick(t) {
 requestAnimationFrame(tick);
 async function detectVR() {
     try {
-        if (await navigator.xr?.isSessionSupported("immersive-vr")) return;
+        if (await navigator.xr?.isSessionSupported("immersive-vr")) return true;
     } catch { /* No immersive session in this browser. */ }
     $("vr").hidden=true;
     $("source").hidden=true;
 }
-detectVR();
+$("vr").disabled=true;
+const vrSupported=detectVR();
 $("vr").onclick=async()=>{
     if (!settings.type) return status("Wait for pairing to finish.");
     try {await enterVR();} catch(e) {status(e.message);xr?.end();}
@@ -216,6 +226,7 @@ async function enterVR() {
     renderer.xr.setReferenceSpaceType("local");
     const space=await xr.requestReferenceSpace("local");
     const scene=new T.Scene(), camera=new T.PerspectiveCamera(), world=new T.Group();
+    world.visible=false;
     scene.add(world,new T.HemisphereLight(0xffffff,0x73788a,2));
     scene.background=new T.Color(0x191d22);
     const objects=[];
@@ -270,6 +281,7 @@ async function enterVR() {
             send({p:p.toArray(),q:new T.Quaternion().copy(tracked.transform.orientation).toArray(),source:"Quest "+source});
         }
         if(origin) {
+            world.visible=true;
             const ref=origin;
             world.quaternion.fromArray(ref.orientation).multiply(new T.Quaternion().fromArray(ref.q).invert());
             world.scale.setScalar(1/settings.scale);

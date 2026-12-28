@@ -38,8 +38,8 @@ The Image Viewer installer checks for an existing Android Debug Bridge (ADB) on 
 
 1. Enable Developer Mode for your headset in the Meta Horizon app. Meta may require developer account verification.
 2. Connect the Quest with a USB data cable. Put on the headset and allow USB debugging for your own Mac when prompted, which can happen on the first **Quest USB** click. If prompted during pairing, click **Quest USB** again after approval. Leave only the Quest connected as an Android device. For diagnostics with the private Mac copy, run `~/.imageviewer/platform-tools/36.0.2-darwin/adb devices`.
-3. In a 3D scene, choose **Window → Virtual Camera**. Optionally enable **Share mesh preview**, then click **Quest USB**. The viewer forwards only the controller service and asks the headset to open it. If needed, open **http://localhost:9443** manually in Quest Browser.
-4. Enter the six digits on the Mac, press **Connect**, then **Enter VR**. Keep the cable connected and clear of your feet. Click **Disconnect** when finished.
+3. In a 3D scene, choose **Window → Virtual Camera**. Leave **Share mesh preview** enabled and click **Quest USB**. The viewer forwards only the controller service and asks the headset to open it. If needed, open **http://localhost:9443** manually in Quest Browser.
+4. Enter the six digits on the Mac, press **Connect**, then wait for **Scene ready** and select **Enter VR**. Keep the cable connected and clear of your feet. Click **Disconnect** when finished.
 
 On subsequent sessions start at step 3. For the following commands substitute the full path above if using the private copy. If port 9443 is occupied, check `adb -d reverse --list`. Image Viewer will not overwrite an existing mapping. If an interrupted session left its own mapping behind, remove it with `adb -d reverse --remove tcp:9443`.
 
@@ -48,7 +48,7 @@ On subsequent sessions start at step 3. For the following commands substitute th
 1. Update the extension and install its requirements in ComfyUI’s Python environment. Restart ComfyUI. The pairing listener uses `cryptography>=41` for session certificates and OpenCV for QR codes.
 2. Connect both devices to the same trusted Wi-Fi. On the computer, open ComfyUI on its own loopback address, for example [localhost on port 8188](http://127.0.0.1:8188/). Leave ComfyUI bound to loopback.
 3. Open a 3D scene, choose one perspective view, then **Window → Virtual Camera**. Start from the current view or a perspective camera without a look-at target. Set the playhead to the first frame of the take.
-4. For Quest, optionally enable **Share mesh preview** before pairing. This sends a simplified geometry copy to the paired device. Leave **Allow object moves** off unless you want to move items.
+4. For Quest, **Share mesh preview** is on by default. The paired device can request a simplified geometry copy. Turn it off before pairing for monitor-only use. Leave **Allow object moves** off unless you want to move items.
 5. Click **Pair device**. If prompted, select the computer’s Wi-Fi IP. Allow the local network connection in the host firewall. Bookmark the displayed address on Quest and enter the six-digit code, or scan the QR or use **Copy pairing link**. Pair within three minutes. Five incorrect attempts disable code entry for that session. Disconnect and pair again to get a new code. Keep the link and code private. One device can connect per session.
 6. Hold your device where you want the shot to start and press **Recenter**. Try **Save pose** for one camera, or **Record take** and **Stop & save** for animation. Stay on this 3D tab until the take is saved. Disconnect before switching projects or rendering.
 
@@ -96,7 +96,7 @@ The icon opens the controller address without the previous pairing token. Keep t
 
 ### Quest 3
 
-Open the pairing link in Quest Browser, or type the displayed HTTPS address and enter the short code shown underneath it. Choose **Head**, **Left grip** or **Right grip** as the tracking source, then **Enter VR**. Allow immersive VR. Keep the selected controller awake and visible to the headset. Use a clear physical play area with the headset boundary enabled.
+Open the pairing link in Quest Browser, or type the displayed HTTPS address and enter the short code shown underneath it. Choose **Head**, **Left grip** or **Right grip** as the tracking source, then wait for **Scene ready** and select **Enter VR**. Allow immersive VR. Keep the selected controller awake and visible to the headset. Use a clear physical play area with the headset boundary enabled.
 
 | Control | Action |
 | --- | --- |

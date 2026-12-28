@@ -95,10 +95,10 @@ export function initVirtualCamera(panel) {
     body.insertBefore(actions,tracking);
     const takes=add(body,"div","","vc-takes");
     add(body,"h4","Quest 3");
-    const share=row("Share mesh preview");share.type="checkbox";
-    const edit=row("Allow object moves");edit.type="checkbox";edit.disabled=true;
+    const share=row("Share mesh preview");share.type="checkbox";share.checked=true;
+    const edit=row("Allow object moves");edit.type="checkbox";
     share.onchange=()=>{ edit.disabled=!share.checked; if(!share.checked) edit.checked=false; };
-    add(body,"small","Optional flat-colour scene copy, up to 65,000 triangles. Grip moves unlocked static objects.");
+    add(body,"small","Paired VR controllers can request a flat-colour scene copy, up to 65,000 triangles. Grip moves unlocked static objects.");
     let session=null;
     const scene=()=>panel.previzScene();
     const source=()=>scene()?.items.find(i=>i.id===camera.value);
@@ -356,7 +356,6 @@ export function initVirtualCamera(panel) {
                     s.calibrate=true;
                     status.textContent="Paired · waiting for motion";
                     sync();
-                    if (share.checked) send({type:"scene",meshes:scout(view,s.ids)});
                     preview(s);
                 } else if (msg.event==="input" && s.paired) input(s,msg.data);
             } catch(err) {stop(err.message);}
@@ -385,6 +384,12 @@ export function initVirtualCamera(panel) {
     function input(s,d) {
         const now=performance.now(), v=s.view;
         if (v._rendering || !panel.isPanelDocked("vcam") || s.cam!==v.activeCameraObject()) return stop("Camera changed");
+        if (d.action==="scene") {
+            if (s.sceneSent) return;
+            s.sceneSent=true;
+            send({type:"scene",shared:share.checked,meshes:share.checked ? scout(v,s.ids) : []});
+            return;
+        }
         if (d.action==="recenter") return recenter();
         if (d.action==="rebase") return reset();
         if (d.action==="record" && s.pose && now-(s.toggleTime??-Infinity)>350) {s.toggleTime=now; return toggle();}
@@ -430,7 +435,7 @@ export function initVirtualCamera(panel) {
         if (s.entry) v._applyLens(s.entry,pose.fov);
         else {s.cam.fov=pose.fov;s.cam.updateProjectionMatrix();}
         s.cam.updateMatrixWorld();v.requestRender();
-        if (s.calibrate || (mount && share.checked)) {
+        if (s.calibrate || (mount && s.sceneSent && share.checked)) {
             send({type:"origin",p:s.cam.position.toArray(),q:s.cam.quaternion.toArray(),raw:d.p,orientation:d.q});
             s.calibrate=false;
             if (s.centerRequested) {

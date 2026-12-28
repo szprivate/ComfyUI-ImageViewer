@@ -31,7 +31,7 @@ class ControllerHUD(unittest.TestCase):
                 route.fulfill(path=ROOT / folder / name)
 
             page.route("**/*", asset)
-            page.add_init_script("window.WebSocket = class {}")
+            page.add_init_script("if (!location.search) window.WebSocket = class {}")
             page.goto("https://controller.test/#test")
             page.wait_for_selector("#rotate")
             for width, height in [(568, 320), (667, 300), (844, 390)]:
@@ -71,4 +71,27 @@ class ControllerHUD(unittest.TestCase):
             page.wait_for_selector("#install[open]")
             page.click("#install button")
             self.assertFalse(page.is_visible("#install"))
+            page.add_init_script("""
+                Object.defineProperty(navigator, "xr", {value: {isSessionSupported: async()=>true}});
+                window.sent = [];
+                window.WebSocket = class {
+                    constructor(){ window.socket=this; }
+                    send(data){ sent.push(JSON.parse(data)); }
+                };
+                window.receive = msg=>socket.onmessage({data:JSON.stringify(msg)});
+            """)
+            page.goto("https://controller.test/?vr#test")
+            page.wait_for_function("!!window.socket")
+            # Pair before geometry arrives. Repeated lens updates must not request another copy.
+            page.evaluate("""() => {
+                const settings={type:"settings", mm:35, focus:2, aperture:0, scale:1};
+                receive(settings);
+                receive(settings);
+            }""")
+            page.wait_for_function("sent.length>0")
+            self.assertEqual(page.evaluate("sent"), [{"action": "scene"}])
+            self.assertTrue(page.is_disabled("#vr"))
+            page.evaluate("receive({type:'scene', meshes:[{id:-1,color:255,v:[0,0,-1,1,0,-1,0,1,-1]}]})")
+            self.assertTrue(page.is_enabled("#vr"))
+            self.assertIn("Scene ready", page.inner_text("#status"))
             browser.close()
