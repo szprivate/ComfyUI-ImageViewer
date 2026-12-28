@@ -105,7 +105,10 @@ Open the pairing link in Quest Browser, or type the displayed HTTPS address and 
 | Left grip button | Save a camera pose |
 | Left thumbstick | Move through the scene |
 | Right grip button | When enabled, point and hold to translate a static object. Release to commit. |
-| Left hand | Carries the director’s monitor |
+| Both hands or controllers | Hold them apart to frame the monitor. Change the spacing to resize it and tilt the pair to roll it. |
+| One tracked hand or controller | The monitor sits above the grip. Lower it to move the picture out of view. |
+
+The monitor shows the active camera’s picture at its set aspect ratio and field of view, excluding the surrounding overscan and other panes. The free perspective view uses the active pane. The tracking source still controls the camera. Moving the monitor alone does not zoom the lens.
 
 Without mesh sharing the monitor shows the viewer feed in an empty VR space. With sharing enabled you get a flat-colour stereo copy of supported visible meshes at pairing time, up to 65,000 triangles. Large meshes, instances, textures and effects can be missing. Re-pair to refresh the copy. Moving objects is limited to eligible unlocked, unparented primitives, meshes and models without animated position. It is disabled while recording. Undo the move in Image Viewer.
 

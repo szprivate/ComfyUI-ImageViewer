@@ -100,3 +100,16 @@ export function splitPasses(session, pose) {
     }
     return complete;
 }
+
+// Pane coordinates are CSS pixels. Copy only the camera gate from the
+// drawing buffer, excluding overscan and neighboring panes.
+export function viewfinderRect(view, item) {
+    const w=view.stage.clientWidth, h=view.stage.clientHeight;
+    if (!w || !h) return null;
+    const pane=view._paneActiveBox() || {x:0,y:0,w,h};
+    if (!pane.w || !pane.h) return null;
+    const gate=item ? view._paneGateRect(item,pane.w,pane.h) : {x:0,y:0,w:pane.w,h:pane.h};
+    const sx=view.canvas.width/w, sy=view.canvas.height/h;
+    return {x:(pane.x+gate.x)*sx,y:(pane.y+gate.y)*sy,
+        w:gate.w*sx,h:gate.h*sy,aspect:gate.w/gate.h};
+}

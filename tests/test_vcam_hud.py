@@ -25,7 +25,7 @@ class ControllerHUD(unittest.TestCase):
 
             def asset(route):
                 name = urlsplit(route.request.url).path[1:] or "index.html"
-                if name not in ("index.html", "controller.js", "three.module.js", "three.core.js"):
+                if name not in ("index.html", "controller.js", "monitor.js", "three.module.js", "three.core.js"):
                     return route.abort()
                 folder = "vendor/three" if name.startswith("three") else "vcam"
                 route.fulfill(path=ROOT / folder / name)

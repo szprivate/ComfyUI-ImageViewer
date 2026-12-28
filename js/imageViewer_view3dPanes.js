@@ -582,7 +582,8 @@ export const View3DPanesMixin = {
             const entry = id && this._entries ? this._entries.get(id) : null;
             if (entry && entry.camera === cam) {
                 const g = this._paneGateRect(entry.item, w, h);
-                const f = (this._renderGateFov ? this._renderGateFov(entry.item) : entry.item.fov) || 35;
+                const f = this._vcamLens?.camera === cam ? this._vcamLens.fov :
+                    (this._renderGateFov ? this._renderGateFov(entry.item) : entry.item.fov) || 35;
                 cam.fov = 2 * Math.atan(Math.tan(f * Math.PI / 360) * (h / g.h)) * 180 / Math.PI;
                 this._lensProject(cam, entry.item, g.w / w, g.h / h);
                 return;

@@ -1,3 +1,4 @@
+import {placeMonitor} from "./monitor.js";
 import * as T from "./three.module.js";
 const $=id=>document.getElementById(id);
 const status=text=>$("status").textContent=text;
@@ -220,7 +221,7 @@ $("vr").onclick=async()=>{
 };
 
 async function enterVR() {
-    xr=await navigator.xr.requestSession("immersive-vr",{optionalFeatures:["local-floor"]});
+    xr=await navigator.xr.requestSession("immersive-vr",{optionalFeatures:["local-floor","hand-tracking"]});
     const renderer=new T.WebGLRenderer({antialias:true});
     renderer.xr.enabled=true;
     renderer.xr.setReferenceSpaceType("local");
@@ -238,7 +239,7 @@ async function enterVR() {
     }
     const texture=new T.Texture($("image"));
     texture.colorSpace=T.SRGBColorSpace;texture.minFilter=T.LinearFilter;texture.generateMipmaps=false;
-    const monitor=new T.Mesh(new T.PlaneGeometry(.6,.34),new T.MeshBasicMaterial({map:texture,side:T.DoubleSide}));
+    const monitor=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:texture,toneMapped:false}));
     scene.add(monitor);
     const ray=new T.Raycaster(), beam=new T.Line(new T.BufferGeometry().setFromPoints([
         new T.Vector3(),new T.Vector3(0,0,-1)]),new T.LineBasicMaterial({color:0x73f8cc}));
@@ -268,7 +269,9 @@ async function enterVR() {
         const inputs=Array.from(xr.inputSources);
         const poseOf=hand=>{
             const input=inputs.find(i=>i.handedness===hand);
-            return input?.gripSpace && frame.getPose(input.gripSpace,space);
+            const grip=input?.gripSpace && frame.getPose(input.gripSpace,space);
+            const wrist=!grip && input?.hand?.get("wrist");
+            return grip || (wrist && frame.getJointPose(wrist,space));
         };
         const tracked=source==="head"?head:poseOf(source);
         const dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;
@@ -301,17 +304,14 @@ async function enterVR() {
                 held.delta=delta;
             }
         }
-        const left=poseOf("left");
-        const anchor=left?.transform || head.transform;
-        monitor.quaternion.copy(anchor.orientation);
-        monitor.position.copy(anchor.position).add(new T.Vector3(0,left ? .28 : 0,left ? -.22 : -1).applyQuaternion(monitor.quaternion));
-        monitor.lookAt(new T.Vector3().copy(head.transform.position));
         const img=$("image");
-        monitor.visible=img.complete && !!img.naturalWidth;
-        if(monitor.visible && img.src!==seenImage) {
-            seenImage=img.src; texture.needsUpdate=true;
-            monitor.scale.y=img.naturalHeight/img.naturalWidth*.6/.34;
+        if(img.complete && img.naturalWidth && img.src!==seenImage) {
+            seenImage=img.src;
+            texture.needsUpdate=true;
+            monitor.userData.aspect=img.naturalWidth/img.naturalHeight;
         }
+        monitor.visible=!!seenImage && placeMonitor(T,monitor,head.transform,
+            poseOf("left")?.transform,poseOf("right")?.transform,monitor.userData.aspect);
         monitor.material.color.setHex(settings.recording?0xffbbbb:0xffffff);
         renderer.render(scene,camera);
     });

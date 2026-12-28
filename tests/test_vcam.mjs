@@ -104,3 +104,32 @@ test("non-loop recording stays continuous and a late sensor packet can cross mul
     assert.equal(splitPasses(s,pose(450)).length,2);
     assert.equal(s.samples[0].time,400);
 });
+
+import {placeMonitor} from "../vcam/monitor.js";
+import {viewfinderRect} from "../js/imageViewer_vcamData.js";
+
+test("Quest monitor centers between grips, rolls and resizes without changing the lens aspect",()=>{
+    const monitor=new T.Object3D();
+    const head={position:new T.Vector3(),orientation:new T.Quaternion()};
+    const grip=(x,y)=>({position:new T.Vector3(x,y,-.6)});
+    const a=grip(-.2,-.1), b=grip(.2,.1);
+    assert.ok(placeMonitor(T,monitor,head,a,b,2.4));
+    assert.deepEqual(monitor.position.toArray(),[0,0,-.6]);
+    assert.ok(Math.abs(monitor.scale.x/monitor.scale.y-2.4)<1e-6);
+    monitor.updateMatrix();
+    assert.ok(new T.Vector3(-.5,0,0).applyMatrix4(monitor.matrix).distanceTo(a.position)<1e-6);
+    assert.ok(placeMonitor(T,monitor,head,b,a,9/16));
+    assert.ok(monitor.rotation.z>0 && monitor.rotation.z<Math.PI/2);
+    assert.equal(monitor.scale.x/monitor.scale.y,9/16);
+    assert.ok(placeMonitor(T,monitor,head,null,b,1));
+    assert.equal(monitor.position.x,b.position.x);
+    assert.equal(placeMonitor(T,monitor,head,null,null,1),false);
+});
+
+test("viewfinder isolates the active camera gate in a high DPI split view",()=>{
+    const view={stage:{clientWidth:800,clientHeight:600},canvas:{width:1600,height:1200},
+        _paneActiveBox:()=>({x:400,y:300,w:400,h:300}),
+        _paneGateRect:()=>({x:40,y:60,w:320,h:180})};
+    assert.deepEqual(viewfinderRect(view,{}),{x:880,y:720,w:640,h:360,aspect:16/9});
+    assert.deepEqual(viewfinderRect(view,null),{x:800,y:600,w:800,h:600,aspect:4/3});
+});

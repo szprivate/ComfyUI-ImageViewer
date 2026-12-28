@@ -19,6 +19,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"": ROOT / "vcam/index.html", "controller.js": ROOT / "vcam/controller.js",
+          "monitor.js": ROOT / "vcam/monitor.js",
           "manifest.webmanifest": ROOT / "vcam/manifest.webmanifest",
           **{n: ROOT / "vendor/three" / n for n in ("three.module.js", "three.core.js")}}
 NETWORKS = [ipaddress.ip_network(n) for n in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12")]
