@@ -104,6 +104,7 @@ Open the pairing link in Quest Browser, or type the displayed HTTPS address and 
 | Right trigger | Start or stop recording |
 | Left grip button | Save a camera pose |
 | Left thumbstick | Move through the scene |
+| Right thumbstick | Flick left or right to select focal length, focus distance or f-stop below the monitor. Push up to increase or down to decrease. Hold to adjust faster. |
 | Right grip button | When enabled, point and hold to translate a static object. Release to commit. |
 | Both hands or controllers | Hold them apart to frame the monitor. Change the spacing to resize it and tilt the pair to roll it. |
 | One tracked hand or controller | The monitor sits above the grip. Lower it to move the picture out of view. |

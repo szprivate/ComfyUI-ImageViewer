@@ -1,4 +1,4 @@
-import {placeMonitor} from "./monitor.js";
+import {placeMonitor,createLensHud} from "./monitor.js";
 import * as T from "./three.module.js";
 const $=id=>document.getElementById(id);
 const status=text=>$("status").textContent=text;
@@ -241,6 +241,7 @@ async function enterVR() {
     texture.colorSpace=T.SRGBColorSpace;texture.minFilter=T.LinearFilter;texture.generateMipmaps=false;
     const monitor=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:texture,toneMapped:false}));
     scene.add(monitor);
+    const lensHud=createLensHud(T,monitor,send);
     const ray=new T.Raycaster(), beam=new T.Line(new T.BufferGeometry().setFromPoints([
         new T.Vector3(),new T.Vector3(0,0,-1)]),new T.LineBasicMaterial({color:0x73f8cc}));
     scene.add(beam);
@@ -256,7 +257,7 @@ async function enterVR() {
     xr.addEventListener("squeezeend",e=>{if(e.inputSource.handedness!=="right") return;if(held) send({action:"move",id:held.id,delta:held.delta.toArray()});held=null;});
     xr.addEventListener("end",()=>{
         renderer.setAnimationLoop(null);
-        scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});texture.dispose();renderer.dispose();
+        scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});lensHud.dispose();texture.dispose();renderer.dispose();
         xr=null;send({action:"rebase"});
     });
     await renderer.xr.setSession(xr);
@@ -312,6 +313,7 @@ async function enterVR() {
         }
         monitor.visible=!!seenImage && placeMonitor(T,monitor,head.transform,
             poseOf("left")?.transform,poseOf("right")?.transform,monitor.userData.aspect);
+        lensHud.update(right?.gamepad?.axes,t,settings);
         monitor.material.color.setHex(settings.recording?0xffbbbb:0xffffff);
         renderer.render(scene,camera);
     });

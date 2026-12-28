@@ -94,4 +94,22 @@ class ControllerHUD(unittest.TestCase):
             page.evaluate("receive({type:'scene', meshes:[{id:-1,color:255,v:[0,0,-1,1,0,-1,0,1,-1]}]})")
             self.assertTrue(page.is_enabled("#vr"))
             self.assertIn("Scene ready", page.inner_text("#status"))
+            result = page.evaluate("""async () => {
+                const T = await import("/three.module.js");
+                const {createLensHud} = await import("/monitor.js");
+                const monitor = new T.Group(), changes = [];
+                monitor.scale.set(.2,.4,1);
+                const hud = createLensHud(T,monitor,msg=>changes.push(msg));
+                const settings = {mm:35,focus:5,aperture:0};
+                hud.update([0,0,0,-1],10,settings);
+                const strip = monitor.children[0];
+                const ctx = strip.material.map.image.getContext("2d");
+                const active = ctx.getImageData(30,15,1,1).data;
+                const below = strip.position.y + strip.scale.y/2 < -.5;
+                monitor.visible = false;
+                hud.update([0,0,0,-1],500,settings);
+                hud.dispose();
+                return {changes,below,highlight:active[1]>active[0] && active[3]===255};
+            }""")
+            self.assertEqual(result, {"changes": [{"mm": 36}], "below": True, "highlight": True})
             browser.close()

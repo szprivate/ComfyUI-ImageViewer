@@ -105,7 +105,7 @@ test("non-loop recording stays continuous and a late sensor packet can cross mul
     assert.equal(s.samples[0].time,400);
 });
 
-import {placeMonitor} from "../vcam/monitor.js";
+import {placeMonitor,lensStick} from "../vcam/monitor.js";
 import {viewfinderRect} from "../js/imageViewer_vcamData.js";
 
 test("Quest monitor centers between grips, rolls and resizes without changing the lens aspect",()=>{
@@ -132,4 +132,32 @@ test("viewfinder isolates the active camera gate in a high DPI split view",()=>{
         _paneGateRect:()=>({x:40,y:60,w:320,h:180})};
     assert.deepEqual(viewfinderRect(view,{}),{x:880,y:720,w:640,h:360,aspect:16/9});
     assert.deepEqual(viewfinderRect(view,null),{x:800,y:600,w:800,h:600,aspect:4/3});
+});
+
+test("Quest lens controls select once per flick and repeat only adjustments",()=>{
+    const stick=lensStick(), settings={mm:35,focus:5,aperture:0};
+    const move=(x,y,t)=>stick.update([0,0,x,y],t,settings);
+    assert.equal(move(.25,-.2,0),undefined);
+    assert.deepEqual(move(0,-1,10),{mm:36});
+    assert.equal(move(0,-1,200),undefined);
+    assert.deepEqual(move(0,-1,360),{mm:36});
+    assert.deepEqual(move(0,-1,1500),{mm:40});
+    move(0,0,1510);
+    move(1,.7,1520);
+    assert.equal(move(.5,1,1600),undefined);
+    assert.equal(stick.selected,1);
+    move(0,0,1610);
+    assert.deepEqual(move(0,1,1620),{focus:4.9});
+    move(0,0,1630);
+    move(1,0,1640);
+    move(0,0,1650);
+    assert.equal(move(0,1,1660),undefined);
+    move(0,0,1670);
+    assert.deepEqual(move(0,-1,1680),{aperture:.1});
+    move(0,0,1690);
+    move(1,0,1700);
+    assert.equal(stick.selected,0);
+    settings.mm=500;
+    move(0,0,1710);
+    assert.equal(move(0,-1,1720),undefined);
 });
